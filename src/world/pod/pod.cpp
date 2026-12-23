@@ -29,10 +29,50 @@ std::vector<Triangle> BuildSpotlightConeTriangles() {
 }
 
 std::vector<Triangle> BuildPodBodyTriangles(double radius) {
-	std::vector<Triangle> tris = MakeCubeTriangles(Vec3d(radius), 0);
+	// Rounded-roof extruded 3D pod hull:
+	//   - Lower hull: flat bottom at y = -r and vertical walls x = +/-r for y in [-r, 0]
+	//   - Upper roof: smooth semicircular arch x^2 + y^2 = r^2 for y >= 0 (centered at CoM)
+	// Matches IntersectRoundedTopBodyAabb() exactly so ceiling contact has zero lever arm (r x n = 0).
+	constexpr int kArchSegs = 20;
+	std::vector<Vec2d> ring;
+	ring.reserve(kArchSegs + 3);
+	ring.emplace_back(-radius, -radius);
+	ring.emplace_back( radius, -radius);
+	for (int i = 0; i <= kArchSegs; ++i) {
+		const double a = (constants::kPi * i) / static_cast<double>(kArchSegs);
+		ring.emplace_back(radius * std::cos(a), radius * std::sin(a));
+	}
+
+	std::vector<Triangle> tris;
+	tris.reserve(ring.size() * 4 + 40);
+	const Vec3d front_center(0.0, 0.0,  radius);
+	const Vec3d back_center (0.0, 0.0, -radius);
+
+	for (size_t i = 0; i < ring.size(); ++i) {
+		const Vec2d& p0 = ring[i];
+		const Vec2d& p1 = ring[(i + 1) % ring.size()];
+		const Vec3d f0(p0.x, p0.y,  radius);
+		const Vec3d f1(p1.x, p1.y,  radius);
+		const Vec3d b0(p0.x, p0.y, -radius);
+		const Vec3d b1(p1.x, p1.y, -radius);
+
+		// Front (+Z) and Back (-Z) caps (outward CCW)
+		tris.emplace_back(front_center, f0, f1, 0);
+		tris.emplace_back(back_center,  b1, b0, 0);
+
+		// Extruded perimeter rim & semicircular roof quads (outward CCW)
+		tris.emplace_back(f0, b0, b1, 0);
+		tris.emplace_back(f0, b1, f1, 0);
+	}
+
+	// Mount twin spotlight cones flush on the front-upper shoulder of the rounded roof
 	const auto cone = BuildSpotlightConeTriangles();
-	const Mat4d left_light = Translate(Vec3d(radius, radius, -radius));
-	const Mat4d right_light = Translate(Vec3d(radius, radius, radius));
+	const double shoulder_angle = 40.0 * constants::kDegToRad;
+	const double sx = radius * std::cos(shoulder_angle);
+	const double sy = radius * std::sin(shoulder_angle);
+	const double sz = radius * 0.78;
+	const Mat4d left_light  = Translate(Vec3d(sx, sy, -sz));
+	const Mat4d right_light = Translate(Vec3d(sx, sy,  sz));
 	for (const Triangle& t : cone) {
 		tris.push_back(t.Transformed(left_light));
 		tris.push_back(t.Transformed(right_light));
@@ -327,9 +367,12 @@ void Pod::UpdateExhaust(double secs, WorldEvents& events, Rng& rng) {
 	const Mat4d full_xform = MatrixT() * MatrixZ() * MatrixY();
 	const Mat4d mat_y = MatrixY();
 
+	const double shoulder_angle = 40.0 * constants::kDegToRad;
+	const double ex = -r * std::cos(shoulder_angle);
+	const double ey =  r * std::sin(shoulder_angle);
 	while (fume_accum_ > 1.0) {
 		fume_accum_ -= 1.0;
-		const Vec3d local_pos(-r, r, rng.NextDouble() - 0.5);
+		const Vec3d local_pos(ex, ey, rng.NextDouble() - 0.5);
 		const Vec3d local_vel(-rng.NextDouble() * 0.5 - 0.1, 1.0 + rng.NextDouble() * 0.5, 0.0);
 		events.fume_spawns.push_back({
 			TransformPoint(full_xform, local_pos),
@@ -388,7 +431,7 @@ void Pod::ResolveBodyBlockCollisions(const ICollisionWorld& world, WorldEvents& 
 				}
 
 				Contact2D c;
-				if (!IntersectObbAabb(center, Vec2d(r, r), theta, bmin, bmax, c, blocked_mask)) {
+				if (!IntersectRoundedTopBodyAabb(center, r, theta, bmin, bmax, c, blocked_mask)) {
 					continue;
 				}
 				// Prefer non-corner face contacts slightly over corner contacts to avoid seam catching
@@ -490,10 +533,15 @@ void Pod::EmitLights(RenderScene& scene) const {
 	const Mat4d body_xform = MatrixT() * MatrixZ() * MatrixY();
 	const double r = stats_.body_radius;
 
+	const double shoulder_angle = 40.0 * constants::kDegToRad;
+	const double sx = r * std::cos(shoulder_angle) + 0.2;
+	const double sy = r * std::sin(shoulder_angle);
+	const double sz = r * 0.78;
+
 	scene.AddLight({ body_rb_.position + Vec3d( constants::kBlockWidth * 10.0, constants::kBlockHeight * 8.0, 50.0), 3000.0 });
 	scene.AddLight({ body_rb_.position + Vec3d(-constants::kBlockWidth *  8.0, constants::kBlockHeight * 6.0, 20.0), 2000.0 });
-	scene.AddLight({ TransformPoint(body_xform, Vec3d(r + 0.2, r, -r)), 100.0 });
-	scene.AddLight({ TransformPoint(body_xform, Vec3d(r + 0.2, r,  r)), 100.0 });
+	scene.AddLight({ TransformPoint(body_xform, Vec3d(sx, sy, -sz)), 100.0 });
+	scene.AddLight({ TransformPoint(body_xform, Vec3d(sx, sy,  sz)), 100.0 });
 }
 
 } // namespace dg4

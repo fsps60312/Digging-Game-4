@@ -24,6 +24,7 @@ PhysicsScenario MakeHighSpeedDropScenario();
 PhysicsScenario MakeHighSpeedCornerDropScenario();
 PhysicsScenario MakeDiagonalCeilingImpactScenario();
 PhysicsScenario MakeUpwardCornerWedgeScenario();
+PhysicsScenario MakeCeilingSlideSteerScenario();
 
 } // namespace scenarios
 } // namespace dg4

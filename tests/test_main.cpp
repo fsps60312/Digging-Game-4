@@ -166,6 +166,39 @@ void TestFullPerimeterCollision2D() {
 		EXPECT_NEAR(c.point.x, 3.0, 1e-9);
 		EXPECT_NEAR(c.point.y, 6.0, 1e-9);
 	}
+
+	// 5. Rounded-roof body pinned against a flat ceiling: zero lever arm (r x n == 0) across tilt angles!
+	for (double deg : { -45.0, -25.0, 0.0, 25.0, 45.0 }) {
+		Contact2D c;
+		// Ceiling block [0, 6] x [6, 12]; rounded-roof pod (r = 1.5) at (3.0, 4.6) -> overlaps ceiling by 0.1
+		const double th = deg * constants::kDegToRad;
+		const bool hit = IntersectRoundedTopBodyAabb(Vec2d(3.0, 4.6), 1.5, th, Vec2d(0.0, 6.0), Vec2d(6.0, 12.0), c, 3u);
+		EXPECT_TRUE(hit);
+		EXPECT_NEAR(c.normal.x, 0.0, 1e-12);
+		EXPECT_NEAR(c.normal.y, -1.0, 1e-12);
+		EXPECT_NEAR(c.penetration, 0.1, 1e-9);
+		EXPECT_NEAR(c.point.x, 3.0, 1e-9);
+		EXPECT_NEAR(c.point.y, 6.0, 1e-9);
+		// Verify torque arm rel x n is identically zero!
+		const Vec2d rel = c.point - Vec2d(3.0, 4.6);
+		const double r_cross_n = rel.x * c.normal.y - rel.y * c.normal.x;
+		EXPECT_NEAR(r_cross_n, 0.0, 1e-9);
+	}
+
+	// 6. Rounded-roof curved dome vs exposed overhead block corner
+	{
+		Contact2D c;
+		// Ceiling block [0, 6] x [6, 12], exposed bottom-left corner at (0, 6).
+		// Pod (r = 1.5, theta = 0) at (-0.9, 5.1) -> dist to (0, 6) = sqrt(1.62) ~= 1.2728 < 1.5
+		const bool hit = IntersectRoundedTopBodyAabb(Vec2d(-0.9, 5.1), 1.5, 0.0, Vec2d(0.0, 6.0), Vec2d(6.0, 12.0), c, 0u);
+		EXPECT_TRUE(hit);
+		EXPECT_TRUE(c.is_corner);
+		EXPECT_NEAR(c.point.x, 0.0, 1e-9);
+		EXPECT_NEAR(c.point.y, 6.0, 1e-9);
+		EXPECT_NEAR(c.normal.x, -std::sqrt(0.5), 1e-9);
+		EXPECT_NEAR(c.normal.y, -std::sqrt(0.5), 1e-9);
+		EXPECT_NEAR(c.penetration, 1.5 - std::sqrt(1.62), 1e-9);
+	}
 }
 
 void TestPngAndObjLoaders() {

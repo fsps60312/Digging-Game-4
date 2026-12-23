@@ -42,6 +42,7 @@ std::vector<PhysicsScenario> BuildScenarios() {
 	add(scenarios::MakeHighSpeedCornerDropScenario());
 	add(scenarios::MakeDiagonalCeilingImpactScenario());
 	add(scenarios::MakeUpwardCornerWedgeScenario());
+	add(scenarios::MakeCeilingSlideSteerScenario());
 
 	return list;
 }

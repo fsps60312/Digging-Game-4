@@ -34,4 +34,18 @@ bool IntersectObbAabb(
 	Contact2D& out_contact,
 	unsigned int blocked_face_mask = 0u);
 
+// Exact full-perimeter 2D Rounded-Roof Body (convex union of upper semicircle of radius `radius`
+// centered at `body_center` and lower rectangle `[-radius,+radius] x [-radius,0]`) vs. AABB.
+// Because the upper roof is circular around the rotation pivot, a flat ceiling produces zero
+// opposing torque (r x n = 0) for |theta| <= 90 deg, allowing smooth rotation & horizontal flight
+// even while pinned against a ceiling.
+bool IntersectRoundedTopBodyAabb(
+	const Vec2d& body_center,
+	double radius,
+	double body_theta,
+	const Vec2d& box_min,
+	const Vec2d& box_max,
+	Contact2D& out_contact,
+	unsigned int blocked_face_mask = 0u);
+
 } // namespace dg4

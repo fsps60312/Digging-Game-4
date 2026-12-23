@@ -45,7 +45,8 @@ SCENARIO_SRCS := \
 	src/scenarios/cases/14_high_speed_drop.cpp \
 	src/scenarios/cases/15_high_speed_corner_drop.cpp \
 	src/scenarios/cases/16_diagonal_ceiling_impact.cpp \
-	src/scenarios/cases/17_upward_corner_wedge.cpp
+	src/scenarios/cases/17_upward_corner_wedge.cpp \
+	src/scenarios/cases/18_ceiling_slide_steer.cpp
 
 PLATFORM_SRCS := \
 	src/platform/window_x11.cpp

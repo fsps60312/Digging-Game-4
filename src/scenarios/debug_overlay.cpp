@@ -88,7 +88,27 @@ void PhysicsDebugOverlay::EmitTriangles(std::vector<Triangle>& dst, const World&
 		}
 	}
 
-	// 2b. Full-perimeter Pod OBB contact point & normal (magenta)
+	// 2b. Full-perimeter Pod Rounded-Roof collider outline + contact point/normal (magenta)
+	{
+		const RigidBody& body = pod.Body();
+		const double r = pod.Stats().body_radius;
+		const double th = body.theta;
+		const Vec3d u(std::cos(th), std::sin(th), 0.0);
+		const Vec3d v(-std::sin(th), std::cos(th), 0.0);
+		const Vec3d z_off(0.0, 0.0, r + 0.25);
+		constexpr int kArchSegs = 12;
+		Vec3d prev = body.position - u * r - v * r + z_off;
+		const Vec3d br = body.position + u * r - v * r + z_off;
+		EmitSegment3D(dst, prev, br, 0.035, mtl_spring_);
+		prev = br;
+		for (int i = 0; i <= kArchSegs; ++i) {
+			const double a = (constants::kPi * i) / static_cast<double>(kArchSegs);
+			const Vec3d cur = body.position + u * (r * std::cos(a)) + v * (r * std::sin(a)) + z_off;
+			EmitSegment3D(dst, prev, cur, 0.035, mtl_spring_);
+			prev = cur;
+		}
+		EmitSegment3D(dst, prev, body.position - u * r - v * r + z_off, 0.035, mtl_spring_);
+	}
 	if (pod.HasLastBodyContact()) {
 		const Vec3d cp = pod.LastBodyContactPoint() + Vec3d(0.0, 0.0, 2.0);
 		EmitTransformedTriangles(dst, unit_cube_,
