@@ -19,7 +19,7 @@ make -j4 && make test
 ```
 
 Verify:
-1. Zero warnings under `-std=c++20 -O2 -Wall -Wextra -Wpedantic` for both `digging_game` and `dg4_tests`.
+1. Zero warnings under `-std=c++23 -O2 -Wall -Wextra -Wpedantic` for `digging_game`, `physics_visualizer`, and `dg4_tests`.
 2. `ALL HEADLESS TESTS PASSED!` (math/FP16, 16 PNGs + `GasStation.obj`, SBVH/SAH BVH4 ray parity, 4-phase adaptive physics + digging + genuine 3D `Gravel`/`Fume`).
 3. Keep `CMakeLists.txt` and `Makefile` in lockstep whenever adding/removing `.cpp` files.
 

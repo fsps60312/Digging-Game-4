@@ -4,11 +4,11 @@ description: Root architecture, zero-dependency rules, build/test workflow, and 
 
 # Digging Game 4 — AI Reference Guide
 
-Native **C++20 / OpenGL 4.3 Core** 2.5D ray-traced mining game engine succeeding `CSRT` and targeting full `Digging-Game-2` gameplay extensibility.
+Native **C++23 / OpenGL 4.3 Core** 2.5D ray-traced mining game engine succeeding `CSRT` and targeting full `Digging-Game-2` gameplay extensibility.
 
 ## Non-Negotiable Constraints
 
-1. **Zero external libraries**: Use only the C++20 standard library + OS/GPU system APIs (`opengl32`/`gdi32`/`user32` on Windows; `GL`/`X11`/`dl`/`pthread` on Linux). Never re-introduce GLFW, GLEW, GLM, SOIL, Assimp, or ImGui.
+1. **Zero external libraries**: Use only the C++23 standard library + OS/GPU system APIs (`opengl32`/`gdi32`/`user32` on Windows; `GL`/`X11`/`dl`/`pthread` on Linux). Never re-introduce GLFW, GLEW, GLM, SOIL, Assimp, or ImGui.
 2. **Dual-platform parity**: Windows (Visual Studio 2026 / CMake / Win32+WGL) is used for interactive preview; WSL/Linux (`Makefile` / `g++` / X11+GLX) is used for AI build & headless self-verification. Keep **both** `CMakeLists.txt` and `Makefile` updated when adding/removing `.cpp` files.
 3. **Genuine 3D particles**: `Gravel` and `Fume` MUST remain genuine 3D ray-traced meshes (never 2D billboard hacks).
 4. **Precision adaptive physics**: Preserve CSRT's double-precision 4-phase synchronized substep loop (`ResetForces -> ComputeForces -> GetMaxSafeDt -> UpdateVelocity -> UpdatePosition`).

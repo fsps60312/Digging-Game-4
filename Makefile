@@ -1,5 +1,5 @@
 CXX      ?= g++
-CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic -MMD -MP -Isrc
+CXXFLAGS ?= -std=c++23 -O2 -Wall -Wextra -Wpedantic -MMD -MP -Isrc
 LDFLAGS  ?= -lGL -lX11 -ldl -lpthread
 
 BUILD_DIR := build/make

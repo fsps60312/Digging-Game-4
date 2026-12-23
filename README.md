@@ -1,10 +1,10 @@
 # Digging Game 4
 
-Zero-external-dependency native **C++20 / OpenGL 4.3** 2.5D ray-traced mining game engine with precision double-precision physics, chunked terrain, genuine 3D particles (`Gravel` & `Fume`), and a compact 64-byte FP16 SoA BVH4 compute-shader ray tracer.
+Zero-external-dependency native **C++23 / OpenGL 4.3** 2.5D ray-traced mining game engine with precision double-precision physics, chunked terrain, genuine 3D particles (`Gravel` & `Fume`), and a compact 64-byte FP16 SoA BVH4 compute-shader ray tracer.
 
 ## Architecture Highlights
 
-- **Zero external libraries**: Pure C++20 + OS/GPU system APIs only (`Win32/WGL` on Windows, `X11/GLX` on Linux/WSL). Replaces GLFW, GLEW, GLM, and SOIL with small, clean internal modules.
+- **Zero external libraries**: Pure C++23 + OS/GPU system APIs only (`Win32/WGL` on Windows, `X11/GLX` on Linux/WSL). Replaces GLFW, GLEW, GLM, and SOIL with small, clean internal modules.
 - **Reusable static libraries** (ready for standalone asset viewers):
   - `dg4_core`: math, AABB, conservative FP16 packing, deterministic RNG, self-contained PNG decoder, Wavefront OBJ/MTL loader, mesh primitives
   - `dg4_render_cpu`: instance-based SBVH/SAH -> 64B FP16 BVH4 builder + `RenderScene`
