@@ -4,11 +4,11 @@ description: Chunked WorldGrid storage, BlockDef registry, and dig UV-peeling in
 
 # `src/world/terrain/` — Chunked Terrain Grid
 
-## Architecture (`world_grid.{hpp,cpp}`)
+## Architecture (`block_types.hpp`, `world_generator.{hpp,cpp}`, `world_grid.{hpp,cpp}`)
 
-- Implements `ICollisionWorld` using a lazy `std::unordered_map<ChunkCoord, Chunk>` of **`16×16` value-type `BlockCell` arrays** (zero per-block heap allocation).
-- Default anchor is `(0, 0, -kBlockDepth / 2)` with `6.0 × 6.0 × 5.0` world units per block and `0.2` visual gap.
-- Pluggable `GeneratorFn` defaults to CSRT's test arena (`y <= -5 || y >= 15 || x <= -15 || x >= 15 || (x in [-1..1] && y == 2)`). Replace via `SetGenerator()` for procedural Digging-Game-2 strata/ores.
+- `block_types.hpp`: Defines `BlockType` (`Empty = 0`, `Soil = 1`, `Coal = 2`, ..., `Diamond = 13`, `Lava = 14`, `Rock = 15`, `Ground = 16`) and `BlockDef` (name, texture, materials, Digging Game 2 `hardness`, `value`, `solid`, `drillable`). `Soil` is ID `1` so custom physics scenario generators returning `1` remain drillable.
+- `world_generator.{hpp,cpp}`: Faithful C++23 port of Digging Game 2's depth-stratified `Normal_Distribute` generator (`Width = 100` in `gx ∈ [-50, 49]`, `Height = 300` in `depth ∈ [0, 299]` below surface row `gy = -5`, 20% underground cave pockets, 5 surface station `Ground` foundations at `gx ∈ {-30, -15, 0, 15, 30}`, and indestructible `Ground` bedrock borders), driven by stateless SplitMix64 coordinate hashing for lazy chunk generation.
+- `world_grid.{hpp,cpp}`: Implements `ICollisionWorld` (including `IsDrillable()`) using a lazy `std::unordered_map<ChunkCoord, Chunk>` of **`16×16` value-type `BlockCell` arrays** (zero per-block heap allocation), registering all 16 block PNGs from `assets/textures/blocks/`. Replace the default generator via `SetGenerator()` for custom physics test scenarios.
 
 ## Invariants
 

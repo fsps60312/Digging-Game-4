@@ -126,8 +126,24 @@ void TestPhysicsLandingFlightDiggingAnd3DParticles() {
 	          << " | stable=" << world.PlayerPod().IsStableOnGround()
 	          << " | active 3D fumes=" << world.Fumes().Count() << "\n";
 
+	// 1. Verify Ground at GasStation cell (0, -5) (center x = 3.0) is indestructible
+	world.PlayerPod().ResetPose(Vec3d(3.0, -21.0, 0.0));
+	for (int f = 0; f < 120; ++f) {
+		world.Advance(1.0 / 60.0, idle, bounds);
+	}
 	PodControlInput dig_down{};
 	dig_down.brake = true;
+	for (int f = 0; f < 90; ++f) {
+		world.Advance(1.0 / 60.0, dig_down, bounds);
+	}
+	EXPECT_TRUE(world.Terrain().HasBlock(Vec2i(0, -5)));
+	EXPECT_TRUE(!world.PlayerPod().IsDigging());
+
+	// Move over Soil cell (1, -5) at x = 9.0, settle, and dig straight down
+	world.PlayerPod().ResetPose(Vec3d(9.0, -21.0, 0.0));
+	for (int f = 0; f < 120; ++f) {
+		world.Advance(1.0 / 60.0, idle, bounds);
+	}
 	bool saw_gravel = false;
 	bool destroyed_block = false;
 	for (int f = 0; f < 240; ++f) {

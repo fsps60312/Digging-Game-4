@@ -11,7 +11,9 @@ namespace dg4 {
 World::World(uint64_t rng_seed)
 	: terrain_(Vec3d(0.0, 0.0, -constants::kBlockDepth * 0.5)),
 	  pod_(PodStats{}),
-	  rng_(rng_seed) {}
+	  rng_(rng_seed) {
+	terrain_.SetDefaultDiggingGame2Generator(rng_seed);
+}
 
 void World::InitRenderResources(RenderScene& scene, const std::string& asset_dir) {
 	terrain_.RegisterDefaultBlocks(&scene, asset_dir + "/textures/blocks");
@@ -36,6 +38,7 @@ void World::InitRenderResources(RenderScene& scene, const std::string& asset_dir
 
 void World::ResetSimulation(uint64_t rng_seed) {
 	rng_.Seed(rng_seed);
+	terrain_.SetDefaultDiggingGame2Generator(rng_seed);
 	gravels_.Clear();
 	fumes_.Clear();
 	step_events_.Clear();

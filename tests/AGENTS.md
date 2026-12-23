@@ -21,6 +21,7 @@ description: Headless verification test suite guidelines for tests/.
 - `test_assets.cpp`: Zero-dependency PNG decoder (all 16 block PNGs) and Wavefront OBJ loader (`GasStation.obj`).
 - `test_render.cpp`: `BVH2`/`BVH4` parity across 1,500 random rays (`SBVH=OFF/ON`) and CPU `HudOverlay` rasterizer tests.
 - `test_pod_and_world.cpp`: Pod headlight ray-cast clearance, spotlight cone self-shielding, smooth vertex normals, 4-phase adaptive physics, digging, and genuine 3D `Gravel`/`Fume` particles.
+- `test_world_gen.cpp`: Digging Game 2 block catalog (all 16 blocks), normal-distribution depth stratification, 20% cave porosity, surface station `Ground` foundations, and `IsDrillable()` checks.
 - `test_scenarios.cpp`: All shared physics simulation scenarios (`src/scenarios/cases/*`) and 3D `PhysicsDebugOverlay` emission.
 
 ## When Adding Features

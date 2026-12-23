@@ -347,14 +347,14 @@ void Pod::UpdateDigging(double secs, const PodControlInput& input,
 		if ((intent == DigIntention::Left && face_dir.x < 0.0) ||
 		    (intent == DigIntention::Right && face_dir.x > 0.0)) {
 			const auto front = tracks_.CollideFrontCell();
-			if (front.has_value() && world.HasBlock(*front)) {
+			if (front.has_value() && world.IsDrillable(*front)) {
 				digging_cell_ = *front;
 				digging_dir_ = (intent == DigIntention::Left) ? DigDirection::Left : DigDirection::Right;
 				world.SetBlockDigState(*digging_cell_, digging_dir_, 0.0);
 			}
 		} else if (intent == DigIntention::Down) {
 			const Vec2i down_cell = world.WorldToCell(body_rb_.position + Vec3d(0.0, -constants::kBlockHeight, 0.0));
-			if (world.HasBlock(down_cell)) {
+			if (world.IsDrillable(down_cell)) {
 				digging_cell_ = down_cell;
 				digging_dir_ = DigDirection::Down;
 				world.SetBlockDigState(*digging_cell_, digging_dir_, 0.0);

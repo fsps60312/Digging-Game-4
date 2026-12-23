@@ -6,6 +6,7 @@
 #include "core/math.hpp"
 #include "physics/collision_world.hpp"
 #include "render/render_scene.hpp"
+#include "world/terrain/block_types.hpp"
 
 #include <array>
 #include <cstdint>
@@ -21,18 +22,6 @@ struct XYBounds {
 	double x_max = 40.0;
 	double y_min = -40.0;
 	double y_max = 40.0;
-};
-
-struct BlockDef {
-	uint16_t id = 0;
-	std::string name;
-	std::string front_texture;
-	std::string side_texture;
-	int32_t front_material_id = 0;
-	int32_t side_material_id = 0;
-	double hardness = 1.0; // dig time in seconds at base drill speed
-	int32_t value = 0;
-	bool solid = true;
 };
 
 struct BlockCell {
@@ -67,8 +56,12 @@ public:
 	explicit WorldGrid(const Vec3d& anchor = Vec3d(0.0, 0.0, -constants::kBlockDepth * 0.5));
 
 	void RegisterDefaultBlocks(RenderScene* scene, const std::string& texture_dir = "assets/textures/blocks");
+	void SetDefaultDiggingGame2Generator(uint64_t seed);
 	void SetGenerator(GeneratorFn gen);
 	void Clear();
+
+	const BlockDef& GetBlockDef(uint16_t block_type) const;
+	size_t BlockDefCount() const { return block_defs_.size(); }
 
 	// Direct cell access
 	void SetBlock(const Vec2i& cell, uint16_t block_type);
@@ -79,6 +72,7 @@ public:
 	Vec2i WorldToCell(const Vec3d& world_pos) const override;
 	Vec3d CellCenter(const Vec2i& cell) const override;
 	bool HasBlock(const Vec2i& cell) const override;
+	bool IsDrillable(const Vec2i& cell) const override;
 	bool GetBlockSolidBounds(const Vec2i& cell, Vec2d& out_min, Vec2d& out_max) const override;
 	bool SetBlockDigState(const Vec2i& cell, DigDirection dir, double progress) override;
 	double GetBlockDigProgress(const Vec2i& cell) const override;

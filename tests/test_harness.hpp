@@ -26,6 +26,7 @@ void TestPngAndObjLoaders();
 void TestBvh4Parity();
 void TestHudOverlay();
 void TestPodHeadlightsAndSmoothNormals();
+void TestDiggingGame2WorldGeneration();
 void TestPhysicsLandingFlightDiggingAnd3DParticles();
 void TestAllPhysicsScenarios();
 

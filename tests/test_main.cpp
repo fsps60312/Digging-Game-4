@@ -11,6 +11,7 @@ int main() {
 	TestBvh4Parity();
 	TestHudOverlay();
 	TestPodHeadlightsAndSmoothNormals();
+	TestDiggingGame2WorldGeneration();
 	TestPhysicsLandingFlightDiggingAnd3DParticles();
 	TestAllPhysicsScenarios();
 

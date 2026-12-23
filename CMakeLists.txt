@@ -35,6 +35,7 @@ target_link_libraries(dg4_render_cpu PUBLIC dg4_core)
 add_library(dg4_sim STATIC
 	src/physics/collision2d.cpp
 	src/physics/rigid_body.cpp
+	src/world/terrain/world_generator.cpp
 	src/world/terrain/world_grid.cpp
 	src/world/particles/particle_systems.cpp
 	src/world/pod/pod_propeller.cpp
@@ -165,6 +166,7 @@ add_executable(dg4_tests
 	tests/test_assets.cpp
 	tests/test_render.cpp
 	tests/test_pod_and_world.cpp
+	tests/test_world_gen.cpp
 	tests/test_scenarios.cpp
 	tests/test_main.cpp
 )

@@ -1,64 +1,72 @@
 #include "world/terrain/world_grid.hpp"
 
+#include "world/terrain/world_generator.hpp"
+
 #include <cfloat>
 #include <cmath>
+#include <memory>
 
 namespace dg4 {
 
-namespace {
-
-uint16_t DefaultCsrtGenerator(int32_t x, int32_t y) {
-	// Matches CSRT Blocks::IsSupposedCollidable
-	const bool solid = (y <= -5) || (y >= 15) || (x <= -15) || (x >= 15) ||
-	                   (x >= -1 && x <= 1 && y == 2);
-	return solid ? 1 : 0;
+WorldGrid::WorldGrid(const Vec3d& anchor)
+	: anchor_(anchor),
+	  block_defs_(DiggingGame2WorldGenerator::BuildBlockCatalog()) {
+	SetDefaultDiggingGame2Generator(0x20261224ULL);
 }
 
-} // namespace
-
-WorldGrid::WorldGrid(const Vec3d& anchor)
-	: anchor_(anchor), generator_(DefaultCsrtGenerator) {
-	// Block 0: Empty
-	BlockDef empty;
-	empty.id = 0;
-	empty.name = "empty";
-	empty.solid = false;
-	block_defs_.push_back(empty);
-
-	// Block 1: General (Copper front, Soil sides)
-	BlockDef general;
-	general.id = 1;
-	general.name = "copper";
-	general.hardness = 1.0;
-	general.value = 25;
-	general.solid = true;
-	block_defs_.push_back(general);
+void WorldGrid::SetDefaultDiggingGame2Generator(uint64_t seed) {
+	auto gen = std::make_shared<DiggingGame2WorldGenerator>(seed);
+	SetGenerator([gen](int32_t gx, int32_t gy) -> uint16_t {
+		return gen->Sample(gx, gy);
+	});
 }
 
 void WorldGrid::RegisterDefaultBlocks(RenderScene* scene, const std::string& texture_dir) {
 	if (!scene) return;
 
-	Material mtl_copper;
-	mtl_copper.diffuse_texture = scene->LoadTexture(texture_dir + "/Copper.png");
-	mtl_copper.alpha = 1.0f;
-	const int32_t copper_id = scene->RegisterMaterial("block_copper", mtl_copper);
+	for (BlockDef& def : block_defs_) {
+		if (!def.solid || def.texture_file.empty()) continue;
 
-	Material mtl_soil;
-	mtl_soil.diffuse_texture = scene->LoadTexture(texture_dir + "/Soil.png");
-	mtl_soil.alpha = 1.0f;
-	const int32_t soil_id = scene->RegisterMaterial("block_soil", mtl_soil);
+		Material mtl;
+		mtl.diffuse_texture = scene->LoadTexture(texture_dir + "/" + def.texture_file);
+		mtl.alpha = 1.0f;
+		if (def.id == static_cast<uint16_t>(BlockType::Lava)) {
+			mtl.specular = Vec3f(0.45f, 0.25f, 0.15f);
+			mtl.specular_exp = 16.0f;
+		} else if (def.id == static_cast<uint16_t>(BlockType::Crystal) ||
+		           def.id == static_cast<uint16_t>(BlockType::Emerald) ||
+		           def.id == static_cast<uint16_t>(BlockType::Ruby) ||
+		           def.id == static_cast<uint16_t>(BlockType::Sapphire) ||
+		           def.id == static_cast<uint16_t>(BlockType::Diamond)) {
+			mtl.specular = Vec3f(0.65f);
+			mtl.specular_exp = 64.0f;
+		} else if (def.id == static_cast<uint16_t>(BlockType::Gold) ||
+		           def.id == static_cast<uint16_t>(BlockType::Silver) ||
+		           def.id == static_cast<uint16_t>(BlockType::Copper) ||
+		           def.id == static_cast<uint16_t>(BlockType::Iron)) {
+			mtl.specular = Vec3f(0.48f);
+			mtl.specular_exp = 36.0f;
+		} else {
+			mtl.specular = Vec3f(0.15f);
+			mtl.specular_exp = 12.0f;
+		}
 
-	if (block_defs_.size() > 1) {
-		block_defs_[1].front_texture = texture_dir + "/Copper.png";
-		block_defs_[1].side_texture = texture_dir + "/Soil.png";
-		block_defs_[1].front_material_id = copper_id;
-		block_defs_[1].side_material_id = soil_id;
+		const int32_t mtl_id = scene->RegisterMaterial("block_" + def.name, mtl);
+		def.front_material_id = mtl_id;
+		def.side_material_id = mtl_id;
 	}
 
 	// Mark existing chunks dirty so they pick up newly registered material IDs
 	for (auto& kv : chunks_) {
 		kv.second.mesh_dirty = true;
 	}
+}
+
+const BlockDef& WorldGrid::GetBlockDef(uint16_t block_type) const {
+	if (block_type < block_defs_.size()) {
+		return block_defs_[block_type];
+	}
+	return block_defs_[0];
 }
 
 void WorldGrid::SetGenerator(GeneratorFn gen) {
@@ -143,6 +151,12 @@ Vec3d WorldGrid::CellCenter(const Vec2i& cell) const {
 bool WorldGrid::HasBlock(const Vec2i& cell) const {
 	const BlockCell* c = GetCell(cell);
 	return c && c->IsSolid();
+}
+
+bool WorldGrid::IsDrillable(const Vec2i& cell) const {
+	const BlockCell* c = GetCell(cell);
+	if (!c || !c->IsSolid()) return false;
+	return GetBlockDef(c->type).drillable;
 }
 
 bool WorldGrid::GetBlockSolidBounds(const Vec2i& cell, Vec2d& out_min, Vec2d& out_max) const {

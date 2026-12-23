@@ -18,6 +18,7 @@ RENDER_CPU_SRCS := \
 SIM_SRCS := \
 	src/physics/collision2d.cpp \
 	src/physics/rigid_body.cpp \
+	src/world/terrain/world_generator.cpp \
 	src/world/terrain/world_grid.cpp \
 	src/world/particles/particle_systems.cpp \
 	src/world/pod/pod_propeller.cpp \
@@ -80,6 +81,7 @@ TEST_SRCS := \
 	tests/test_assets.cpp \
 	tests/test_render.cpp \
 	tests/test_pod_and_world.cpp \
+	tests/test_world_gen.cpp \
 	tests/test_scenarios.cpp \
 	tests/test_main.cpp
 
