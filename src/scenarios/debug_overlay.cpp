@@ -78,10 +78,22 @@ void PhysicsDebugOverlay::EmitTriangles(std::vector<Triangle>& dst, const World&
 		EmitSegment3D(dst, g.anchor_position, g.position, 0.05, mtl_spring_);
 		if (g.on_ground || g.colliding) {
 			const int32_t c_mtl = g.on_ground ? mtl_contact_ : mtl_dig_;
-			const Vec3d marker_pos = g.position + Vec3d(0.0, -g.radius, 0.0);
+			const bool has_norm = LengthSq(g.contact_normal) > 1e-6;
+			const Vec3d marker_pos = has_norm ? g.contact_point : (g.position + Vec3d(0.0, -g.radius, 0.0));
 			EmitTransformedTriangles(dst, unit_cube_,
 				Translate(marker_pos) * Scale(Vec3d(0.14)), c_mtl, 1.0f);
+			if (has_norm) {
+				EmitArrow3D(dst, marker_pos, g.contact_normal, 1.1, 0.04, c_mtl);
+			}
 		}
+	}
+
+	// 2b. Full-perimeter Pod OBB contact point & normal (magenta)
+	if (pod.HasLastBodyContact()) {
+		const Vec3d cp = pod.LastBodyContactPoint() + Vec3d(0.0, 0.0, 2.0);
+		EmitTransformedTriangles(dst, unit_cube_,
+			Translate(cp) * Scale(Vec3d(0.18)), mtl_dig_, 1.0f);
+		EmitArrow3D(dst, cp, pod.LastBodyContactNormal(), 2.0, 0.06, mtl_dig_);
 	}
 
 	// 3. Active digging target cell frame (magenta)

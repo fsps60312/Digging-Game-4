@@ -5,6 +5,7 @@
 #include "core/constants.hpp"
 #include "core/math.hpp"
 #include "core/rng.hpp"
+#include "physics/collision2d.hpp"
 #include "render/bvh_builder.hpp"
 #include "render/render_scene.hpp"
 #include "scenarios/debug_overlay.hpp"
@@ -104,6 +105,65 @@ void TestMathAndFp16() {
 		const float hi = HalfToFloat(FloatToHalfConservative(f, false));
 		EXPECT_TRUE(lo <= f);
 		EXPECT_TRUE(hi >= f);
+	}
+}
+
+void TestFullPerimeterCollision2D() {
+	std::cout << "[TEST] Full-Perimeter 2D Circle & OBB vs AABB Collision...\n";
+
+	// 1. Circle vs AABB at 45-degree diagonal corner (missed by old 4-cardinal-point check!)
+	{
+		Contact2D c;
+		// Box [0, 6] x [0, 6]; circle of radius 1.0 placed at (6.6, 6.6) -> dist to corner (6,6) is sqrt(0.72) ~= 0.8485 < 1.0
+		// Note: all 4 cardinal points (5.6,6.6), (7.6,6.6), (6.6,5.6), (6.6,7.6) are strictly OUTSIDE [0,6]x[0,6]!
+		const bool hit = IntersectCircleAabb(Vec2d(6.6, 6.6), 1.0, Vec2d(0.0, 0.0), Vec2d(6.0, 6.0), c);
+		EXPECT_TRUE(hit);
+		EXPECT_TRUE(c.is_corner);
+		EXPECT_NEAR(c.point.x, 6.0, 1e-12);
+		EXPECT_NEAR(c.point.y, 6.0, 1e-12);
+		EXPECT_NEAR(c.normal.x, std::sqrt(0.5), 1e-9);
+		EXPECT_NEAR(c.normal.y, std::sqrt(0.5), 1e-9);
+		EXPECT_NEAR(c.penetration, 1.0 - std::sqrt(0.72), 1e-9);
+	}
+
+	// 2. Circle non-overlapping just outside corner
+	{
+		Contact2D c;
+		const bool hit = IntersectCircleAabb(Vec2d(6.8, 6.8), 1.0, Vec2d(0.0, 0.0), Vec2d(6.0, 6.0), c);
+		EXPECT_TRUE(!hit); // sqrt(1.28) ~= 1.131 > 1.0
+	}
+
+	// 3. OBB edge interior poked by a block corner (missed by old 8-sample-point check!)
+	{
+		Contact2D c;
+		// Block [0, 6] x [0, 6], top-right corner at (6, 6).
+		// Rotated square OBB (half_extents 1.5 x 1.5, theta = -30 deg) so local +v points up-right toward (6,6).
+		const double theta = -30.0 * constants::kDegToRad;
+		const Vec2d u(std::cos(theta), std::sin(theta));
+		const Vec2d v(-std::sin(theta), std::cos(theta));
+		// Place OBB center so corner (6,6) lies at local (-0.6, -1.35) — strictly inside bottom edge, far from vertices & mid-edge!
+		const Vec2d center = Vec2d(6.0, 6.0) + u * 0.6 + v * 1.35;
+		const bool hit = IntersectObbAabb(center, Vec2d(1.5, 1.5), theta, Vec2d(0.0, 0.0), Vec2d(6.0, 6.0), c);
+		EXPECT_TRUE(hit);
+		EXPECT_TRUE(c.is_corner); // OBB edge axis won -> block corner hit OBB edge!
+		EXPECT_NEAR(c.point.x, 6.0, 1e-9);
+		EXPECT_NEAR(c.point.y, 6.0, 1e-9);
+		EXPECT_NEAR(c.normal.x, v.x, 1e-9);
+		EXPECT_NEAR(c.normal.y, v.y, 1e-9);
+		EXPECT_NEAR(c.penetration, 0.15, 1e-9);
+	}
+
+	// 4. OBB flat-face resting on AABB top face with internal-edge mask
+	{
+		Contact2D c;
+		// Suppress -X/+X internal edges (mask = 3u); OBB overlaps top by 0.1
+		const bool hit = IntersectObbAabb(Vec2d(3.0, 7.4), Vec2d(1.5, 1.5), 0.0, Vec2d(0.0, 0.0), Vec2d(6.0, 6.0), c, 3u);
+		EXPECT_TRUE(hit);
+		EXPECT_NEAR(c.normal.x, 0.0, 1e-12);
+		EXPECT_NEAR(c.normal.y, 1.0, 1e-12);
+		EXPECT_NEAR(c.penetration, 0.1, 1e-9);
+		EXPECT_NEAR(c.point.x, 3.0, 1e-9);
+		EXPECT_NEAR(c.point.y, 6.0, 1e-9);
 	}
 }
 
@@ -372,6 +432,7 @@ void TestAllPhysicsScenarios() {
 
 int main() {
 	TestMathAndFp16();
+	TestFullPerimeterCollision2D();
 	TestPngAndObjLoaders();
 	TestBvh4Parity();
 	TestPhysicsLandingFlightDiggingAnd3DParticles();

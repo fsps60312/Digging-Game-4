@@ -50,6 +50,9 @@ public:
 	std::optional<Vec2i> DiggingCell() const { return digging_cell_; }
 	Vec3d TotalForce() const;
 	void CollectGearDebugSamples(std::vector<GearDebugSample>& out) const;
+	bool HasLastBodyContact() const { return has_last_body_contact_; }
+	Vec3d LastBodyContactPoint() const { return last_body_contact_point_; }
+	Vec3d LastBodyContactNormal() const { return last_body_contact_normal_; }
 	double PropellerOmega() const { return propeller_.GetOmega(); }
 	double PropellerFoldState() const { return propeller_.GetFoldState(); }
 	double DrillFoldState() const { return drill_.GetFoldState(); }
@@ -90,6 +93,10 @@ private:
 
 	std::vector<Triangle> body_local_tris_;
 	PodMaterialIds mtls_;
+
+	bool has_last_body_contact_ = false;
+	Vec3d last_body_contact_point_{ 0.0, 0.0, 0.0 };
+	Vec3d last_body_contact_normal_{ 0.0, 0.0, 0.0 };
 };
 
 } // namespace dg4

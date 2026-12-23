@@ -1,6 +1,7 @@
 #include "world/pod/pod.hpp"
 
 #include "core/constants.hpp"
+#include "physics/collision2d.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -112,6 +113,9 @@ void Pod::ResetPose(const Vec3d& pos, const Vec3d& vel, double theta, double ome
 	digging_cell_.reset();
 	gravel_accum_ = 0.0;
 	fume_accum_ = 0.0;
+	has_last_body_contact_ = false;
+	last_body_contact_point_ = Vec3d(0.0);
+	last_body_contact_normal_ = Vec3d(0.0);
 
 	propeller_.Reset();
 	drill_.Reset();
@@ -336,72 +340,101 @@ void Pod::UpdateExhaust(double secs, WorldEvents& events, Rng& rng) {
 }
 
 void Pod::ResolveBodyBlockCollisions(const ICollisionWorld& world, WorldEvents& events) {
-	if (world.IsCollidable(body_rb_.position)) return; // inside a block: skip
+	has_last_body_contact_ = false;
+	if (world.IsCollidable(body_rb_.position)) return; // center inside a block: skip
+
 	const double r = stats_.body_radius;
 	constexpr double kBounce = 0.5;
-	const Vec3d offsets[8] = {
-		Vec3d(-r, -r, 0.0), Vec3d(-r, 0.0, 0.0), Vec3d(-r, r, 0.0),
-		Vec3d(0.0, -r, 0.0), Vec3d(0.0, r, 0.0),
-		Vec3d(r, -r, 0.0), Vec3d(r, 0.0, 0.0), Vec3d(r, r, 0.0),
-	};
+	constexpr int kMaxIterations = 4;
 
-	const Mat4d prev_xform = Translate(body_rb_.prev_position) * Rotate(Vec3d(0.0, 0.0, 1.0), body_rb_.prev_theta);
-	const Mat4d now_xform = MatrixT() * MatrixZ();
-	bool collided = false;
 	double max_impulse = 0.0;
 
-	for (const Vec3d& offset : offsets) {
-		const Vec3d prev_pos = TransformPoint(prev_xform, offset);
-		const Vec3d now_pos = TransformPoint(now_xform, offset);
-		if (!world.IsCollidable(prev_pos) && world.IsCollidable(now_pos)) {
-			const Vec2i pre_id = world.WorldToCell(prev_pos);
-			const Vec2i now_id = world.WorldToCell(now_pos);
-			const Vec3d pt_vel = body_rb_.GetVelocityAt(offset);
+	for (int iter = 0; iter < kMaxIterations; ++iter) {
+		const Vec2d center(body_rb_.position.x, body_rb_.position.y);
+		const double theta = body_rb_.theta;
+		const double ext = (std::abs(std::cos(theta)) + std::abs(std::sin(theta))) * r;
 
-			if (now_id.y == pre_id.y - 1 && pt_vel.y < 0.0) {
-				const double t = offset.y * -std::sin(body_rb_.theta) + offset.x * std::cos(body_rb_.theta);
-				const double f = (-kBounce - 1.0) * (body_rb_.velocity.y + body_rb_.omega * t) /
-					(1.0 / body_rb_.mass + t * t / body_rb_.moment_of_inertia);
-				body_rb_.velocity.y += f / body_rb_.mass;
-				body_rb_.omega += f * t / body_rb_.moment_of_inertia;
-				max_impulse = std::max(max_impulse, std::abs(f));
-				collided = true;
+		const Vec2i cell_min = world.WorldToCell(Vec3d(center.x - ext, center.y - ext, 0.0));
+		const Vec2i cell_max = world.WorldToCell(Vec3d(center.x + ext, center.y + ext, 0.0));
+
+		bool found = false;
+		Contact2D best_contact{};
+		double best_score = -1.0;
+
+		for (int32_t cy = cell_min.y; cy <= cell_max.y; ++cy) {
+			for (int32_t cx = cell_min.x; cx <= cell_max.x; ++cx) {
+				Vec2d bmin, bmax;
+				const Vec2i cell(cx, cy);
+				if (!world.GetBlockSolidBounds(cell, bmin, bmax)) continue;
+
+				// Build internal-edge mask for full solid neighbor blocks
+				unsigned int blocked_mask = 0u;
+				Vec2d nb_min, nb_max;
+				if (world.GetBlockSolidBounds(Vec2i(cx - 1, cy), nb_min, nb_max) &&
+				    nb_max.x >= bmin.x - 1e-6 && nb_min.y <= bmin.y + 1e-6 && nb_max.y >= bmax.y - 1e-6) {
+					blocked_mask |= 1u;
+				}
+				if (world.GetBlockSolidBounds(Vec2i(cx + 1, cy), nb_min, nb_max) &&
+				    nb_min.x <= bmax.x + 1e-6 && nb_min.y <= bmin.y + 1e-6 && nb_max.y >= bmax.y - 1e-6) {
+					blocked_mask |= 2u;
+				}
+				if (world.GetBlockSolidBounds(Vec2i(cx, cy - 1), nb_min, nb_max) &&
+				    nb_max.y >= bmin.y - 1e-6 && nb_min.x <= bmin.x + 1e-6 && nb_max.x >= bmax.x - 1e-6) {
+					blocked_mask |= 4u;
+				}
+				if (world.GetBlockSolidBounds(Vec2i(cx, cy + 1), nb_min, nb_max) &&
+				    nb_min.y <= bmax.y + 1e-6 && nb_min.x <= bmin.x + 1e-6 && nb_max.x >= bmax.x - 1e-6) {
+					blocked_mask |= 8u;
+				}
+
+				Contact2D c;
+				if (!IntersectObbAabb(center, Vec2d(r, r), theta, bmin, bmax, c, blocked_mask)) {
+					continue;
+				}
+				// Prefer non-corner face contacts slightly over corner contacts to avoid seam catching
+				const double score = c.penetration + (c.is_corner ? 0.0 : 1e-4);
+				if (!found || score > best_score) {
+					found = true;
+					best_score = score;
+					best_contact = c;
+				}
 			}
-			if (now_id.y == pre_id.y + 1 && pt_vel.y > 0.0) {
-				const double t = offset.y * -std::sin(body_rb_.theta) + offset.x * std::cos(body_rb_.theta);
-				const double f = (-kBounce - 1.0) * (body_rb_.velocity.y + body_rb_.omega * t) /
-					(-1.0 / body_rb_.mass - t * t / body_rb_.moment_of_inertia);
-				body_rb_.velocity.y -= f / body_rb_.mass;
-				body_rb_.omega -= f * t / body_rb_.moment_of_inertia;
-				max_impulse = std::max(max_impulse, std::abs(f));
-				collided = true;
-			}
-			if (now_id.x == pre_id.x - 1 && pt_vel.x < 0.0) {
-				const double t = offset.x * -std::sin(body_rb_.theta) + offset.y * -std::cos(body_rb_.theta);
-				const double f = (-kBounce - 1.0) * (body_rb_.velocity.x + body_rb_.omega * t) /
-					(1.0 / body_rb_.mass + t * t / body_rb_.moment_of_inertia);
-				body_rb_.velocity.x += f / body_rb_.mass;
-				body_rb_.omega += f * t / body_rb_.moment_of_inertia;
-				max_impulse = std::max(max_impulse, std::abs(f));
-				collided = true;
-			}
-			if (now_id.x == pre_id.x + 1 && pt_vel.x > 0.0) {
-				const double t = offset.x * -std::sin(body_rb_.theta) + offset.y * -std::cos(body_rb_.theta);
-				const double f = (-kBounce - 1.0) * (body_rb_.velocity.x + body_rb_.omega * t) /
-					(-1.0 / body_rb_.mass - t * t / body_rb_.moment_of_inertia);
-				body_rb_.velocity.x -= f / body_rb_.mass;
-				body_rb_.omega -= f * t / body_rb_.moment_of_inertia;
-				max_impulse = std::max(max_impulse, std::abs(f));
-				collided = true;
-			}
+		}
+
+		if (!found || best_contact.penetration <= 1e-9) {
+			break;
+		}
+
+		// Exact MTV positional separation along full-perimeter contact normal
+		const Vec2d n = best_contact.normal;
+		body_rb_.position.x += n.x * best_contact.penetration;
+		body_rb_.position.y += n.y * best_contact.penetration;
+
+		has_last_body_contact_ = true;
+		last_body_contact_point_ = Vec3d(best_contact.point.x, best_contact.point.y, 0.0);
+		last_body_contact_normal_ = Vec3d(n.x, n.y, 0.0);
+
+		// Exact 2D rigid-body impulse at perimeter contact point `best_contact.point`
+		const Vec2d rel(best_contact.point.x - body_rb_.position.x,
+		                best_contact.point.y - body_rb_.position.y);
+		const Vec2d v_contact(
+			body_rb_.velocity.x - body_rb_.omega * rel.y,
+			body_rb_.velocity.y + body_rb_.omega * rel.x);
+		const double vn = Dot(v_contact, n);
+
+		if (vn < 0.0) {
+			const double r_cross_n = rel.x * n.y - rel.y * n.x;
+			const double inv_mass_eff = (1.0 / body_rb_.mass) + (r_cross_n * r_cross_n) / body_rb_.moment_of_inertia;
+			const double j = -(1.0 + kBounce) * vn / inv_mass_eff;
+			body_rb_.velocity.x += (j * n.x) / body_rb_.mass;
+			body_rb_.velocity.y += (j * n.y) / body_rb_.mass;
+			body_rb_.omega += (j * r_cross_n) / body_rb_.moment_of_inertia;
+			max_impulse = std::max(max_impulse, std::abs(j));
 		}
 	}
 
-	if (collided) {
-		body_rb_.RollbackPosition();
-		if (max_impulse > 1e-3) {
-			events.pod_impacts.push_back({ body_rb_.position, max_impulse });
-		}
+	if (max_impulse > 1e-3) {
+		events.pod_impacts.push_back({ body_rb_.position, max_impulse });
 	}
 }
 

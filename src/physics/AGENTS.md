@@ -1,20 +1,21 @@
 ---
-description: Double-precision rigid body dynamics and collision interface invariants in src/physics/.
+description: Double-precision rigid body dynamics, full-perimeter 2D collision geometry, and collision interface invariants in src/physics/.
 ---
 
-# `src/physics/` — Precision Rigid-Body Physics Primitives
+# `src/physics/` — Precision Rigid-Body Physics & Full-Perimeter 2D Collision
 
 Part of `dg4_sim` (zero OpenGL, zero OS input, zero rendering dependencies).
 
 ## Components
 
 - `rigid_body.{hpp,cpp}`: Double-precision 2.5D `RigidBody` (`position`, `velocity`, `force`, `theta`, `omega`, `alpha`, `mass`, `moment_of_inertia`) with previous-step snapshot (`prev_*`) for trapezoidal integration and collision rollback.
-- `collision_world.hpp`: Abstract `ICollisionWorld` spatial query & digging contract (`IsCollidable`, `WorldToCell`, `CellCenter`, `HasBlock`, `SetBlockDigState`, `DestroyBlock`).
+- `collision2d.{hpp,cpp}`: Exact analytical full-perimeter 2D intersection solvers:
+  - `IntersectCircleAabb()`: Closest-point-on-AABB test across the full 360° circle perimeter (faces and diagonal corners).
+  - `IntersectObbAabb()`: 4-axis SAT + incident edge clipping across the full oriented-rectangle perimeter (vertex-vs-face, edge-vs-edge, and block-corner-vs-OBB-edge-interior), with `blocked_face_mask` internal-edge suppression.
+- `collision_world.hpp`: Abstract `ICollisionWorld` spatial query & digging contract (`IsCollidable`, `WorldToCell`, `CellCenter`, `HasBlock`, `GetBlockSolidBounds`, `SetBlockDigState`, `DestroyBlock`).
 
 ## Numerical Stability Invariants
 
-1. **4-Phase Adaptive Stepping**: Callers MUST execute phases in lockstep across all coupled rigid bodies:
-   - `ResetForces()` -> `ComputeForces()` -> `GetMaxSafeDt(remaining, max_step)` -> `UpdateVelocity(dt)` -> `UpdatePosition(dt)`.
-2. **Kinematic Step Bound**: `GetMaxSafeDt` solves $v\,\Delta t + \frac{1}{2}a\,\Delta t^2 \le \Delta s_{\max}$ so fast motion or stiff track suspension springs never tunnel through blocks.
-3. **Trapezoidal Position Integration**: `UpdatePosition` advances using `0.5 * (prev_velocity + velocity) * secs` (and `0.5 * (prev_omega + omega) * secs`) and saves `prev_*` so `RollbackPosition()` can cleanly undo penetrating body steps.
-4. Keep `physics/` strictly double-precision (`double`) and decoupled from `WorldGrid` concrete storage via `ICollisionWorld`.
+1. **4-Phase Adaptive Stepping**: Execute `ResetForces()` -> `ComputeForces()` -> `GetMaxSafeDt(remaining, max_step)` -> `UpdateVelocity(dt)` -> `UpdatePosition(dt)` in lockstep across all coupled rigid bodies.
+2. **Internal-Edge Anti-Snagging**: Resolve flat face contacts before corner contacts and suppress faces shared with adjacent full solid blocks so gears and OBBs glide smoothly across tiled block seams while still catching exposed corners cleanly.
+3. Keep `physics/` strictly double-precision (`double`) and decoupled from concrete terrain storage via `ICollisionWorld`.

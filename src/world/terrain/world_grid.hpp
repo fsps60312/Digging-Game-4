@@ -79,6 +79,7 @@ public:
 	Vec2i WorldToCell(const Vec3d& world_pos) const override;
 	Vec3d CellCenter(const Vec2i& cell) const override;
 	bool HasBlock(const Vec2i& cell) const override;
+	bool GetBlockSolidBounds(const Vec2i& cell, Vec2d& out_min, Vec2d& out_max) const override;
 	bool SetBlockDigState(const Vec2i& cell, DigDirection dir, double progress) override;
 	double GetBlockDigProgress(const Vec2i& cell) const override;
 	DigDirection GetBlockDigDirection(const Vec2i& cell) const override;

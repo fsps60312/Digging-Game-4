@@ -278,6 +278,102 @@ std::vector<PhysicsScenario> BuildScenarios() {
 		}
 	});
 
+	// ------------------------------------------------------------------------
+	// 9. Block Corner vs. Pod OBB Edge Interior
+	// ------------------------------------------------------------------------
+	add(PhysicsScenario{
+		0, "corner-edge-poke", "Collision",
+		"Block Corner vs OBB Edge",
+		"Drops pod onto a single block corner aimed at the interior of its bottom edge (between old sample pts).",
+		4.5, 909,
+		[](World& w) {
+			w.Terrain().SetGenerator([](int32_t x, int32_t y) -> uint16_t {
+				if (y <= -5 || x <= -15 || x >= 15) return 1;
+				// Sharp isolated pillar at cell (0, -3) -> top-right corner at (6.0, -12.0)
+				if (x == 0 && (y == -4 || y == -3)) return 1;
+				return 0;
+			});
+			// Pod center at x=6.75 -> corner (6.0,-12.0) strikes bottom edge at rel_x = -0.75 (exact midpoint between -r and 0!)
+			w.PlayerPod().ResetPose(Vec3d(6.75, -6.0, 0.0), Vec3d(0.0, -4.0, 0.0), 0.12, 0.0);
+		},
+		[](double /*t*/, const World&) { return PodControlInput{}; },
+		[](const World& w, const ScenarioMetrics& m, std::string& out) {
+			const auto& p = w.PlayerPod().Body().position;
+			// Pod should deflect off the corner cleanly to the right without tunneling into the pillar
+			const bool ok = m.all_finite && (m.pod_impacts >= 1 || m.peak_abs_theta > 0.2) && (p.x > 6.5);
+			std::ostringstream oss;
+			oss << "end_pos=(" << p.x << "," << p.y << ") peak_|theta|=" << m.peak_abs_theta
+			    << " impacts=" << m.pod_impacts;
+			out = oss.str();
+			return ok;
+		}
+	});
+
+	// ------------------------------------------------------------------------
+	// 10. Circular Gear Diagonal Corner Contact
+	// ------------------------------------------------------------------------
+	add(PhysicsScenario{
+		0, "gear-corner-step", "Tracks",
+		"Gear Diagonal Corner Drive",
+		"Drives pod across a jagged stepped gap so circular track gears strike block corners at ~45 deg diagonals.",
+		5.5, 1010,
+		[](World& w) {
+			w.Terrain().SetGenerator([](int32_t x, int32_t y) -> uint16_t {
+				if (y <= -6) return 1;
+				if (x <= -12 || x >= 15) return 1;
+				// Floor at y=-5 with a 1-block pit at x=0 and a raised step at x>=3
+				if (y == -5 && x != 0) return 1;
+				return 0;
+			});
+			w.PlayerPod().ResetPose(Vec3d(-12.0, -21.0, 0.0), Vec3d(0.0), 0.0, 0.0);
+		},
+		[](double t, const World&) {
+			PodControlInput c;
+			if (t >= 0.5 && t < 4.5) c.right = true;
+			return c;
+		},
+		[](const World& w, const ScenarioMetrics& m, std::string& out) {
+			const auto& p = w.PlayerPod().Body().position;
+			const bool ok = m.all_finite && m.ever_on_ground && (m.max_x > 2.0) && (p.y > -30.0);
+			std::ostringstream oss;
+			oss << "x=-12->" << p.x << " max_x=" << m.max_x << " y=" << p.y
+			    << " peak_|theta|=" << m.peak_abs_theta;
+			out = oss.str();
+			return ok;
+		}
+	});
+
+	// ------------------------------------------------------------------------
+	// 11. Spinning OBB Ricochet in Narrow Stepped Pit
+	// ------------------------------------------------------------------------
+	add(PhysicsScenario{
+		0, "spinning-ricochet", "Collision",
+		"Spinning OBB Ricochet",
+		"Launches a fast-spinning pod (omega=4.5, vx=11) into a stepped chamber testing full-perimeter OBB impulses.",
+		4.5, 1111,
+		[](World& w) {
+			w.Terrain().SetGenerator([](int32_t x, int32_t y) -> uint16_t {
+				if (y <= -5 || y >= 4) return 1;
+				if (x <= -3 || x >= 4) return 1;
+				if (x == 3 && y == -4) return 1; // stepped corner ledge inside chamber
+				return 0;
+			});
+			w.PlayerPod().ResetPose(Vec3d(-6.0, -2.0, 0.0), Vec3d(11.0, 4.0, 0.0), 0.4, 4.5);
+		},
+		[](double /*t*/, const World&) { return PodControlInput{}; },
+		[](const World& w, const ScenarioMetrics& m, std::string& out) {
+			const auto& p = w.PlayerPod().Body().position;
+			// Chamber interior is x in [-12, 24], y in [-24, 24]
+			const bool inside = (m.min_x > -12.5) && (m.max_x < 24.5) && (p.y > -25.0) && (m.max_y < 24.5);
+			const bool ok = m.all_finite && inside && m.pod_impacts >= 2;
+			std::ostringstream oss;
+			oss << "x=[" << m.min_x << "," << m.max_x << "] impacts=" << m.pod_impacts
+			    << " end=(" << p.x << "," << p.y << ") min_dt=" << m.min_dt;
+			out = oss.str();
+			return ok;
+		}
+	});
+
 	return list;
 }
 

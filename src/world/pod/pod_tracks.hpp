@@ -23,6 +23,8 @@ struct GearDebugSample {
 	Vec3d position{ 0.0, 0.0, 0.0 };
 	Vec3d anchor_position{ 0.0, 0.0, 0.0 };
 	Vec3d react_force{ 0.0, 0.0, 0.0 };
+	Vec3d contact_point{ 0.0, 0.0, 0.0 };
+	Vec3d contact_normal{ 0.0, 0.0, 0.0 };
 	double radius = 0.2;
 	bool on_ground = false;
 	bool colliding = false;
@@ -60,6 +62,8 @@ private:
 		double back_to_track_dv = 0.0;
 		Mat4d pre_matrix_y = Mat4d::Identity();
 		std::optional<Vec2i> collided_cell;
+		Vec3d last_contact_point{ 0.0, 0.0, 0.0 };
+		Vec3d last_contact_normal{ 0.0, 0.0, 0.0 };
 		std::vector<Triangle> local_tris;
 
 		Vec3d GetDefaultPosition(const PodPoseRef& pose) const;
@@ -70,7 +74,6 @@ private:
 	static double ComputeChainLength(const std::vector<Gear>& gears, const Mat4d& mat_y);
 	static Vec3d ComputeToothPosition(const std::vector<Gear>& gears, const Mat4d& mat_y, double ratio);
 
-	void MoveGearToSurface(Gear& g, const Vec3d& offset, const ICollisionWorld& world);
 	void ResolveGearCollisions(Gear& g, const PodPoseRef& pose, const ICollisionWorld& world);
 
 	std::vector<Gear> gears_;

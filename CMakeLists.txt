@@ -32,6 +32,7 @@ target_link_libraries(dg4_render_cpu PUBLIC dg4_core)
 # 3. dg4_sim — Precision adaptive physics, chunked terrain, 3D pod & particles
 # ---------------------------------------------------------------------------
 add_library(dg4_sim STATIC
+	src/physics/collision2d.cpp
 	src/physics/rigid_body.cpp
 	src/world/terrain/world_grid.cpp
 	src/world/particles/particle_systems.cpp

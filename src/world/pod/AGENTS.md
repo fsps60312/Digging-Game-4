@@ -10,7 +10,7 @@ description: Articulated 3D Pod physics, suspension tracks, propeller, and drill
 - `pod.{hpp,cpp}`: Owns `body_rb_`, `PodPropeller`, `PodDrill`, `PodTracks`, digging state, and per-instance particle spawn accumulators (`gravel_accum_`, `fume_accum_`).
 - `pod_propeller.{hpp,cpp}`: Counter-rotating 2-tier 3-blade rotor with aerodynamic drag, lift force, braking torque, and auto-fold/unfold.
 - `pod_drill.{hpp,cpp}`: 50-blade iris-folding conical 3D drill (`fold_state`: `0` folded, `+1` horizontal, `-1` vertical downward).
-- `pod_tracks.{hpp,cpp}`: Left/Right tracks at `z = ±1.75`, each with 7 sprung `Gear` rigid bodies, binary-search surface contact projection, Coulomb slip friction feedback (`back_to_track_dv`), and dynamic `Tooth` links distributed around the exact belt tangent/arc chain length.
+- `pod_tracks.{hpp,cpp}`: Left/Right tracks at `z = ±1.75`, each with 7 sprung `Gear` rigid bodies, exact full-perimeter circle-vs-AABB collision (with face-before-corner internal-edge suppression), Coulomb slip friction feedback (`back_to_track_dv`), and dynamic `Tooth` links distributed around the exact belt tangent/arc chain length.
 
 ## Critical Invariants
 

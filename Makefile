@@ -1,5 +1,5 @@
 CXX      ?= g++
-CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic -Isrc
+CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic -MMD -MP -Isrc
 LDFLAGS  ?= -lGL -lX11 -ldl -lpthread
 
 BUILD_DIR := build/make
@@ -15,6 +15,7 @@ RENDER_CPU_SRCS := \
 	src/render/render_scene.cpp
 
 SIM_SRCS := \
+	src/physics/collision2d.cpp \
 	src/physics/rigid_body.cpp \
 	src/world/terrain/world_grid.cpp \
 	src/world/particles/particle_systems.cpp \
@@ -113,3 +114,6 @@ test: $(BUILD_DIR)/dg4_tests
 
 clean:
 	rm -rf $(BUILD_DIR)
+
+ALL_DEPS := $(patsubst %.o,%.d,$(CORE_OBJS) $(RENDER_CPU_OBJS) $(SIM_OBJS) $(SCENARIO_OBJS) $(PLATFORM_OBJS) $(RENDER_GL_OBJS) $(GAME_OBJS) $(VIS_OBJS) $(TEST_OBJS))
+-include $(ALL_DEPS)

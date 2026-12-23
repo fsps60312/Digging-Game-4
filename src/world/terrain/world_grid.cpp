@@ -145,6 +145,32 @@ bool WorldGrid::HasBlock(const Vec2i& cell) const {
 	return c && c->IsSolid();
 }
 
+bool WorldGrid::GetBlockSolidBounds(const Vec2i& cell, Vec2d& out_min, Vec2d& out_max) const {
+	const BlockCell* c = GetCell(cell);
+	if (!c || !c->IsSolid() || c->dig_progress >= 1.0 - 1e-9) return false;
+
+	const double x0 = anchor_.x + cell.x * constants::kBlockWidth;
+	const double y0 = anchor_.y + cell.y * constants::kBlockHeight;
+	double x1 = x0 + constants::kBlockWidth;
+	double y1 = y0 + constants::kBlockHeight;
+
+	switch (c->dig_dir) {
+	case DigDirection::Down:
+		y1 = y0 + constants::kBlockHeight * (1.0 - c->dig_progress);
+		break;
+	case DigDirection::Left:
+		x1 = x0 + constants::kBlockWidth * (1.0 - c->dig_progress);
+		break;
+	case DigDirection::Right:
+		out_min = Vec2d(x0 + constants::kBlockWidth * c->dig_progress, y0);
+		out_max = Vec2d(x1, y1);
+		return out_min.x < out_max.x && out_min.y < out_max.y;
+	}
+	out_min = Vec2d(x0, y0);
+	out_max = Vec2d(x1, y1);
+	return out_min.x < out_max.x && out_min.y < out_max.y;
+}
+
 bool WorldGrid::IsCollidable(const Vec3d& world_pos) const {
 	const Vec2i cell = WorldToCell(world_pos);
 	const BlockCell* c = GetCell(cell);

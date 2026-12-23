@@ -1,6 +1,7 @@
 #include "world/pod/pod_tracks.hpp"
 
 #include "core/constants.hpp"
+#include "physics/collision2d.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -98,6 +99,8 @@ void PodTrack::ResetToPose(const PodPoseRef& pose, const Vec3d& initial_vel) {
 		g.on_ground_countdown = 0.0;
 		g.back_to_track_dv = 0.0;
 		g.collided_cell.reset();
+		g.last_contact_point = Vec3d(0.0);
+		g.last_contact_normal = Vec3d(0.0);
 	}
 }
 
@@ -147,52 +150,109 @@ void PodTrack::UpdateVelocity(double secs, const PodControlInput& input, const P
 	}
 }
 
-void PodTrack::MoveGearToSurface(Gear& g, const Vec3d& offset, const ICollisionWorld& world) {
-	double l = 0.0, r = 1.0;
-	while (r - l > 1e-9) {
-		const double mid = 0.5 * (l + r);
-		if (world.IsCollidable(g.rb.position + offset * mid)) r = mid;
-		else l = mid;
-	}
-	g.rb.position += offset * (-1.0 + r);
-}
-
 void PodTrack::ResolveGearCollisions(Gear& g, const PodPoseRef& pose, const ICollisionWorld& world) {
-	if (world.IsCollidable(g.rb.position)) return; // inside a block: no response
+	if (world.IsCollidable(g.rb.position)) return; // center inside a block: skip
+
 	constexpr double kBounce = 0.1;
 	constexpr double kFriction = 0.5;
-	const Vec3d offsets[4] = {
-		Vec3d(-g.radius, 0.0, 0.0),
-		Vec3d( g.radius, 0.0, 0.0),
-		Vec3d(0.0, -g.radius, 0.0),
-		Vec3d(0.0,  g.radius, 0.0),
-	};
 	const Mat4d inv_y = InverseRigid(pose.mat_y);
 
-	for (const Vec3d& offset : offsets) {
-		const Vec3d dir = Normalize(offset);
-		if (world.IsCollidable(g.rb.position + offset)) {
-			g.collided_cell = world.WorldToCell(g.rb.position + offset);
-			MoveGearToSurface(g, offset, world);
-			const double vn = Dot(g.rb.velocity, dir);
-			if (vn > 0.0) {
-				if (std::abs(-1.0 - dir.y) < 1e-9) {
-					g.on_ground_countdown = 0.1;
-				}
-				const double dv = (1.0 + kBounce) * vn;
-				g.rb.velocity -= dir * dv;
+	const Vec2i cell_min = world.WorldToCell(g.rb.position - Vec3d(g.radius, g.radius, 0.0));
+	const Vec2i cell_max = world.WorldToCell(g.rb.position + Vec3d(g.radius, g.radius, 0.0));
 
-				const Vec3d hori_dir = Cross(dir, Vec3d(0.0, 0.0, 1.0));
-				const Vec3d touch_rot_dir = Normalize(hori_dir);
-				const Vec3d speed_with_rot = g.rb.velocity + TransformDirection(pose.mat_y, touch_rot_dir) * track_cycle_speed_;
-				const Vec3d hori_vel = Dot(hori_dir, speed_with_rot) * hori_dir;
-				const double slip_len = Length(hori_vel);
-				if (slip_len > 1e-12) {
-					Vec3d friction_dv = -(hori_vel / slip_len) * dv * kFriction;
-					if (Length(friction_dv) > slip_len) friction_dv = -hori_vel;
-					g.rb.velocity += friction_dv;
-					g.back_to_track_dv += Dot(TransformDirection(inv_y, friction_dv), touch_rot_dir);
-				}
+	double best_front_nx = -1.0;
+	bool had_contact = false;
+	g.last_contact_normal = Vec3d(0.0);
+
+	auto apply_contact = [&](const Vec2i& cell, const Contact2D& c) {
+		Vec2d n = c.normal;
+
+		// Internal-edge guard for corner contacts shared with an adjacent solid block
+		if (c.is_corner) {
+			Vec2d nb_min, nb_max;
+			if (n.x < -1e-6 && world.GetBlockSolidBounds(Vec2i(cell.x - 1, cell.y), nb_min, nb_max) &&
+			    c.point.y >= nb_min.y - 1e-6 && c.point.y <= nb_max.y + 1e-6) {
+				n.x = 0.0;
+			} else if (n.x > 1e-6 && world.GetBlockSolidBounds(Vec2i(cell.x + 1, cell.y), nb_min, nb_max) &&
+			           c.point.y >= nb_min.y - 1e-6 && c.point.y <= nb_max.y + 1e-6) {
+				n.x = 0.0;
+			}
+			if (n.y < -1e-6 && world.GetBlockSolidBounds(Vec2i(cell.x, cell.y - 1), nb_min, nb_max) &&
+			    c.point.x >= nb_min.x - 1e-6 && c.point.x <= nb_max.x + 1e-6) {
+				n.y = 0.0;
+			} else if (n.y > 1e-6 && world.GetBlockSolidBounds(Vec2i(cell.x, cell.y + 1), nb_min, nb_max) &&
+			           c.point.x >= nb_min.x - 1e-6 && c.point.x <= nb_max.x + 1e-6) {
+				n.y = 0.0;
+			}
+			const double nlen = std::sqrt(n.x * n.x + n.y * n.y);
+			if (nlen < 1e-9) return;
+			n /= nlen;
+		}
+
+		// Record strongest horizontal contact for front-gear horizontal digging detection
+		const double abs_nx = std::abs(n.x);
+		if (!had_contact || abs_nx > best_front_nx) {
+			g.collided_cell = cell;
+			best_front_nx = abs_nx;
+			had_contact = true;
+		}
+
+		// Project circle cleanly out to exact perimeter touch
+		g.rb.position.x += n.x * c.penetration;
+		g.rb.position.y += n.y * c.penetration;
+		g.last_contact_point = Vec3d(c.point.x, c.point.y, g.rb.position.z);
+		g.last_contact_normal = Vec3d(n.x, n.y, 0.0);
+
+		const Vec3d inward_dir(-n.x, -n.y, 0.0);
+		const double vn = Dot(g.rb.velocity, inward_dir);
+		if (vn > 0.0) {
+			if (n.y > 0.5) {
+				g.on_ground_countdown = 0.1;
+			}
+			const double dv = (1.0 + kBounce) * vn;
+			g.rb.velocity -= inward_dir * dv;
+
+			// Exact tangent along circular contact normal for Coulomb friction & track belt coupling
+			const Vec3d tangent = Cross(inward_dir, Vec3d(0.0, 0.0, 1.0));
+			const Vec3d speed_with_rot = g.rb.velocity + TransformDirection(pose.mat_y, tangent) * track_cycle_speed_;
+			const Vec3d tan_vel = Dot(tangent, speed_with_rot) * tangent;
+			const double slip_len = Length(tan_vel);
+			if (slip_len > 1e-12) {
+				Vec3d friction_dv = -(tan_vel / slip_len) * dv * kFriction;
+				if (Length(friction_dv) > slip_len) friction_dv = -tan_vel;
+				g.rb.velocity += friction_dv;
+				g.back_to_track_dv += Dot(TransformDirection(inv_y, friction_dv), tangent);
+			}
+		} else if (n.y > 0.5) {
+			// Resting contact on ground (even at near-zero vertical speed)
+			g.on_ground_countdown = 0.1;
+		}
+	};
+
+	// Pass 1: Resolve flat face contacts first so flat tiled floors never snag on internal seams
+	for (int32_t cy = cell_min.y; cy <= cell_max.y; ++cy) {
+		for (int32_t cx = cell_min.x; cx <= cell_max.x; ++cx) {
+			Vec2d bmin, bmax;
+			const Vec2i cell(cx, cy);
+			if (!world.GetBlockSolidBounds(cell, bmin, bmax)) continue;
+			Contact2D contact;
+			if (IntersectCircleAabb(Vec2d(g.rb.position.x, g.rb.position.y), g.radius, bmin, bmax, contact) &&
+			    !contact.is_corner) {
+				apply_contact(cell, contact);
+			}
+		}
+	}
+
+	// Pass 2: Resolve genuine exposed corner contacts across the full 360-degree circle perimeter
+	for (int32_t cy = cell_min.y; cy <= cell_max.y; ++cy) {
+		for (int32_t cx = cell_min.x; cx <= cell_max.x; ++cx) {
+			Vec2d bmin, bmax;
+			const Vec2i cell(cx, cy);
+			if (!world.GetBlockSolidBounds(cell, bmin, bmax)) continue;
+			Contact2D contact;
+			if (IntersectCircleAabb(Vec2d(g.rb.position.x, g.rb.position.y), g.radius, bmin, bmax, contact) &&
+			    contact.is_corner) {
+				apply_contact(cell, contact);
 			}
 		}
 	}
@@ -271,6 +331,8 @@ void PodTrack::CollectDebugSamples(const PodPoseRef& pose, std::vector<GearDebug
 		s.position = g.rb.position;
 		s.anchor_position = g.GetDefaultPosition(pose);
 		s.react_force = g.GetReactForce(pose);
+		s.contact_point = g.last_contact_point;
+		s.contact_normal = g.last_contact_normal;
 		s.radius = g.radius;
 		s.on_ground = (g.on_ground_countdown > 0.0);
 		s.colliding = g.collided_cell.has_value();

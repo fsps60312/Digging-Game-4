@@ -14,6 +14,8 @@ public:
 	virtual Vec2i WorldToCell(const Vec3d& world_pos) const = 0;
 	virtual Vec3d CellCenter(const Vec2i& cell) const = 0;
 	virtual bool HasBlock(const Vec2i& cell) const = 0;
+	// Returns the exact solid 2D XY AABB of `cell` (accounting for active dig progress), or false if empty.
+	virtual bool GetBlockSolidBounds(const Vec2i& cell, Vec2d& out_min, Vec2d& out_max) const = 0;
 	virtual bool SetBlockDigState(const Vec2i& cell, DigDirection dir, double progress) = 0;
 	virtual double GetBlockDigProgress(const Vec2i& cell) const = 0;
 	virtual DigDirection GetBlockDigDirection(const Vec2i& cell) const = 0;
