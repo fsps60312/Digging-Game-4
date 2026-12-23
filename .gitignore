@@ -1,0 +1,16 @@
+build/
+out/
+.vs/
+*.user
+*.suo
+*.sln.docstates
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+*.exe
+*.pdb
+*.ilk
+*.obj
+*.o
+*.a
+*.lib

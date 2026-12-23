@@ -1,0 +1,322 @@
+#include "assets/mesh_primitives.hpp"
+#include "assets/obj_loader.hpp"
+#include "assets/png_decoder.hpp"
+#include "core/aabb.hpp"
+#include "core/constants.hpp"
+#include "core/math.hpp"
+#include "core/rng.hpp"
+#include "render/bvh_builder.hpp"
+#include "render/render_scene.hpp"
+#include "world/world.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <iostream>
+#include <string>
+#include <vector>
+
+using namespace dg4;
+
+namespace {
+
+int g_failures = 0;
+
+#define EXPECT_TRUE(cond) \
+	do { \
+		if (!(cond)) { \
+			std::cerr << "[FAIL] " << __FILE__ << ":" << __LINE__ << " -> " << #cond << "\n"; \
+			++g_failures; \
+		} \
+	} while (false)
+
+#define EXPECT_NEAR(a, b, eps) \
+	do { \
+		const double _va = static_cast<double>(a); \
+		const double _vb = static_cast<double>(b); \
+		if (!(std::abs(_va - _vb) <= (eps))) { \
+			std::cerr << "[FAIL] " << __FILE__ << ":" << __LINE__ << " -> |" << _va << " - " << _vb << "| > " << (eps) << "\n"; \
+			++g_failures; \
+		} \
+	} while (false)
+
+CpuRayHit BruteForceTrace(const std::vector<Triangle>& tris, const Vec3f& orig, const Vec3f& dir) {
+	CpuRayHit hit;
+	for (size_t i = 0; i < tris.size(); ++i) {
+		const Vec3f v0(tris[i].v[0]);
+		const Vec3f e1 = Vec3f(tris[i].v[1]) - v0;
+		const Vec3f e2 = Vec3f(tris[i].v[2]) - v0;
+		const Vec3f pvec = Cross(dir, e2);
+		const float det = Dot(e1, pvec);
+		if (det <= 1e-8f) continue;
+		const float inv_det = 1.0f / det;
+		const Vec3f o = orig - v0;
+		const float s1 = Dot(o, pvec) * inv_det;
+		if (s1 < 0.0f || s1 > 1.0f) continue;
+		const Vec3f qvec = Cross(o, e1);
+		const float s2 = Dot(dir, qvec) * inv_det;
+		if (s2 < 0.0f || s1 + s2 > 1.0f) continue;
+		const float t = Dot(e2, qvec) * inv_det;
+		if (t > 0.0f && t < hit.t) {
+			hit.tri_index = static_cast<int32_t>(i);
+			hit.t = t;
+			hit.bary = Vec2f(s1, s2);
+		}
+	}
+	return hit;
+}
+
+void TestMathAndFp16() {
+	std::cout << "[TEST] Math & Conservative FP16...\n";
+
+	const Mat4d m = Translate(Vec3d(3.0, -7.5, 2.25)) * Rotate(Vec3d(0.0, 1.0, 0.0), 0.7) * Rotate(Vec3d(0.0, 0.0, 1.0), -0.4);
+	const Mat4d inv_rigid = InverseRigid(m);
+	const Mat4d inv_gen = Inverse(m);
+	const Mat4d prod1 = m * inv_rigid;
+	const Mat4d prod2 = m * inv_gen;
+
+	for (int c = 0; c < 4; ++c) {
+		for (int r = 0; r < 4; ++r) {
+			const double expected = (c == r) ? 1.0 : 0.0;
+			EXPECT_NEAR(prod1[c][r], expected, 1e-12);
+			EXPECT_NEAR(prod2[c][r], expected, 1e-12);
+		}
+	}
+
+	// Conservative FP16 bounds test across edge cases and 10k random floats
+	const float edge_cases[] = {
+		0.0f, -0.0f, 1e-7f, -1e-7f, 1e-5f, -1e-5f, 1e-4f, -1e-4f,
+		0.1f, -0.1f, 1.0f, -1.0f, 3.14159265f, -3.14159265f,
+		2049.0f, -2049.0f, 65504.0f, -65504.0f, 1e6f, -1e6f
+	};
+	for (float f : edge_cases) {
+		const float lo = HalfToFloat(FloatToHalfConservative(f, true));
+		const float hi = HalfToFloat(FloatToHalfConservative(f, false));
+		EXPECT_TRUE(lo <= f);
+		EXPECT_TRUE(hi >= f);
+	}
+
+	Rng rng(12345);
+	for (int i = 0; i < 10000; ++i) {
+		const float f = static_cast<float>(rng.Range(-50000.0, 50000.0));
+		const float lo = HalfToFloat(FloatToHalfConservative(f, true));
+		const float hi = HalfToFloat(FloatToHalfConservative(f, false));
+		EXPECT_TRUE(lo <= f);
+		EXPECT_TRUE(hi >= f);
+	}
+}
+
+void TestPngAndObjLoaders() {
+	std::cout << "[TEST] Zero-Dep PNG Decoder & OBJ Loader...\n";
+
+	const char* block_pngs[] = {
+		"assets/textures/blocks/Coal.png",
+		"assets/textures/blocks/Copper.png",
+		"assets/textures/blocks/Crystal.png",
+		"assets/textures/blocks/Diamond.png",
+		"assets/textures/blocks/Emerald.png",
+		"assets/textures/blocks/Gold.png",
+		"assets/textures/blocks/Ground.png",
+		"assets/textures/blocks/Iron.png",
+		"assets/textures/blocks/Jadeite.png",
+		"assets/textures/blocks/Lava.png",
+		"assets/textures/blocks/Rock.png",
+		"assets/textures/blocks/Ruby.png",
+		"assets/textures/blocks/Sapphire.png",
+		"assets/textures/blocks/Silver.png",
+		"assets/textures/blocks/Soil.png",
+		"assets/textures/blocks/Sulfur.png",
+	};
+
+	for (const char* path : block_pngs) {
+		ImageRgba8 img;
+		std::string err;
+		const bool ok = LoadPngFile(path, img, &err);
+		if (!ok) {
+			std::cerr << "  PNG error on " << path << ": " << err << "\n";
+		}
+		EXPECT_TRUE(ok);
+		EXPECT_TRUE(img.width == 50 && img.height == 50);
+		EXPECT_TRUE(img.pixels.size() == 50u * 50u * 4u);
+		uint64_t sum = 0;
+		for (uint8_t b : img.pixels) sum += b;
+		EXPECT_TRUE(sum > 0);
+	}
+
+	ObjMesh gas_station;
+	std::string err;
+	EXPECT_TRUE(LoadObjFile("assets/models/gas_station/GasStation.obj", gas_station, 0, false, &err));
+	EXPECT_TRUE(gas_station.triangles.size() > 100);
+	for (const Triangle& t : gas_station.triangles) {
+		for (int i = 0; i < 3; ++i) EXPECT_TRUE(IsFinite(t.v[i]));
+	}
+	std::cout << "  Decoded 16 PNGs (50x50 RGBA) + GasStation.obj (" << gas_station.triangles.size() << " tris)\n";
+}
+
+void TestBvh4Parity() {
+	std::cout << "[TEST] SBVH/SAH -> 64B FP16 BVH4 Ray-Hit Parity...\n";
+
+	ObjMesh gas;
+	EXPECT_TRUE(LoadObjFile("assets/models/gas_station/GasStation.obj", gas, 0, false));
+	std::vector<Triangle> base_tris = gas.triangles;
+	for (int x = -3; x <= 3; ++x) {
+		auto cube = MakeCubeTriangles(Vec3d(1.5, 1.5, 1.5), 1);
+		EmitTransformedTriangles(base_tris, cube, Translate(Vec3d(x * 4.0, -4.0, 0.0)));
+	}
+
+	for (bool use_sbvh : { false, true }) {
+		std::vector<Triangle> tris = base_tris;
+		BVHBuilder bvh;
+		bvh.enable_sbvh = use_sbvh;
+		bvh.Build(tris);
+
+		int depth2 = 0, depth4 = 0;
+		EXPECT_TRUE(bvh.VerifyBVH2(tris.size(), depth2));
+		EXPECT_TRUE(bvh.VerifyBVH4(tris.size(), depth4));
+
+		Rng rng(use_sbvh ? 999 : 777);
+		int hits = 0;
+		for (int i = 0; i < 1500; ++i) {
+			const Vec3f orig(
+				static_cast<float>(rng.Range(-15.0, 15.0)),
+				static_cast<float>(rng.Range(-10.0, 12.0)),
+				static_cast<float>(rng.Range(8.0, 25.0))
+			);
+			const Vec3f target(
+				static_cast<float>(rng.Range(-12.0, 12.0)),
+				static_cast<float>(rng.Range(-6.0, 6.0)),
+				static_cast<float>(rng.Range(-4.0, 4.0))
+			);
+			const Vec3f dir = Normalize(target - orig);
+
+			const CpuRayHit ref = BruteForceTrace(tris, orig, dir);
+			const CpuRayHit fast = bvh.TraceRayBVH4(tris, orig, dir);
+
+			if (ref.tri_index == -1) {
+				EXPECT_TRUE(fast.tri_index == -1);
+			} else {
+				++hits;
+				EXPECT_TRUE(fast.tri_index != -1);
+				EXPECT_NEAR(fast.t, ref.t, 1e-3);
+			}
+		}
+		EXPECT_TRUE(hits > 200);
+		std::cout << "  SBVH=" << (use_sbvh ? "ON " : "OFF")
+		          << " | tris=" << tris.size()
+		          << " | BVH4 nodes=" << bvh.Nodes4().size()
+		          << " | depth4=" << depth4
+		          << " | verified " << hits << " hits / 1500 rays\n";
+	}
+}
+
+void TestPhysicsLandingFlightDiggingAnd3DParticles() {
+	std::cout << "[TEST] Adaptive 4-Phase Physics, Digging & Genuine 3D Particles...\n";
+
+	RenderScene scene;
+	World world(42);
+	world.InitRenderResources(scene, "assets");
+	const size_t initial_material_count = scene.Materials().size();
+
+	const XYBounds bounds{ -80.0, 80.0, -80.0, 80.0 };
+	PodControlInput idle{};
+
+	// 1. Drop pod onto floor (y <= -5 => top surface at y = -24.0) and verify stable landing
+	for (int f = 0; f < 240; ++f) { // 4.0s at 60 Hz
+		world.Advance(1.0 / 60.0, idle, bounds);
+	}
+	const Vec3d landed_pos = world.PlayerPod().Body().position;
+	EXPECT_TRUE(IsFinite(landed_pos));
+	EXPECT_TRUE(landed_pos.y < -15.0 && landed_pos.y > -26.0);
+	EXPECT_TRUE(world.PlayerPod().IsOnGround());
+	EXPECT_TRUE(world.PlayerPod().IsStableOnGround());
+	EXPECT_TRUE(world.Fumes().Count() > 0);
+	// Material count must NOT grow from fume emission
+	EXPECT_TRUE(scene.Materials().size() == initial_material_count);
+	std::cout << "  Landed cleanly at y=" << landed_pos.y
+	          << " | on_ground=" << world.PlayerPod().IsOnGround()
+	          << " | stable=" << world.PlayerPod().IsStableOnGround()
+	          << " | active 3D fumes=" << world.Fumes().Count() << "\n";
+
+	// 2. Dig straight down using S (brake) and verify block destruction + genuine 3D gravel spawn
+	PodControlInput dig_down{};
+	dig_down.brake = true;
+	bool saw_gravel = false;
+	bool destroyed_block = false;
+	for (int f = 0; f < 240; ++f) { // 4.0s (drill folds down ~1s, digs 1 block in ~1s)
+		world.Advance(1.0 / 60.0, dig_down, bounds);
+		if (world.Gravels().Count() > 0) saw_gravel = true;
+		if (!world.LastFrameEvents().blocks_destroyed.empty()) {
+			destroyed_block = true;
+			break;
+		}
+	}
+	EXPECT_TRUE(saw_gravel);
+	EXPECT_TRUE(destroyed_block);
+	const Vec3d after_dig_pos = world.PlayerPod().Body().position;
+	EXPECT_TRUE(after_dig_pos.y < landed_pos.y - 4.0);
+	std::cout << "  Dug down to y=" << after_dig_pos.y
+	          << " | active 3D gravels=" << world.Gravels().Count() << "\n";
+
+	// 3. Extract full scene (including genuine 3D Gravel & Fume) and verify BVH4 + GPU packing
+	CameraState cam;
+	cam.position = after_dig_pos + Vec3d(0.0, 0.0, 30.0);
+	world.ExtractRenderScene(scene, cam, 1280, 720);
+	EXPECT_TRUE(scene.Triangles().size() > 1000);
+	EXPECT_TRUE(scene.Lights().size() == 4);
+
+	// Check that genuine 3D translucent Fume triangles have alpha_scale in (0, 1)
+	int translucent_fume_tris = 0;
+	for (const Triangle& t : scene.Triangles()) {
+		if (t.alpha_scale > 0.0f && t.alpha_scale < 0.99f) {
+			++translucent_fume_tris;
+		}
+	}
+	EXPECT_TRUE(translucent_fume_tris > 0);
+
+	BVHBuilder bvh;
+	bvh.Build(scene.Triangles());
+	int d2 = 0, d4 = 0;
+	EXPECT_TRUE(bvh.VerifyBVH2(scene.Triangles().size(), d2));
+	EXPECT_TRUE(bvh.VerifyBVH4(scene.Triangles().size(), d4));
+
+	std::vector<TriangleGeomData> geom;
+	std::vector<TriangleAttrData> attr;
+	std::vector<GpuMaterialData> mtls;
+	std::vector<uint32_t> lights;
+	scene.PackGpuBuffers(geom, attr, mtls, lights);
+	EXPECT_TRUE(geom.size() == scene.Triangles().size());
+	EXPECT_TRUE(attr.size() == scene.Triangles().size());
+	EXPECT_TRUE(mtls.size() == initial_material_count);
+	EXPECT_TRUE(lights.size() == 4 + 4 * 4);
+
+	// 4. Thrust upward with W and verify propeller lift
+	PodControlInput fly{};
+	fly.thrust = true;
+	const double pre_fly_y = world.PlayerPod().Body().position.y;
+	for (int f = 0; f < 180; ++f) { // 3.0s
+		world.Advance(1.0 / 60.0, fly, bounds);
+	}
+	const double post_fly_y = world.PlayerPod().Body().position.y;
+	EXPECT_TRUE(IsFinite(world.PlayerPod().Body().position));
+	EXPECT_TRUE(world.PlayerPod().PropellerOmega() > 1.0);
+	EXPECT_TRUE(post_fly_y > pre_fly_y + 5.0);
+	std::cout << "  Flew up from y=" << pre_fly_y << " to y=" << post_fly_y
+	          << " | propeller omega=" << world.PlayerPod().PropellerOmega()
+	          << " | scene tris=" << scene.Triangles().size()
+	          << " | translucent 3D fume tris=" << translucent_fume_tris << "\n";
+}
+
+} // namespace
+
+int main() {
+	TestMathAndFp16();
+	TestPngAndObjLoaders();
+	TestBvh4Parity();
+	TestPhysicsLandingFlightDiggingAnd3DParticles();
+
+	if (g_failures == 0) {
+		std::cout << "\nALL HEADLESS TESTS PASSED!\n";
+		return 0;
+	}
+	std::cerr << "\nTESTS FAILED: " << g_failures << " assertion(s) failed.\n";
+	return 1;
+}

@@ -1,0 +1,91 @@
+CXX      ?= g++
+CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic -Isrc
+LDFLAGS  ?= -lGL -lX11 -ldl -lpthread
+
+BUILD_DIR := build/make
+
+CORE_SRCS := \
+	src/assets/png_decoder.cpp \
+	src/assets/obj_loader.cpp \
+	src/assets/mesh_primitives.cpp
+
+RENDER_CPU_SRCS := \
+	src/render/bvh_builder.cpp \
+	src/render/render_scene.cpp
+
+SIM_SRCS := \
+	src/physics/rigid_body.cpp \
+	src/world/terrain/world_grid.cpp \
+	src/world/particles/particle_systems.cpp \
+	src/world/pod/pod_propeller.cpp \
+	src/world/pod/pod_drill.cpp \
+	src/world/pod/pod_tracks.cpp \
+	src/world/pod/pod.cpp \
+	src/world/world.cpp
+
+PLATFORM_SRCS := \
+	src/platform/window_x11.cpp
+
+RENDER_GL_SRCS := \
+	src/render/gl_loader.cpp \
+	src/render/shader.cpp \
+	src/render/raytracer_renderer.cpp
+
+GAME_SRCS := \
+	src/game/camera_controller.cpp \
+	src/game/game_app.cpp \
+	src/main.cpp
+
+TEST_SRCS := \
+	tests/test_main.cpp
+
+CORE_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(CORE_SRCS))
+RENDER_CPU_OBJS := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(RENDER_CPU_SRCS))
+SIM_OBJS        := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(SIM_SRCS))
+PLATFORM_OBJS   := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(PLATFORM_SRCS))
+RENDER_GL_OBJS  := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(RENDER_GL_SRCS))
+GAME_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(GAME_SRCS))
+TEST_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(TEST_SRCS))
+
+.PHONY: all test clean
+
+all: $(BUILD_DIR)/digging_game $(BUILD_DIR)/dg4_tests
+
+$(BUILD_DIR)/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/libdg4_core.a: $(CORE_OBJS)
+	ar rcs $@ $^
+
+$(BUILD_DIR)/libdg4_render_cpu.a: $(RENDER_CPU_OBJS)
+	ar rcs $@ $^
+
+$(BUILD_DIR)/libdg4_sim.a: $(SIM_OBJS)
+	ar rcs $@ $^
+
+$(BUILD_DIR)/libdg4_platform.a: $(PLATFORM_OBJS)
+	ar rcs $@ $^
+
+$(BUILD_DIR)/libdg4_render_gl.a: $(RENDER_GL_OBJS)
+	ar rcs $@ $^
+
+$(BUILD_DIR)/digging_game: $(GAME_OBJS) \
+	$(BUILD_DIR)/libdg4_sim.a \
+	$(BUILD_DIR)/libdg4_render_gl.a \
+	$(BUILD_DIR)/libdg4_platform.a \
+	$(BUILD_DIR)/libdg4_render_cpu.a \
+	$(BUILD_DIR)/libdg4_core.a
+	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
+
+$(BUILD_DIR)/dg4_tests: $(TEST_OBJS) \
+	$(BUILD_DIR)/libdg4_sim.a \
+	$(BUILD_DIR)/libdg4_render_cpu.a \
+	$(BUILD_DIR)/libdg4_core.a
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
+test: $(BUILD_DIR)/dg4_tests
+	./$(BUILD_DIR)/dg4_tests
+
+clean:
+	rm -rf $(BUILD_DIR)

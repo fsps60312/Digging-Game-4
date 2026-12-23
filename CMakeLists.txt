@@ -1,0 +1,108 @@
+cmake_minimum_required(VERSION 3.16)
+project(DiggingGame4 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Shared include root
+set(DG4_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+# ---------------------------------------------------------------------------
+# 1. dg4_core — Zero-dependency math, AABB, RNG, PNG decoder, OBJ loader, meshes
+# ---------------------------------------------------------------------------
+add_library(dg4_core STATIC
+	src/assets/png_decoder.cpp
+	src/assets/obj_loader.cpp
+	src/assets/mesh_primitives.cpp
+)
+target_include_directories(dg4_core PUBLIC "${DG4_SRC_DIR}")
+
+# ---------------------------------------------------------------------------
+# 2. dg4_render_cpu — Headless BVH4/SBVH builder & RenderScene (no GL deps)
+# ---------------------------------------------------------------------------
+add_library(dg4_render_cpu STATIC
+	src/render/bvh_builder.cpp
+	src/render/render_scene.cpp
+)
+target_link_libraries(dg4_render_cpu PUBLIC dg4_core)
+
+# ---------------------------------------------------------------------------
+# 3. dg4_sim — Precision adaptive physics, chunked terrain, 3D pod & particles
+# ---------------------------------------------------------------------------
+add_library(dg4_sim STATIC
+	src/physics/rigid_body.cpp
+	src/world/terrain/world_grid.cpp
+	src/world/particles/particle_systems.cpp
+	src/world/pod/pod_propeller.cpp
+	src/world/pod/pod_drill.cpp
+	src/world/pod/pod_tracks.cpp
+	src/world/pod/pod.cpp
+	src/world/world.cpp
+)
+target_link_libraries(dg4_sim PUBLIC dg4_render_cpu)
+
+# ---------------------------------------------------------------------------
+# 4. dg4_platform — Native OS window & OpenGL 4.3 context (Win32/WGL or X11/GLX)
+# ---------------------------------------------------------------------------
+if(WIN32)
+	add_library(dg4_platform STATIC src/platform/window_win32.cpp)
+	target_link_libraries(dg4_platform PUBLIC dg4_core opengl32 gdi32 user32)
+elseif(UNIX AND NOT APPLE)
+	add_library(dg4_platform STATIC src/platform/window_x11.cpp)
+	target_link_libraries(dg4_platform PUBLIC dg4_core GL X11 dl pthread)
+endif()
+
+# ---------------------------------------------------------------------------
+# 5. dg4_render_gl — OpenGL 4.3 Compute Shader Ray Tracer
+# ---------------------------------------------------------------------------
+add_library(dg4_render_gl STATIC
+	src/render/gl_loader.cpp
+	src/render/shader.cpp
+	src/render/raytracer_renderer.cpp
+)
+target_link_libraries(dg4_render_gl PUBLIC dg4_render_cpu dg4_platform)
+
+# ---------------------------------------------------------------------------
+# Compiler warnings
+# ---------------------------------------------------------------------------
+foreach(tgt dg4_core dg4_render_cpu dg4_sim dg4_platform dg4_render_gl)
+	if(MSVC)
+		target_compile_options(${tgt} PRIVATE /W4 /MP)
+	else()
+		target_compile_options(${tgt} PRIVATE -Wall -Wextra -Wpedantic)
+	endif()
+endforeach()
+
+# ---------------------------------------------------------------------------
+# Executable 1: digging_game
+# ---------------------------------------------------------------------------
+add_executable(digging_game
+	src/game/camera_controller.cpp
+	src/game/game_app.cpp
+	src/main.cpp
+)
+target_link_libraries(digging_game PRIVATE dg4_sim dg4_render_gl)
+if(MSVC)
+	target_compile_options(digging_game PRIVATE /W4 /MP)
+	set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT digging_game)
+	set_target_properties(digging_game PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+else()
+	target_compile_options(digging_game PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+# ---------------------------------------------------------------------------
+# Executable 2: dg4_tests (headless — zero GL/window dependencies)
+# ---------------------------------------------------------------------------
+add_executable(dg4_tests
+	tests/test_main.cpp
+)
+target_link_libraries(dg4_tests PRIVATE dg4_sim dg4_render_cpu dg4_core)
+if(MSVC)
+	target_compile_options(dg4_tests PRIVATE /W4 /MP)
+else()
+	target_compile_options(dg4_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+enable_testing()
+add_test(NAME dg4_headless_tests COMMAND dg4_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

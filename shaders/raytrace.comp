@@ -1,0 +1,384 @@
+#version 430 core
+
+// Workgroup size (matches dg4::constants::kWorkGroupSizeX / Y)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(rgba16f, binding = 0) uniform writeonly image2D img_output;
+
+// ============================================================================
+// Scene Data Structures (std430, packed by dg4::RenderScene)
+// ============================================================================
+
+// Cold shading-only triangle attributes (32 bytes, fetched once per shaded hit).
+// `alpha_scale` reuses the 4-byte padding slot so translucent 3D particles (e.g. Fume)
+// can fade smoothly per instance without mutating the material table.
+struct TriangleAttr {
+	vec2  uv0;
+	vec2  uv1;
+	vec2  uv2;
+	int   material_id;
+	float alpha_scale;
+};
+
+struct Material {
+	vec3  ambient;
+	vec3  diffuse;
+	vec3  specular;
+	float specular_exp;
+	ivec3 diffuse_texture; // (width, height, start_offset in buf_texture[]); z == -1 => solid color
+	float alpha;
+};
+
+// Compact 64-byte SoA 4-wide BVH node with conservative FP16 child AABBs (1 L3 cache line)
+struct BVH4Node {
+	uvec4 bx;
+	uvec4 by;
+	uvec4 bz;
+	ivec4 child;
+};
+
+layout(std430, binding = 0) readonly buffer triangle_geom { float        buf_tri_geom[]; };
+layout(std430, binding = 1) readonly buffer materials     { Material     buf_material[]; };
+layout(std430, binding = 2) readonly buffer textures      { vec4         buf_texture[];  };
+layout(std430, binding = 3) readonly buffer lights        { int light_count; vec4 buf_light[]; };
+layout(std430, binding = 4) readonly buffer bvh_nodes     { BVH4Node     buf_bvh[];      };
+layout(std430, binding = 5) readonly buffer triangle_attr { TriangleAttr buf_tri_attr[]; };
+
+const float FLT_MAX = 3.402823466e+38f;
+
+uniform int   tri_num;
+uniform vec3  eye;
+uniform vec3  view;
+uniform vec3  up;
+uniform float fov;
+uniform uint  initial_random_seed;
+
+struct Ray {
+	int   pre_obj, obj;
+	float t, i;
+	vec3  pos, dir, n;
+	vec2  uv;
+};
+
+uint random_seed;
+uint NextRandom() {
+	random_seed *= 0xdefacedu;
+	random_seed += 0x20190918u;
+	random_seed += random_seed >> 20u;
+	return random_seed;
+}
+
+void TriangleIntersect(inout Ray r, in int obj_id) {
+	if (obj_id == r.pre_obj) return;
+	const int base = obj_id * 9;
+
+	// Fetch edges e1, e2 first so backfacing triangles reject before reading v0
+	const vec3 e1 = vec3(buf_tri_geom[base + 3], buf_tri_geom[base + 4], buf_tri_geom[base + 5]);
+	const vec3 e2 = vec3(buf_tri_geom[base + 6], buf_tri_geom[base + 7], buf_tri_geom[base + 8]);
+
+	const vec3 pvec = cross(r.dir, e2);
+	const float det = dot(e1, pvec);
+	if (det <= 1e-8f) return;
+
+	const float inv_det = 1.0f / det;
+	const vec3 v0 = vec3(buf_tri_geom[base + 0], buf_tri_geom[base + 1], buf_tri_geom[base + 2]);
+	const vec3 o = r.pos - v0;
+
+	const float s1 = dot(o, pvec) * inv_det;
+	if (s1 < 0.0f || s1 > 1.0f) return;
+
+	const vec3 qvec = cross(o, e1);
+	const float s2 = dot(r.dir, qvec) * inv_det;
+	if (s2 < 0.0f || s1 + s2 > 1.0f) return;
+
+	const float t = dot(e2, qvec) * inv_det;
+	if (t > 0.0f && t < r.t) {
+		r.obj = obj_id;
+		r.t   = t;
+		r.uv  = vec2(s1, s2);
+	}
+}
+
+vec3 SafeInvDir(in vec3 dir) {
+	return vec3(
+		abs(dir.x) < 1e-12f ? (dir.x >= 0.0f ? 1e12f : -1e12f) : 1.0f / dir.x,
+		abs(dir.y) < 1e-12f ? (dir.y >= 0.0f ? 1e12f : -1e12f) : 1.0f / dir.y,
+		abs(dir.z) < 1e-12f ? (dir.z >= 0.0f ? 1e12f : -1e12f) : 1.0f / dir.z
+	);
+}
+
+// Transposed SLM short-stack: 2 KB/workgroup (bank-conflict-free per thread `lid`)
+shared int  s_stack[4][64];
+shared uint s_stack_aux[4][64];
+
+#define PUSH_BVH(c, t) \
+	do { \
+		if (sp < 4) { s_stack[sp][lid] = (c); s_stack_aux[sp][lid] = floatBitsToUint(t); } \
+		else { ov_c[sp - 4] = (c); ov_t[sp - 4] = (t); } \
+		sp++; \
+	} while (false)
+
+void BVHIntersect(inout Ray r) {
+	if (tri_num <= 0) return;
+	const vec3 inv_dir = SafeInvDir(r.dir);
+	const uint lid = gl_LocalInvocationIndex;
+	int   ov_c[20];
+	float ov_t[20];
+	int   sp = 0;
+
+	int cur = 0;
+	while (true) {
+		if (cur < 0) {
+			const uint u = uint(~cur);
+			const int first = int(u & 0xFFFFFFu);
+			const int end   = first + int(u >> 24u);
+			for (int i = first; i < end; i++) {
+				TriangleIntersect(r, i);
+			}
+		} else {
+			uvec4 b = buf_bvh[cur].bx;
+			vec4 t1 = (vec4(unpackHalf2x16(b.x), unpackHalf2x16(b.y)) - r.pos.x) * inv_dir.x;
+			vec4 t2 = (vec4(unpackHalf2x16(b.z), unpackHalf2x16(b.w)) - r.pos.x) * inv_dir.x;
+			vec4 tmin = min(t1, t2);
+			vec4 tmax = max(t1, t2);
+
+			b = buf_bvh[cur].by;
+			t1 = (vec4(unpackHalf2x16(b.x), unpackHalf2x16(b.y)) - r.pos.y) * inv_dir.y;
+			t2 = (vec4(unpackHalf2x16(b.z), unpackHalf2x16(b.w)) - r.pos.y) * inv_dir.y;
+			tmin = max(tmin, min(t1, t2));
+			tmax = min(tmax, max(t1, t2));
+
+			b = buf_bvh[cur].bz;
+			t1 = (vec4(unpackHalf2x16(b.x), unpackHalf2x16(b.y)) - r.pos.z) * inv_dir.z;
+			t2 = (vec4(unpackHalf2x16(b.z), unpackHalf2x16(b.w)) - r.pos.z) * inv_dir.z;
+			tmin = max(tmin, min(t1, t2));
+			tmax = min(tmax, max(t1, t2));
+
+			tmin = max(tmin, vec4(0.0f));
+			tmax = min(tmax, vec4(r.t));
+
+			const ivec4 ch = buf_bvh[cur].child;
+
+			int   best_c = 0;
+			float best_t = FLT_MAX;
+
+			if (ch.x != 0 && tmin.x <= tmax.x) {
+				best_c = ch.x;
+				best_t = tmin.x;
+			}
+			if (ch.y != 0 && tmin.y <= tmax.y) {
+				if (tmin.y < best_t) {
+					if (best_c != 0) { PUSH_BVH(best_c, best_t); }
+					best_c = ch.y;
+					best_t = tmin.y;
+				} else {
+					PUSH_BVH(ch.y, tmin.y);
+				}
+			}
+			if (ch.z != 0 && tmin.z <= tmax.z) {
+				if (tmin.z < best_t) {
+					if (best_c != 0) { PUSH_BVH(best_c, best_t); }
+					best_c = ch.z;
+					best_t = tmin.z;
+				} else {
+					PUSH_BVH(ch.z, tmin.z);
+				}
+			}
+			if (ch.w != 0 && tmin.w <= tmax.w) {
+				if (tmin.w < best_t) {
+					if (best_c != 0) { PUSH_BVH(best_c, best_t); }
+					best_c = ch.w;
+					best_t = tmin.w;
+				} else {
+					PUSH_BVH(ch.w, tmin.w);
+				}
+			}
+
+			if (best_c != 0) {
+				cur = best_c;
+				continue;
+			}
+		}
+
+		bool popped = false;
+		while (sp > 0) {
+			sp--;
+			const float st = (sp < 4) ? uintBitsToFloat(s_stack_aux[sp][lid]) : ov_t[sp - 4];
+			if (st < r.t) {
+				cur = (sp < 4) ? s_stack[sp][lid] : ov_c[sp - 4];
+				popped = true;
+				break;
+			}
+		}
+		if (!popped) return;
+	}
+}
+
+#define PUSH_HIT(c) \
+	do { \
+		if (sp < 4) s_stack[sp][lid] = (c); \
+		else if (sp < 8) s_stack_aux[sp - 4][lid] = uint(c); \
+		else ov_c[sp - 8] = (c); \
+		sp++; \
+	} while (false)
+
+bool HitTest(in Ray r) {
+	if (tri_num <= 0) return false;
+	const vec3 inv_dir = SafeInvDir(r.dir);
+	const uint lid = gl_LocalInvocationIndex;
+	int ov_c[16];
+	int sp = 0;
+	const float initial_t = r.t;
+
+	int cur = 0;
+	while (true) {
+		if (cur < 0) {
+			const uint u = uint(~cur);
+			const int first = int(u & 0xFFFFFFu);
+			const int end   = first + int(u >> 24u);
+			for (int i = first; i < end; i++) {
+				TriangleIntersect(r, i);
+				if (r.t != initial_t) return true;
+			}
+		} else {
+			uvec4 b = buf_bvh[cur].bx;
+			vec4 t1 = (vec4(unpackHalf2x16(b.x), unpackHalf2x16(b.y)) - r.pos.x) * inv_dir.x;
+			vec4 t2 = (vec4(unpackHalf2x16(b.z), unpackHalf2x16(b.w)) - r.pos.x) * inv_dir.x;
+			vec4 tmin = min(t1, t2);
+			vec4 tmax = max(t1, t2);
+
+			b = buf_bvh[cur].by;
+			t1 = (vec4(unpackHalf2x16(b.x), unpackHalf2x16(b.y)) - r.pos.y) * inv_dir.y;
+			t2 = (vec4(unpackHalf2x16(b.z), unpackHalf2x16(b.w)) - r.pos.y) * inv_dir.y;
+			tmin = max(tmin, min(t1, t2));
+			tmax = min(tmax, max(t1, t2));
+
+			b = buf_bvh[cur].bz;
+			t1 = (vec4(unpackHalf2x16(b.x), unpackHalf2x16(b.y)) - r.pos.z) * inv_dir.z;
+			t2 = (vec4(unpackHalf2x16(b.z), unpackHalf2x16(b.w)) - r.pos.z) * inv_dir.z;
+			tmin = max(tmin, min(t1, t2));
+			tmax = min(tmax, max(t1, t2));
+
+			tmin = max(tmin, vec4(0.0f));
+			tmax = min(tmax, vec4(r.t));
+
+			const ivec4 ch = buf_bvh[cur].child;
+			int next = 0;
+			if (ch.x != 0 && tmin.x <= tmax.x) { next = ch.x; }
+			if (ch.y != 0 && tmin.y <= tmax.y) { if (next != 0) { PUSH_HIT(ch.y); } else next = ch.y; }
+			if (ch.z != 0 && tmin.z <= tmax.z) { if (next != 0) { PUSH_HIT(ch.z); } else next = ch.z; }
+			if (ch.w != 0 && tmin.w <= tmax.w) { if (next != 0) { PUSH_HIT(ch.w); } else next = ch.w; }
+
+			if (next != 0) {
+				cur = next;
+				continue;
+			}
+		}
+
+		if (sp == 0) return false;
+		sp--;
+		cur = (sp < 4) ? s_stack[sp][lid] : ((sp < 8) ? int(s_stack_aux[sp - 4][lid]) : ov_c[sp - 8]);
+	}
+}
+
+void Intersect(inout Ray r) {
+	r.t = FLT_MAX;
+	r.pre_obj = r.obj;
+	r.obj = -1;
+	BVHIntersect(r);
+	if (r.obj != -1) {
+		const int base = r.obj * 9;
+		const vec3 e1 = vec3(buf_tri_geom[base + 3], buf_tri_geom[base + 4], buf_tri_geom[base + 5]);
+		const vec3 e2 = vec3(buf_tri_geom[base + 6], buf_tri_geom[base + 7], buf_tri_geom[base + 8]);
+		r.n = normalize(cross(e1, e2));
+		r.pos += r.dir * r.t;
+	}
+}
+
+vec3 GetTextureColor(in ivec3 info, in vec2 uv) {
+	const int width = info.x, height = info.y, id = info.z;
+	const int x = clamp(int(round(uv.x * (width - 1))), 0, width - 1);
+	const int y = clamp(int(round(uv.y * (height - 1))), 0, height - 1);
+	return buf_texture[id + y * width + x].rgb;
+}
+
+void GetColors(in TriangleAttr attr, in vec2 uv,
+	out vec3 ambient_color, out vec3 diffuse_color, out vec3 specular_color, out float ks_exp) {
+	const Material mtl = buf_material[attr.material_id];
+	specular_color = mtl.specular;
+	ks_exp         = mtl.specular_exp;
+	if (mtl.diffuse_texture.z == -1) {
+		ambient_color = mtl.ambient;
+		diffuse_color = mtl.diffuse;
+	} else {
+		const vec2 tex_uv = attr.uv1 * uv.x + attr.uv2 * uv.y + attr.uv0 * (1.0f - uv.x - uv.y);
+		diffuse_color = GetTextureColor(mtl.diffuse_texture, tex_uv);
+		ambient_color = diffuse_color * 0.5f;
+	}
+}
+
+vec3 PhongLighting(in Ray ray, in TriangleAttr attr) {
+	vec3 ambient_color, diffuse_color, specular_color;
+	float ks_exp;
+	GetColors(attr, ray.uv, ambient_color, diffuse_color, specular_color, ks_exp);
+
+	vec3 ret = ambient_color;
+	for (int i = 0; i < light_count; i++) {
+		const vec3  light_pos   = buf_light[i].xyz;
+		const float light_power = buf_light[i].w;
+
+		const vec3 to_light = light_pos - ray.pos;
+		const float n_dot_to_light = dot(ray.n, to_light);
+		if (n_dot_to_light <= 0.0f) continue;
+
+		const float dist_sq = dot(to_light, to_light);
+		const float dist = sqrt(dist_sq);
+		const vec3  light_dir = to_light / dist;
+
+		const vec3  h = normalize(-ray.dir + light_dir);
+		const float diffuse_factor  = min(n_dot_to_light / dist, 1.0f);
+		const float specular_factor = pow(clamp(dot(ray.n, h), 0.0f, 1.0f), ks_exp);
+		const float attenuation = light_power / max(dist_sq, 1e-4f);
+		const vec3  contrib = (diffuse_color * diffuse_factor + specular_color * specular_factor) * attenuation;
+		if (max(contrib.r, max(contrib.g, contrib.b)) < 0.01f) continue;
+
+		Ray ray_light = Ray(-1, ray.obj, dist, 0.0f, ray.pos + 1e-4f * light_dir, light_dir, vec3(0.0f), vec2(0.0f));
+		if (!HitTest(ray_light)) {
+			ret += contrib;
+		}
+	}
+	return ret;
+}
+
+vec3 RayTracing(in Ray r) {
+	vec3 rgb = vec3(0.0f);
+	while (r.i > 0.1f) {
+		Intersect(r);
+		if (r.obj == -1) break;
+		const TriangleAttr attr = buf_tri_attr[r.obj];
+		const float alpha = clamp(buf_material[attr.material_id].alpha * attr.alpha_scale, 0.0f, 1.0f);
+		rgb += PhongLighting(r, attr) * r.i * alpha;
+		r.i *= (1.0f - alpha);
+		r.pos += 1e-4f * r.dir;
+	}
+	return rgb;
+}
+
+void main() {
+	random_seed = initial_random_seed ^ gl_GlobalInvocationID.x ^ (1000000007u * gl_GlobalInvocationID.y);
+
+	const ivec2 pixel_coords = ivec2(gl_GlobalInvocationID.xy);
+	const ivec2 dims = imageSize(img_output);
+	if (pixel_coords.x >= dims.x || pixel_coords.y >= dims.y) return;
+
+	const vec3  dx     = normalize(cross(view, up));
+	const vec3  dy     = normalize(cross(view, dx));
+	const vec3  center = eye + view * (dims.x * 0.5f) / tan(fov * 0.5f);
+	const float x =   float(pixel_coords.x) - dims.x * 0.5f;
+	const float y = -(float(pixel_coords.y) - dims.y * 0.5f);
+
+	const vec3 dir = normalize(center + x * dx + y * dy - eye);
+	Ray ray_start = Ray(-1, -1, FLT_MAX, 1.0f, eye, dir, vec3(0.0f), vec2(0.0f));
+
+	imageStore(img_output, pixel_coords, vec4(RayTracing(ray_start), 1.0f));
+}

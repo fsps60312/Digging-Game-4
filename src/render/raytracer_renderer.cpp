@@ -1,0 +1,181 @@
+#include "render/raytracer_renderer.hpp"
+
+#include "core/constants.hpp"
+
+#include <algorithm>
+#include <cassert>
+
+namespace dg4 {
+
+RaytracerRenderer::~RaytracerRenderer() {
+	Shutdown();
+}
+
+bool RaytracerRenderer::Init(int width, int height, const std::string& shader_dir, std::string* out_error) {
+	Shutdown();
+
+	if (!compute_shader_.LoadCompute(shader_dir + "/raytrace.comp", out_error)) {
+		return false;
+	}
+	if (!blit_shader_.LoadGraphics(shader_dir + "/blit.vert", shader_dir + "/blit.frag", out_error)) {
+		Shutdown();
+		return false;
+	}
+
+	gl::GenVertexArrays(1, &fullscreen_vao_);
+	gl::GenBuffers(1, &tri_geom_ssbo_);
+	gl::GenBuffers(1, &tri_attr_ssbo_);
+	gl::GenBuffers(1, &materials_ssbo_);
+	gl::GenBuffers(1, &textures_ssbo_);
+	gl::GenBuffers(1, &lights_ssbo_);
+	gl::GenBuffers(1, &bvh_ssbo_);
+
+	glGenTextures(1, &compute_texture_);
+	AllocateOutputTexture(width, height);
+
+	uploaded_texture_version_ = UINT64_MAX;
+	return true;
+}
+
+void RaytracerRenderer::Shutdown() {
+	compute_shader_.Destroy();
+	blit_shader_.Destroy();
+	if (compute_texture_ != 0) {
+		glDeleteTextures(1, &compute_texture_);
+		compute_texture_ = 0;
+	}
+	if (fullscreen_vao_ != 0 && gl::DeleteVertexArrays) {
+		gl::DeleteVertexArrays(1, &fullscreen_vao_);
+		fullscreen_vao_ = 0;
+	}
+	if (gl::DeleteBuffers) {
+		const GLuint bufs[6] = {
+			tri_geom_ssbo_, tri_attr_ssbo_, materials_ssbo_,
+			textures_ssbo_, lights_ssbo_, bvh_ssbo_
+		};
+		for (GLuint b : bufs) {
+			if (b != 0) gl::DeleteBuffers(1, &b);
+		}
+	}
+	tri_geom_ssbo_ = tri_attr_ssbo_ = materials_ssbo_ = 0;
+	textures_ssbo_ = lights_ssbo_ = bvh_ssbo_ = 0;
+	width_ = height_ = 0;
+}
+
+void RaytracerRenderer::AllocateOutputTexture(int width, int height) {
+	width_ = std::max(1, width);
+	height_ = std::max(1, height);
+	gl::ActiveTexture(gl::kTexture0);
+	glBindTexture(gl::kTextureRectangle, compute_texture_);
+	glTexParameteri(gl::kTextureRectangle, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexParameteri(gl::kTextureRectangle, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexImage2D(gl::kTextureRectangle, 0, gl::kRgba16f, width_, height_, 0, GL_RGBA, GL_FLOAT, nullptr);
+}
+
+void RaytracerRenderer::Resize(int width, int height) {
+	if (width <= 0 || height <= 0) return;
+	if (width == width_ && height == height_) return;
+	if (compute_texture_ != 0) {
+		AllocateOutputTexture(width, height);
+	}
+}
+
+RenderStats RaytracerRenderer::Render(RenderScene& scene, uint32_t frame_random_seed) {
+	// 1. Build SAH/SBVH -> 64B FP16 BVH4 (reorders scene.Triangles() into leaf order)
+	bvh_.Build(scene.Triangles());
+#ifndef NDEBUG
+	if (!scene.Triangles().empty()) {
+		int d2 = 0, d4 = 0;
+		assert(bvh_.VerifyBVH2(scene.Triangles().size(), d2));
+		assert(bvh_.VerifyBVH4(scene.Triangles().size(), d4));
+	}
+#endif
+
+	// 2. Pack & upload per-frame SSBOs
+	scene.PackGpuBuffers(staged_geom_, staged_attr_, staged_materials_, staged_lights_);
+
+	gl::BindBuffer(gl::kShaderStorageBuffer, tri_geom_ssbo_);
+	gl::BufferData(gl::kShaderStorageBuffer,
+		static_cast<gl::GLsizeiptr_t>(sizeof(TriangleGeomData) * staged_geom_.size()),
+		staged_geom_.empty() ? nullptr : staged_geom_.data(), gl::kStreamDraw);
+
+	gl::BindBuffer(gl::kShaderStorageBuffer, tri_attr_ssbo_);
+	gl::BufferData(gl::kShaderStorageBuffer,
+		static_cast<gl::GLsizeiptr_t>(sizeof(TriangleAttrData) * staged_attr_.size()),
+		staged_attr_.empty() ? nullptr : staged_attr_.data(), gl::kStreamDraw);
+
+	gl::BindBuffer(gl::kShaderStorageBuffer, materials_ssbo_);
+	gl::BufferData(gl::kShaderStorageBuffer,
+		static_cast<gl::GLsizeiptr_t>(sizeof(GpuMaterialData) * staged_materials_.size()),
+		staged_materials_.empty() ? nullptr : staged_materials_.data(), gl::kStreamDraw);
+
+	gl::BindBuffer(gl::kShaderStorageBuffer, lights_ssbo_);
+	gl::BufferData(gl::kShaderStorageBuffer,
+		static_cast<gl::GLsizeiptr_t>(sizeof(uint32_t) * staged_lights_.size()),
+		staged_lights_.empty() ? nullptr : staged_lights_.data(), gl::kStreamDraw);
+
+	const auto& bvh4 = bvh_.Nodes4();
+	gl::BindBuffer(gl::kShaderStorageBuffer, bvh_ssbo_);
+	gl::BufferData(gl::kShaderStorageBuffer,
+		static_cast<gl::GLsizeiptr_t>(sizeof(BVH4NodeData) * bvh4.size()),
+		bvh4.empty() ? nullptr : bvh4.data(), gl::kStreamDraw);
+
+	// Only re-upload flattened texture atlas when a new texture was registered
+	if (scene.TextureVersion() != uploaded_texture_version_) {
+		const auto& tex = scene.TexturePixels();
+		gl::BindBuffer(gl::kShaderStorageBuffer, textures_ssbo_);
+		gl::BufferData(gl::kShaderStorageBuffer,
+			static_cast<gl::GLsizeiptr_t>(sizeof(Vec4f) * tex.size()),
+			tex.empty() ? nullptr : tex.data(), gl::kStaticDraw);
+		uploaded_texture_version_ = scene.TextureVersion();
+	}
+
+	gl::BindBufferBase(gl::kShaderStorageBuffer, 0, tri_geom_ssbo_);
+	gl::BindBufferBase(gl::kShaderStorageBuffer, 1, materials_ssbo_);
+	gl::BindBufferBase(gl::kShaderStorageBuffer, 2, textures_ssbo_);
+	gl::BindBufferBase(gl::kShaderStorageBuffer, 3, lights_ssbo_);
+	gl::BindBufferBase(gl::kShaderStorageBuffer, 4, bvh_ssbo_);
+	gl::BindBufferBase(gl::kShaderStorageBuffer, 5, tri_attr_ssbo_);
+
+	// 3. Dispatch compute ray tracer
+	compute_shader_.Use();
+	const CameraState& cam = scene.Camera();
+	const Vec3d dir_norm = SafeNormalize(cam.direction, Vec3d(0.0, 0.0, -1.0));
+	const Vec3d up_norm = SafeNormalize(cam.up, Vec3d(0.0, 1.0, 0.0));
+	gl::Uniform3f(compute_shader_.Uniform("eye"),
+		static_cast<float>(cam.position.x), static_cast<float>(cam.position.y), static_cast<float>(cam.position.z));
+	gl::Uniform3f(compute_shader_.Uniform("view"),
+		static_cast<float>(dir_norm.x), static_cast<float>(dir_norm.y), static_cast<float>(dir_norm.z));
+	gl::Uniform3f(compute_shader_.Uniform("up"),
+		static_cast<float>(up_norm.x), static_cast<float>(up_norm.y), static_cast<float>(up_norm.z));
+	gl::Uniform1f(compute_shader_.Uniform("fov"), static_cast<float>(cam.fov));
+	gl::Uniform1i(compute_shader_.Uniform("tri_num"), static_cast<int>(scene.Triangles().size()));
+	gl::Uniform1ui(compute_shader_.Uniform("initial_random_seed"), frame_random_seed);
+
+	gl::BindImageTexture(0, compute_texture_, 0, GL_FALSE, 0, gl::kWriteOnly, gl::kRgba16f);
+	const GLuint gx = static_cast<GLuint>((width_ + constants::kWorkGroupSizeX - 1) / constants::kWorkGroupSizeX);
+	const GLuint gy = static_cast<GLuint>((height_ + constants::kWorkGroupSizeY - 1) / constants::kWorkGroupSizeY);
+	gl::DispatchCompute(gx, gy, 1);
+	gl::MemoryBarrier(gl::kShaderImageAccessBarrierBit | gl::kShaderStorageBarrierBit);
+	compute_shader_.Unuse();
+
+	// 4. Blit compute output texture to default framebuffer
+	gl::BindFramebuffer(gl::kFramebuffer, 0);
+	glViewport(0, 0, width_, height_);
+	blit_shader_.Use();
+	gl::ActiveTexture(gl::kTexture0);
+	glBindTexture(gl::kTextureRectangle, compute_texture_);
+	gl::Uniform1i(blit_shader_.Uniform("u_rendered_texture"), 0);
+	gl::BindVertexArray(fullscreen_vao_);
+	glDrawArrays(GL_TRIANGLES, 0, 3);
+	gl::BindVertexArray(0);
+	blit_shader_.Unuse();
+
+	return RenderStats{
+		static_cast<int32_t>(scene.Triangles().size()),
+		static_cast<int32_t>(bvh4.size()),
+		static_cast<int32_t>(scene.Lights().size())
+	};
+}
+
+} // namespace dg4

@@ -1,0 +1,416 @@
+#include "world/pod/pod.hpp"
+
+#include "core/constants.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace dg4 {
+
+namespace {
+
+std::vector<Triangle> BuildSpotlightConeTriangles() {
+	constexpr int kSegs = 10;
+	Vec3d edges[kSegs];
+	for (int i = 0; i < kSegs; ++i) {
+		const double theta = constants::kTwoPi * i / kSegs;
+		edges[i] = Vec3d(std::cos(theta), std::sin(theta), 1.0);
+	}
+	const Mat4d xform = Rotate(Vec3d(0.0, 1.0, 0.0), constants::kHalfPi) * Scale(Vec3d(0.5));
+	std::vector<Triangle> out;
+	out.reserve(kSegs * 2);
+	for (int i = 0; i < kSegs; ++i) {
+		const int next = (i + 1) % kSegs;
+		out.push_back(Triangle(edges[i], edges[next], Vec3d(0.0), 0).Transformed(xform));
+		out.push_back(Triangle(edges[next], edges[i], Vec3d(0.0), 0).Transformed(xform));
+	}
+	return out;
+}
+
+std::vector<Triangle> BuildPodBodyTriangles(double radius) {
+	std::vector<Triangle> tris = MakeCubeTriangles(Vec3d(radius), 0);
+	const auto cone = BuildSpotlightConeTriangles();
+	const Mat4d left_light = Translate(Vec3d(radius, radius, -radius));
+	const Mat4d right_light = Translate(Vec3d(radius, radius, radius));
+	for (const Triangle& t : cone) {
+		tris.push_back(t.Transformed(left_light));
+		tris.push_back(t.Transformed(right_light));
+	}
+	return tris;
+}
+
+} // namespace
+
+Pod::Pod(const PodStats& stats)
+	: stats_(stats),
+	  propeller_(Translate(Vec3d(0.0, stats.body_radius, 0.0)) * Rotate(Vec3d(1.0, 0.0, 0.0), -constants::kHalfPi)),
+	  drill_(stats.body_radius, 50, Translate(Vec3d(stats.body_radius, 0.0, 0.0)) * Rotate(Vec3d(0.0, 1.0, 0.0), constants::kHalfPi)),
+	  tracks_(Vec3d(0.0, -stats.body_radius, 0.0), PodPoseRef{ &body_rb_, Mat4d::Identity(), Mat4d::Identity(), Mat4d::Identity() }),
+	  body_local_tris_(BuildPodBodyTriangles(stats.body_radius)) {
+	body_rb_.mass = stats_.body_mass;
+}
+
+void Pod::RegisterMaterials(RenderScene& scene) {
+	Material body_mtl;
+	body_mtl.diffuse = Vec3f(0.3f, 0.2f, 0.8f);
+	body_mtl.ambient = body_mtl.diffuse * 0.5f;
+	body_mtl.alpha = 1.0f;
+	mtls_.body = scene.RegisterMaterial("pod_body", body_mtl);
+
+	Material blade_mtl;
+	blade_mtl.diffuse = Vec3f(1.0f, 1.0f, 0.0f);
+	blade_mtl.ambient = blade_mtl.diffuse * 0.5f;
+	blade_mtl.alpha = 1.0f;
+	mtls_.propeller_blade = scene.RegisterMaterial("pod_blade_basic", blade_mtl);
+
+	Material pole_mtl;
+	pole_mtl.diffuse = Vec3f(0.5f);
+	pole_mtl.ambient = pole_mtl.diffuse * 0.5f;
+	pole_mtl.alpha = 1.0f;
+	mtls_.propeller_pole = scene.RegisterMaterial("pod_propeller_pole", pole_mtl);
+
+	Material drill_blade_mtl;
+	drill_blade_mtl.diffuse = Vec3f(0.3f);
+	drill_blade_mtl.ambient = drill_blade_mtl.diffuse * 0.5f;
+	drill_blade_mtl.alpha = 1.0f;
+	mtls_.drill_blade = scene.RegisterMaterial("pod_drill_blade_basic", drill_blade_mtl);
+
+	Material drill_support_mtl;
+	drill_support_mtl.diffuse = Vec3f(0.5f);
+	drill_support_mtl.ambient = drill_support_mtl.diffuse * 0.5f;
+	drill_support_mtl.alpha = 1.0f;
+	mtls_.drill_support = scene.RegisterMaterial("pod_drill_blade_support", drill_support_mtl);
+
+	Material gear_mtl;
+	gear_mtl.diffuse = Vec3f(0.25f, 0.87f, 0.5f) * 0.7f;
+	gear_mtl.ambient = gear_mtl.diffuse * 0.5f;
+	gear_mtl.alpha = 1.0f;
+	mtls_.track_gear = scene.RegisterMaterial("pod_track_gear", gear_mtl);
+
+	Material tooth_mtl;
+	tooth_mtl.diffuse = Vec3f(0.5f);
+	tooth_mtl.ambient = tooth_mtl.diffuse * 0.5f;
+	tooth_mtl.alpha = 1.0f;
+	mtls_.track_tooth = scene.RegisterMaterial("pod_track_tooth", tooth_mtl);
+}
+
+Mat4d Pod::MatrixT() const { return Translate(body_rb_.position); }
+Mat4d Pod::MatrixZ() const { return Rotate(Vec3d(0.0, 0.0, 1.0), body_rb_.theta); }
+Mat4d Pod::MatrixY() const { return Rotate(Vec3d(0.0, -1.0, 0.0), rotation_y_); }
+
+PodPoseRef Pod::CurrentPose() {
+	return PodPoseRef{ &body_rb_, MatrixT(), MatrixZ(), MatrixY() };
+}
+
+PodPoseRef Pod::CurrentPose() const {
+	return PodPoseRef{ const_cast<RigidBody*>(&body_rb_), MatrixT(), MatrixZ(), MatrixY() };
+}
+
+bool Pod::IsOnGround() const {
+	return tracks_.IsOnGround();
+}
+
+bool Pod::IsStableOnGround() const {
+	if (!IsOnGround()) return false;
+	const Vec3d total_force = GetBodyExternalForce() + tracks_.GetTotalReactForce(CurrentPose());
+	if (Length(total_force) > 2.0) return false;
+	if (Length(body_rb_.velocity) > 1.0) return false;
+	return true;
+}
+
+double Pod::GetCorrectiveAlpha() const {
+	const double t = -10.0 * body_rb_.theta - body_rb_.omega;
+	return std::abs(t) * t - std::abs(body_rb_.omega) * body_rb_.omega - body_rb_.omega;
+}
+
+Vec3d Pod::GetBodyExternalForce() const {
+	const double lift = propeller_.GetLiftForce(body_rb_);
+	return Vec3d(
+		-std::sin(body_rb_.theta) * lift,
+		-body_rb_.mass * constants::kGravity + std::cos(body_rb_.theta) * lift,
+		0.0
+	);
+}
+
+void Pod::ResetForces() {
+	body_rb_.ResetForces();
+	tracks_.ResetForces();
+}
+
+void Pod::ComputeForces(const PodControlInput& input) {
+	if (IsOnGround()) on_ground_counter_ = 0.5;
+	propeller_.SetDefaultFoldState(on_ground_counter_ > 0.0);
+
+	// Desired horizontal facing
+	if (input.left && !input.right) desired_rotation_y_ = constants::kPi;
+	if (input.right && !input.left) desired_rotation_y_ = 0.0;
+
+	// Airborne attitude stabilization & steering torque
+	if (!IsOnGround()) {
+		body_rb_.alpha += GetCorrectiveAlpha();
+		if (input.left)  body_rb_.alpha += 5.0;
+		if (input.right) body_rb_.alpha -= 5.0;
+	}
+
+	body_rb_.position.z = 0.0;
+	body_rb_.velocity.z = 0.0;
+	body_rb_.force += GetBodyExternalForce();
+
+	tracks_.ComputeForces(CurrentPose());
+}
+
+double Pod::GetMaxSafeDt(double max_dt) const {
+	double dt = std::min(max_dt, 1e-3);
+	dt = body_rb_.GetMaxSafeDt(dt, stats_.body_radius / 5.0);
+	dt = tracks_.GetMaxSafeDt(dt);
+	return dt;
+}
+
+void Pod::UpdateVelocity(double secs, const PodControlInput& input) {
+	body_rb_.UpdateVelocity(secs);
+	body_rb_.velocity.z = 0.0;
+	propeller_.UpdateVelocity(secs, input, stats_, body_rb_);
+	tracks_.UpdateVelocity(secs, input, stats_);
+}
+
+Pod::DigIntention Pod::ComputeDigIntention(const PodControlInput& input) {
+	if (!IsStableOnGround()) {
+		drill_.SetFoldTarget(on_ground_counter_ > 0.0 ? 1.0 : 0.0);
+		return DigIntention::None;
+	}
+	if (input.left && !input.right) {
+		drill_.SetFoldTarget(1.0);
+		return (drill_.GetFoldState() == 1.0) ? DigIntention::Left : DigIntention::None;
+	}
+	if (input.right && !input.left) {
+		drill_.SetFoldTarget(1.0);
+		return (drill_.GetFoldState() == 1.0) ? DigIntention::Right : DigIntention::None;
+	}
+	if (input.brake && !input.thrust) {
+		drill_.SetFoldTarget(-1.0);
+		return (drill_.GetFoldState() == -1.0) ? DigIntention::Down : DigIntention::None;
+	}
+	drill_.SetFoldTarget(IsOnGround() ? 1.0 : 0.0);
+	return DigIntention::None;
+}
+
+void Pod::ApplyTranslate(const Vec3d& offset) {
+	body_rb_.position += offset;
+	tracks_.ApplyTranslate(offset, CurrentPose());
+}
+
+void Pod::UpdateDigging(double secs, const PodControlInput& input,
+	ICollisionWorld& world, WorldEvents& events, Rng& rng) {
+
+	if (!digging_cell_.has_value()) {
+		const DigIntention intent = ComputeDigIntention(input);
+		const Vec3d face_dir = TransformDirection(MatrixY(), Vec3d(1.0, 0.0, 0.0));
+
+		if ((intent == DigIntention::Left && face_dir.x < 0.0) ||
+		    (intent == DigIntention::Right && face_dir.x > 0.0)) {
+			const auto front = tracks_.CollideFrontCell();
+			if (front.has_value() && world.HasBlock(*front)) {
+				digging_cell_ = *front;
+				digging_dir_ = (intent == DigIntention::Left) ? DigDirection::Left : DigDirection::Right;
+				world.SetBlockDigState(*digging_cell_, digging_dir_, 0.0);
+			}
+		} else if (intent == DigIntention::Down) {
+			const Vec2i down_cell = world.WorldToCell(body_rb_.position + Vec3d(0.0, -constants::kBlockHeight, 0.0));
+			if (world.HasBlock(down_cell)) {
+				digging_cell_ = down_cell;
+				digging_dir_ = DigDirection::Down;
+				world.SetBlockDigState(*digging_cell_, digging_dir_, 0.0);
+			}
+		}
+		return;
+	}
+
+	const Vec2i cell = *digging_cell_;
+	if (!world.HasBlock(cell)) {
+		digging_cell_.reset();
+		return;
+	}
+
+	const double prev_progress = world.GetBlockDigProgress(cell);
+	const double next_progress = std::min(1.0, prev_progress + secs * stats_.dig_speed);
+	const double delta = next_progress - prev_progress;
+	world.SetBlockDigState(cell, digging_dir_, next_progress);
+
+	gravel_accum_ += secs * 60.0; // 60 genuine 3D gravels per sec
+	const double r = stats_.body_radius;
+
+	switch (digging_dir_) {
+	case DigDirection::Down: {
+		while (gravel_accum_ >= 1.0) {
+			gravel_accum_ -= 1.0;
+			events.gravel_spawns.push_back({
+				body_rb_.position + Vec3d(0.0, -r, 0.0),
+				Vec3d((rng.NextDouble() * 2.0 - 1.0) * 10.0, 5.0 + 5.0 * rng.NextDouble(), (rng.NextDouble() * 2.0 - 1.0) * 5.0)
+			});
+		}
+		// Gently align pod X into the drilled shaft center so digging near a block seam never snags
+		const double target_x = world.CellCenter(cell).x;
+		double next_x = body_rb_.position.x;
+		SmoothTo(next_x, target_x, secs, 0.06);
+		ApplyTranslate(Vec3d(next_x - body_rb_.position.x, -constants::kBlockHeight * delta, 0.0));
+		break;
+	}
+	case DigDirection::Left:
+		while (gravel_accum_ >= 1.0) {
+			gravel_accum_ -= 1.0;
+			events.gravel_spawns.push_back({
+				body_rb_.position + Vec3d(-r, 0.0, 0.0),
+				Vec3d(rng.NextDouble() * 10.0, 5.0 + 5.0 * rng.NextDouble(), (rng.NextDouble() * 2.0 - 1.0) * 5.0)
+			});
+		}
+		ApplyTranslate(Vec3d(-constants::kBlockWidth * delta, 0.0, 0.0));
+		break;
+	case DigDirection::Right:
+		while (gravel_accum_ >= 1.0) {
+			gravel_accum_ -= 1.0;
+			events.gravel_spawns.push_back({
+				body_rb_.position + Vec3d(r, 0.0, 0.0),
+				Vec3d(-rng.NextDouble() * 10.0, 5.0 + 5.0 * rng.NextDouble(), (rng.NextDouble() * 2.0 - 1.0) * 5.0)
+			});
+		}
+		ApplyTranslate(Vec3d(constants::kBlockWidth * delta, 0.0, 0.0));
+		break;
+	}
+
+	if (next_progress >= 1.0) {
+		uint16_t destroyed_type = 0;
+		world.DestroyBlock(cell, &destroyed_type);
+		events.blocks_destroyed.push_back({ cell, destroyed_type });
+		digging_cell_.reset();
+	}
+}
+
+void Pod::UpdateExhaust(double secs, WorldEvents& events, Rng& rng) {
+	fume_accum_ += secs * 60.0; // 60 genuine 3D fumes per sec
+	const double r = stats_.body_radius;
+	const Mat4d full_xform = MatrixT() * MatrixZ() * MatrixY();
+	const Mat4d mat_y = MatrixY();
+
+	while (fume_accum_ > 1.0) {
+		fume_accum_ -= 1.0;
+		const Vec3d local_pos(-r, r, rng.NextDouble() - 0.5);
+		const Vec3d local_vel(-rng.NextDouble() * 0.5 - 0.1, 1.0 + rng.NextDouble() * 0.5, 0.0);
+		events.fume_spawns.push_back({
+			TransformPoint(full_xform, local_pos),
+			TransformDirection(mat_y, local_vel),
+			0.1, 1.5, 0.12, 3.0
+		});
+	}
+}
+
+void Pod::ResolveBodyBlockCollisions(const ICollisionWorld& world, WorldEvents& events) {
+	if (world.IsCollidable(body_rb_.position)) return; // inside a block: skip
+	const double r = stats_.body_radius;
+	constexpr double kBounce = 0.5;
+	const Vec3d offsets[8] = {
+		Vec3d(-r, -r, 0.0), Vec3d(-r, 0.0, 0.0), Vec3d(-r, r, 0.0),
+		Vec3d(0.0, -r, 0.0), Vec3d(0.0, r, 0.0),
+		Vec3d(r, -r, 0.0), Vec3d(r, 0.0, 0.0), Vec3d(r, r, 0.0),
+	};
+
+	const Mat4d prev_xform = Translate(body_rb_.prev_position) * Rotate(Vec3d(0.0, 0.0, 1.0), body_rb_.prev_theta);
+	const Mat4d now_xform = MatrixT() * MatrixZ();
+	bool collided = false;
+	double max_impulse = 0.0;
+
+	for (const Vec3d& offset : offsets) {
+		const Vec3d prev_pos = TransformPoint(prev_xform, offset);
+		const Vec3d now_pos = TransformPoint(now_xform, offset);
+		if (!world.IsCollidable(prev_pos) && world.IsCollidable(now_pos)) {
+			const Vec2i pre_id = world.WorldToCell(prev_pos);
+			const Vec2i now_id = world.WorldToCell(now_pos);
+			const Vec3d pt_vel = body_rb_.GetVelocityAt(offset);
+
+			if (now_id.y == pre_id.y - 1 && pt_vel.y < 0.0) {
+				const double t = offset.y * -std::sin(body_rb_.theta) + offset.x * std::cos(body_rb_.theta);
+				const double f = (-kBounce - 1.0) * (body_rb_.velocity.y + body_rb_.omega * t) /
+					(1.0 / body_rb_.mass + t * t / body_rb_.moment_of_inertia);
+				body_rb_.velocity.y += f / body_rb_.mass;
+				body_rb_.omega += f * t / body_rb_.moment_of_inertia;
+				max_impulse = std::max(max_impulse, std::abs(f));
+				collided = true;
+			}
+			if (now_id.y == pre_id.y + 1 && pt_vel.y > 0.0) {
+				const double t = offset.y * -std::sin(body_rb_.theta) + offset.x * std::cos(body_rb_.theta);
+				const double f = (-kBounce - 1.0) * (body_rb_.velocity.y + body_rb_.omega * t) /
+					(-1.0 / body_rb_.mass - t * t / body_rb_.moment_of_inertia);
+				body_rb_.velocity.y -= f / body_rb_.mass;
+				body_rb_.omega -= f * t / body_rb_.moment_of_inertia;
+				max_impulse = std::max(max_impulse, std::abs(f));
+				collided = true;
+			}
+			if (now_id.x == pre_id.x - 1 && pt_vel.x < 0.0) {
+				const double t = offset.x * -std::sin(body_rb_.theta) + offset.y * -std::cos(body_rb_.theta);
+				const double f = (-kBounce - 1.0) * (body_rb_.velocity.x + body_rb_.omega * t) /
+					(1.0 / body_rb_.mass + t * t / body_rb_.moment_of_inertia);
+				body_rb_.velocity.x += f / body_rb_.mass;
+				body_rb_.omega += f * t / body_rb_.moment_of_inertia;
+				max_impulse = std::max(max_impulse, std::abs(f));
+				collided = true;
+			}
+			if (now_id.x == pre_id.x + 1 && pt_vel.x > 0.0) {
+				const double t = offset.x * -std::sin(body_rb_.theta) + offset.y * -std::cos(body_rb_.theta);
+				const double f = (-kBounce - 1.0) * (body_rb_.velocity.x + body_rb_.omega * t) /
+					(-1.0 / body_rb_.mass - t * t / body_rb_.moment_of_inertia);
+				body_rb_.velocity.x -= f / body_rb_.mass;
+				body_rb_.omega -= f * t / body_rb_.moment_of_inertia;
+				max_impulse = std::max(max_impulse, std::abs(f));
+				collided = true;
+			}
+		}
+	}
+
+	if (collided) {
+		body_rb_.RollbackPosition();
+		if (max_impulse > 1e-3) {
+			events.pod_impacts.push_back({ body_rb_.position, max_impulse });
+		}
+	}
+}
+
+void Pod::UpdatePosition(double secs, const PodControlInput& input,
+	ICollisionWorld& world, WorldEvents& events, Rng& rng) {
+
+	UpdateDigging(secs, input, world, events, rng);
+	UpdateExhaust(secs, events, rng);
+
+	const double turn_tau = std::max(std::abs(desired_rotation_y_ - rotation_y_) / constants::kPi, 0.2) * 0.2;
+	SmoothTo(rotation_y_, desired_rotation_y_, secs, turn_tau);
+
+	body_rb_.UpdatePosition(secs);
+	body_rb_.position.z = 0.0;
+	ResolveBodyBlockCollisions(world, events);
+
+	on_ground_counter_ = std::max(0.0, on_ground_counter_ - secs);
+
+	propeller_.UpdatePosition(secs, input, stats_, GetCorrectiveAlpha());
+	drill_.UpdatePosition(secs);
+	tracks_.UpdatePosition(secs, CurrentPose(), world);
+}
+
+void Pod::EmitTriangles(std::vector<Triangle>& dst) const {
+	const PodPoseRef pose = CurrentPose();
+	const Mat4d body_xform = pose.mat_t * pose.mat_z * pose.mat_y;
+
+	EmitTransformedTriangles(dst, body_local_tris_, body_xform, mtls_.body);
+	propeller_.EmitTriangles(dst, body_xform, mtls_);
+	drill_.EmitTriangles(dst, body_xform, mtls_);
+	tracks_.EmitTriangles(dst, pose, mtls_);
+}
+
+void Pod::EmitLights(RenderScene& scene) const {
+	const Mat4d body_xform = MatrixT() * MatrixZ() * MatrixY();
+	const double r = stats_.body_radius;
+
+	scene.AddLight({ body_rb_.position + Vec3d( constants::kBlockWidth * 10.0, constants::kBlockHeight * 8.0, 50.0), 3000.0 });
+	scene.AddLight({ body_rb_.position + Vec3d(-constants::kBlockWidth *  8.0, constants::kBlockHeight * 6.0, 20.0), 2000.0 });
+	scene.AddLight({ TransformPoint(body_xform, Vec3d(r + 0.2, r, -r)), 100.0 });
+	scene.AddLight({ TransformPoint(body_xform, Vec3d(r + 0.2, r,  r)), 100.0 });
+}
+
+} // namespace dg4
