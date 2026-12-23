@@ -11,19 +11,36 @@ namespace dg4 {
 namespace {
 
 std::vector<Triangle> BuildSpotlightConeTriangles() {
-	constexpr int kSegs = 12;
+	constexpr int kSegs = 20;
+	constexpr double kRadius = 0.20;
+	constexpr double kLength = 0.42;
 	Vec3d edges[kSegs];
+	Vec3d out_normals[kSegs];
 	for (int i = 0; i < kSegs; ++i) {
 		const double theta = constants::kTwoPi * i / kSegs;
-		edges[i] = Vec3d(std::cos(theta) * 0.20, std::sin(theta) * 0.20, 0.42);
+		const double ct = std::cos(theta);
+		const double st = std::sin(theta);
+		edges[i] = Vec3d(ct * kRadius, st * kRadius, kLength);
+		// Analytical outward normal of right circular cone (apex at origin, rim radius R at z = L)
+		out_normals[i] = Normalize(Vec3d(kLength * ct, kLength * st, -kRadius));
 	}
 	const Mat4d xform = Rotate(Vec3d(0.0, 1.0, 0.0), constants::kHalfPi);
 	std::vector<Triangle> out;
 	out.reserve(kSegs * 2);
 	for (int i = 0; i < kSegs; ++i) {
 		const int next = (i + 1) % kSegs;
-		out.push_back(Triangle(edges[i], edges[next], Vec3d(0.0), 0).Transformed(xform));
-		out.push_back(Triangle(edges[next], edges[i], Vec3d(0.0), 0).Transformed(xform));
+		const double mid_theta = constants::kTwoPi * (static_cast<double>(i) + 0.5) / kSegs;
+		const Vec3d mid_out = Normalize(Vec3d(kLength * std::cos(mid_theta), kLength * std::sin(mid_theta), -kRadius));
+
+		// Inner reflector shell: geometric winding (edges[i], edges[next], 0) points INWARD (-out_normal)
+		Triangle inner(edges[i], edges[next], Vec3d(0.0), 0);
+		inner.SetNormals(-out_normals[i], -out_normals[next], -mid_out);
+		out.push_back(inner.Transformed(xform));
+
+		// Outer housing shell: geometric winding (edges[next], edges[i], 0) points OUTWARD (+out_normal)
+		Triangle outer(edges[next], edges[i], Vec3d(0.0), 0);
+		outer.SetNormals(out_normals[next], out_normals[i], mid_out);
+		out.push_back(outer.Transformed(xform));
 	}
 	return out;
 }
@@ -70,9 +87,20 @@ std::vector<Triangle> BuildPodBodyTriangles(double radius) {
 		tris.emplace_back(front_center, f0, f1, 0);
 		tris.emplace_back(back_center,  b1, b0, 0);
 
-		// Extruded perimeter rim & semicircular roof quads (outward CCW)
-		tris.emplace_back(f0, b0, b1, 0);
-		tris.emplace_back(f0, b1, f1, 0);
+		// Extruded perimeter rim & semicircular roof quads (outward CCW).
+		// Ring indices 2..2+kArchSegs-1 are the curved semicircular arch segments: attach exact
+		// analytical radial cylinder normals (cos a, sin a, 0) for seamless Phong shading across
+		// the arch and C1-smooth joins with the lower vertical walls at (+/-r, 0).
+		Triangle q0(f0, b0, b1, 0);
+		Triangle q1(f0, b1, f1, 0);
+		if (i >= 2 && i < 2 + static_cast<size_t>(kArchSegs)) {
+			const Vec3d n0 = Normalize(Vec3d(p0.x, p0.y, 0.0));
+			const Vec3d n1 = Normalize(Vec3d(p1.x, p1.y, 0.0));
+			q0.SetNormals(n0, n0, n1);
+			q1.SetNormals(n0, n1, n1);
+		}
+		tris.push_back(q0);
+		tris.push_back(q1);
 	}
 
 	// Mount twin spotlight cones on the outer upper cheeks (bolted into z = +/-r, clear of the drill)

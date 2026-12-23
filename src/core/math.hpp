@@ -349,6 +349,20 @@ inline Vec3d TransformDirection(const Mat4d& m, const Vec3d& d) {
 	return r.xyz();
 }
 
+// Exact normal transform via 3x3 cofactor matrix (inverse-transpose up to positive scale).
+inline Vec3d TransformNormal(const Mat4d& m, const Vec3d& n) {
+	const Vec3d c0 = m[0].xyz();
+	const Vec3d c1 = m[1].xyz();
+	const Vec3d c2 = m[2].xyz();
+	const Vec3d cof0 = Cross(c1, c2);
+	const Vec3d cof1 = Cross(c2, c0);
+	const Vec3d cof2 = Cross(c0, c1);
+	const double det = Dot(c0, cof0);
+	Vec3d out = cof0 * n.x + cof1 * n.y + cof2 * n.z;
+	if (det < 0.0) out = -out;
+	return SafeNormalize(out, n);
+}
+
 // Fast exact inverse for rigid (rotation + translation) transforms: M = [R t; 0 1] => M^-1 = [R^T -R^T t; 0 1]
 inline Mat4d InverseRigid(const Mat4d& m) {
 	const Vec3d c0 = m[0].xyz();

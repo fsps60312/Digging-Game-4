@@ -167,13 +167,23 @@ bool LoadObjFile(
 				const Vec2f uv0 = (c0.vt >= 0) ? uvs[static_cast<size_t>(c0.vt)] : Vec2f(0.0f);
 				const Vec2f uv1 = (c1.vt >= 0) ? uvs[static_cast<size_t>(c1.vt)] : Vec2f(0.0f);
 				const Vec2f uv2 = (c2.vt >= 0) ? uvs[static_cast<size_t>(c2.vt)] : Vec2f(0.0f);
-				out_mesh.triangles.emplace_back(
+				Triangle tri(
 					positions[static_cast<size_t>(c0.v)],
 					positions[static_cast<size_t>(c1.v)],
 					positions[static_cast<size_t>(c2.v)],
 					active_mtl,
 					uv0, uv1, uv2,
 					1.0f);
+				if (c0.vn >= 0 && c1.vn >= 0 && c2.vn >= 0) {
+					const Vec3d geom_n = Cross(tri.v[1] - tri.v[0], tri.v[2] - tri.v[0]);
+					Vec3d n0 = normals[static_cast<size_t>(c0.vn)];
+					Vec3d n1 = normals[static_cast<size_t>(c1.vn)];
+					Vec3d n2 = normals[static_cast<size_t>(c2.vn)];
+					if (Dot(n0 + n1 + n2, geom_n) > 0.0) {
+						tri.SetNormals(n0, n1, n2);
+					}
+				}
+				out_mesh.triangles.push_back(tri);
 			}
 		}
 	}

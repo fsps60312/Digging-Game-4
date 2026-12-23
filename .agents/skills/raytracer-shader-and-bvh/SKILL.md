@@ -12,7 +12,7 @@ description: >-
 Whenever changing any SSBO struct or binding, update **all four** sites together and keep `static_assert` sizes exact:
 
 1. `src/render/bvh_builder.hpp` (`BVHNodeData` = 32 B, `BVH4NodeData` = 64 B)
-2. `src/render/render_scene.hpp` (`TriangleGeomData` = 36 B, `TriangleAttrData` = 32 B, `GpuMaterialData` = 64 B)
+2. `src/render/render_scene.hpp` (`TriangleGeomData` = 36 B, `TriangleAttrData` = 80 B, `GpuMaterialData` = 64 B)
 3. `src/render/render_scene.cpp` (`RenderScene::PackGpuBuffers`)
 4. `shaders/raytrace.comp` (`TriangleAttr`, `Material`, `BVH4Node`, and SSBO bindings `0..5`)
 

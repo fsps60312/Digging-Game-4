@@ -24,6 +24,6 @@ Intentionally split into two libraries so headless tests and CPU tools never lin
   - `TriangleGeomData` = 36 B (`binding = 0`)
   - `GpuMaterialData` = 64 B (`binding = 1`)
   - `BVH4NodeData` = 64 B (`binding = 4`)
-  - `TriangleAttrData` = 32 B (`binding = 5`, carries `alpha_scale` in its final 4 bytes)
+  - `TriangleAttrData` = 80 B (`binding = 5`, carries UVs, `material_id`, `alpha_scale`, and optional smooth per-vertex normals `n0..n2` with `n0.w` active flag)
 - Only re-upload the texture SSBO (`binding = 2`) when `scene.TextureVersion()` changes.
 - Reusing `dg4_render_gl` + `dg4_platform` + `dg4_core` is the intended foundation for future standalone asset viewers.

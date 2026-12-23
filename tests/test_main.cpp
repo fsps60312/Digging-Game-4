@@ -245,6 +245,49 @@ void TestFullPerimeterCollision2D() {
 				EXPECT_TRUE(shadow.tri_index >= 0 && shadow.t < static_cast<float>(dist));
 			}
 		}
+
+		// 8. Verify smooth vertex normals on the rounded roof and headlight cones:
+		//    - Smooth triangles must exist and have unit normals aligned with geometric face winding
+		//    - GPU attribute packing must flag n0.w == 1.0f for smooth triangles and 0.0f for flat ones
+		size_t smooth_tris = 0;
+		size_t flat_tris = 0;
+		for (const Triangle& t : scene.Triangles()) {
+			if (t.has_normals) {
+				++smooth_tris;
+				const Vec3d gn = SafeNormalize(Cross(t.v[1] - t.v[0], t.v[2] - t.v[0]), Vec3d(0.0));
+				for (int k = 0; k < 3; ++k) {
+					EXPECT_NEAR(Length(t.n[k]), 1.0, 1e-6);
+					EXPECT_TRUE(Dot(t.n[k], gn) > 0.85);
+				}
+			} else {
+				++flat_tris;
+			}
+		}
+		EXPECT_TRUE(smooth_tris >= 120); // 40 roof arch tris + 80 cone inner/outer tris
+		EXPECT_TRUE(flat_tris > 0);
+
+		std::vector<TriangleGeomData> geom;
+		std::vector<TriangleAttrData> attr;
+		std::vector<GpuMaterialData> mtls;
+		std::vector<uint32_t> lights;
+		scene.PackGpuBuffers(geom, attr, mtls, lights);
+		size_t packed_smooth = 0;
+		for (const TriangleAttrData& a : attr) {
+			if (a.n0.w > 0.5f) {
+				++packed_smooth;
+				EXPECT_NEAR(Length(Vec3f(a.n0.x, a.n0.y, a.n0.z)), 1.0f, 1e-4f);
+				EXPECT_NEAR(Length(Vec3f(a.n1.x, a.n1.y, a.n1.z)), 1.0f, 1e-4f);
+				EXPECT_NEAR(Length(Vec3f(a.n2.x, a.n2.y, a.n2.z)), 1.0f, 1e-4f);
+			}
+		}
+		EXPECT_TRUE(packed_smooth == smooth_tris);
+
+		// Verify TransformNormal under non-uniform scale
+		const Vec3d tn = TransformNormal(Scale(Vec3d(2.0, 1.0, 1.0)), Normalize(Vec3d(1.0, 1.0, 0.0)));
+		const Vec3d expected = Normalize(Vec3d(0.5, 1.0, 0.0));
+		EXPECT_NEAR(tn.x, expected.x, 1e-9);
+		EXPECT_NEAR(tn.y, expected.y, 1e-9);
+		EXPECT_NEAR(tn.z, expected.z, 1e-9);
 	}
 }
 

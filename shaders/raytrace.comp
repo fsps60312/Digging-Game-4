@@ -9,15 +9,18 @@ layout(rgba16f, binding = 0) uniform writeonly image2D img_output;
 // Scene Data Structures (std430, packed by dg4::RenderScene)
 // ============================================================================
 
-// Cold shading-only triangle attributes (32 bytes, fetched once per shaded hit).
-// `alpha_scale` reuses the 4-byte padding slot so translucent 3D particles (e.g. Fume)
-// can fade smoothly per instance without mutating the material table.
+// Cold shading-only triangle attributes (80 bytes, fetched once per shaded hit).
+// `alpha_scale` enables per-instance translucent fade (e.g. 3D Fume), and `n0..n2` carry optional
+// per-vertex smooth shading normals (active when `n0.w > 0.5`; otherwise geometric face normal is used).
 struct TriangleAttr {
 	vec2  uv0;
 	vec2  uv1;
 	vec2  uv2;
 	int   material_id;
 	float alpha_scale;
+	vec4  n0;
+	vec4  n1;
+	vec4  n2;
 };
 
 struct Material {
@@ -289,7 +292,16 @@ void Intersect(inout Ray r, in bool skip_faint_smoke) {
 		const int base = r.obj * 9;
 		const vec3 e1 = vec3(buf_tri_geom[base + 3], buf_tri_geom[base + 4], buf_tri_geom[base + 5]);
 		const vec3 e2 = vec3(buf_tri_geom[base + 6], buf_tri_geom[base + 7], buf_tri_geom[base + 8]);
-		r.n = normalize(cross(e1, e2));
+		const vec3 geom_n = normalize(cross(e1, e2));
+		const TriangleAttr attr = buf_tri_attr[r.obj];
+		if (attr.n0.w > 0.5f) {
+			const float w0 = 1.0f - r.uv.x - r.uv.y;
+			const vec3 sn = attr.n0.xyz * w0 + attr.n1.xyz * r.uv.x + attr.n2.xyz * r.uv.y;
+			const float sn_len = length(sn);
+			r.n = (sn_len > 1e-6f) ? (sn / sn_len) : geom_n;
+		} else {
+			r.n = geom_n;
+		}
 		r.pos += r.dir * r.t;
 	}
 }

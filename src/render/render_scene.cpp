@@ -95,6 +95,15 @@ void RenderScene::PackGpuBuffers(
 		out_attr[i].uv2 = t.uv[2];
 		out_attr[i].material_id = t.material_id;
 		out_attr[i].alpha_scale = t.alpha_scale;
+		if (t.has_normals) {
+			out_attr[i].n0 = Vec4f(static_cast<float>(t.n[0].x), static_cast<float>(t.n[0].y), static_cast<float>(t.n[0].z), 1.0f);
+			out_attr[i].n1 = Vec4f(static_cast<float>(t.n[1].x), static_cast<float>(t.n[1].y), static_cast<float>(t.n[1].z), 0.0f);
+			out_attr[i].n2 = Vec4f(static_cast<float>(t.n[2].x), static_cast<float>(t.n[2].y), static_cast<float>(t.n[2].z), 0.0f);
+		} else {
+			out_attr[i].n0 = Vec4f(0.0f);
+			out_attr[i].n1 = Vec4f(0.0f);
+			out_attr[i].n2 = Vec4f(0.0f);
+		}
 	}
 
 	out_materials.resize(materials_.size());

@@ -40,14 +40,17 @@ struct TriangleGeomData {
 };
 static_assert(sizeof(TriangleGeomData) == 36, "TriangleGeomData must be 36 bytes");
 
-struct alignas(8) TriangleAttrData {
+struct alignas(16) TriangleAttrData {
 	Vec2f uv0;
 	Vec2f uv1;
 	Vec2f uv2;
 	int32_t material_id = 0;
 	float alpha_scale = 1.0f;
+	Vec4f n0{ 0.0f, 0.0f, 0.0f, 0.0f }; // xyz = smooth normal at v0, w = 1.0 if smooth normals active else 0.0
+	Vec4f n1{ 0.0f, 0.0f, 0.0f, 0.0f }; // xyz = smooth normal at v1
+	Vec4f n2{ 0.0f, 0.0f, 0.0f, 0.0f }; // xyz = smooth normal at v2
 };
-static_assert(sizeof(TriangleAttrData) == 32, "TriangleAttrData must be 32 bytes");
+static_assert(sizeof(TriangleAttrData) == 80, "TriangleAttrData must be 80 bytes");
 
 struct alignas(16) GpuMaterialData {
 	Vec3f ambient;
