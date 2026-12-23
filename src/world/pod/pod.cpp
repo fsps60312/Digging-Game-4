@@ -15,7 +15,7 @@ std::vector<Triangle> BuildSpotlightConeTriangles() {
 	Vec3d edges[kSegs];
 	for (int i = 0; i < kSegs; ++i) {
 		const double theta = constants::kTwoPi * i / kSegs;
-		edges[i] = Vec3d(std::cos(theta) * 0.30, std::sin(theta) * 0.30, 0.45);
+		edges[i] = Vec3d(std::cos(theta) * 0.20, std::sin(theta) * 0.20, 0.42);
 	}
 	const Mat4d xform = Rotate(Vec3d(0.0, 1.0, 0.0), constants::kHalfPi);
 	std::vector<Triangle> out;
@@ -28,11 +28,15 @@ std::vector<Triangle> BuildSpotlightConeTriangles() {
 	return out;
 }
 
-// Local mount positions for the twin side-cheek headlights (outside the 50-blade drill cylinder
-// y^2 + z^2 <= r^2 while staying tucked inside the rounded ceiling arc for ceiling sliding).
-constexpr double kHeadlightLocalXFactor = 0.30; // 0.45 at r=1.5
-constexpr double kHeadlightLocalYFactor = 0.64; // 0.96 at r=1.5
-constexpr double kHeadlightLocalZFactor = 1.12; // 1.68 at r=1.5 (clears drill r=1.5 & hull z=+/-1.5)
+// Local mount positions for the twin side-cheek spotlight cones:
+// - Outside the 50-blade drill cylinder (y^2 + z^2 > r^2) so the drill never blocks the beams
+// - Point light sits INSIDE the opaque cone (at x + 0.14) so backward/inward rays are shielded
+//   by the cone housing and never blow out the pod hull to white
+// - Cone apex/mouth stay within y <= r for smooth ceiling sliding
+constexpr double kHeadlightApexXFactor = 0.65;  // 0.975 at r=1.5 (mouth at 1.395)
+constexpr double kHeadlightLocalYFactor = 0.73; // 1.095 at r=1.5 (mouth y in [0.895, 1.295] < 1.5)
+constexpr double kHeadlightLocalZFactor = 1.16; // 1.74  at r=1.5 (mouth z in [1.54, 1.94] > 1.5)
+constexpr double kHeadlightBulbOffsetX  = 0.14; // inside the 0.42-long opaque spotlight cone
 
 std::vector<Triangle> BuildPodBodyTriangles(double radius) {
 	// Rounded-roof extruded 3D pod hull:
@@ -73,7 +77,7 @@ std::vector<Triangle> BuildPodBodyTriangles(double radius) {
 
 	// Mount twin spotlight cones on the outer upper cheeks (bolted into z = +/-r, clear of the drill)
 	const auto cone = BuildSpotlightConeTriangles();
-	const double sx = radius * kHeadlightLocalXFactor;
+	const double sx = radius * kHeadlightApexXFactor;
 	const double sy = radius * kHeadlightLocalYFactor;
 	const double sz = radius * kHeadlightLocalZFactor;
 	const Mat4d left_light  = Translate(Vec3d(sx, sy, -sz));
@@ -82,10 +86,10 @@ std::vector<Triangle> BuildPodBodyTriangles(double radius) {
 		tris.push_back(t.Transformed(left_light));
 		tris.push_back(t.Transformed(right_light));
 	}
-	// Short side mounting struts connecting each headlamp housing to the hull cheek at z = +/-r
-	const auto strut = MakeCubeTriangles(Vec3d(0.14, 0.10, 0.5 * (sz - radius) + 0.08), 0);
-	EmitTransformedTriangles(tris, strut, Translate(Vec3d(sx + 0.12, sy, -0.5 * (sz + radius))));
-	EmitTransformedTriangles(tris, strut, Translate(Vec3d(sx + 0.12, sy,  0.5 * (sz + radius))));
+	// Short side mounting struts behind the light bulb, connecting each cone apex to the hull cheek
+	const auto strut = MakeCubeTriangles(Vec3d(0.08, 0.07, 0.5 * (sz - radius) + 0.04), 0);
+	EmitTransformedTriangles(tris, strut, Translate(Vec3d(sx + 0.04, sy, -0.5 * (sz + radius))));
+	EmitTransformedTriangles(tris, strut, Translate(Vec3d(sx + 0.04, sy,  0.5 * (sz + radius))));
 	return tris;
 }
 
@@ -541,7 +545,7 @@ void Pod::EmitTriangles(std::vector<Triangle>& dst) const {
 void Pod::EmitHeadlights(RenderScene& scene) const {
 	const Mat4d body_xform = MatrixT() * MatrixZ() * MatrixY();
 	const double r = stats_.body_radius;
-	const double sx = r * kHeadlightLocalXFactor + 0.55; // just in front of open spotlight cone mouth
+	const double sx = r * kHeadlightApexXFactor + kHeadlightBulbOffsetX; // inside the opaque spotlight cone
 	const double sy = r * kHeadlightLocalYFactor;
 	const double sz = r * kHeadlightLocalZFactor;
 

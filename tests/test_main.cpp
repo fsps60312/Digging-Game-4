@@ -200,8 +200,9 @@ void TestFullPerimeterCollision2D() {
 		EXPECT_NEAR(c.penetration, 1.5 - std::sqrt(1.62), 1e-9);
 	}
 
-	// 7. Ray-traced headlight clearance test: both headlights must shine straight forward (+X)
-	//    completely unobstructed when the 50-blade drill is unfolded forward (+1.0)
+	// 7. Ray-traced headlight clearance & self-blasting test:
+	//    (a) Both headlights shine straight forward (+X) unobstructed past the unfolded 50-blade drill.
+	//    (b) Pod hull cheek/arch surfaces are shielded by the opaque spotlight cones (no point-blank white blowout).
 	{
 		RenderScene scene;
 		Pod pod;
@@ -223,6 +224,26 @@ void TestFullPerimeterCollision2D() {
 			EXPECT_TRUE(hit_fwd.tri_index < 0);
 			const CpuRayHit hit_up = bvh.TraceRayBVH4(scene.Triangles(), orig, Normalize(Vec3f(1.0f, 0.15f, 0.0f)));
 			EXPECT_TRUE(hit_up.tri_index < 0);
+
+			// Verify shadow rays from representative points on the pod hull cheek & roof are blocked by the cone
+			const double sgn = (hl.position.z >= 0.0) ? 1.0 : -1.0;
+			const Vec3d hull_samples[] = {
+				Vec3d(0.8, 0.8, sgn * 1.501),  // side cheek near headlight
+				Vec3d(1.2, 0.5, sgn * 1.501),  // front side cheek
+				Vec3d(1.0, 0.0, sgn * 1.501),  // mid lower side cheek
+				Vec3d(0.5, 1.42, sgn * 1.2),   // upper arch roof
+			};
+			for (const Vec3d& p : hull_samples) {
+				const Vec3d to_l = hl.position - p;
+				const double dist = Length(to_l);
+				const Vec3d dir = to_l / dist;
+				const Vec3f p_f(static_cast<float>(p.x + dir.x * 1e-3),
+				                static_cast<float>(p.y + dir.y * 1e-3),
+				                static_cast<float>(p.z + dir.z * 1e-3));
+				const Vec3f d_f(static_cast<float>(dir.x), static_cast<float>(dir.y), static_cast<float>(dir.z));
+				const CpuRayHit shadow = bvh.TraceRayBVH4(scene.Triangles(), p_f, d_f);
+				EXPECT_TRUE(shadow.tri_index >= 0 && shadow.t < static_cast<float>(dist));
+			}
 		}
 	}
 }
