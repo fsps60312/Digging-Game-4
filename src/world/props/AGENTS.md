@@ -1,14 +1,13 @@
 ---
-description: Static 3D OBJ prop guidelines in src/world/props/.
+description: Static 3D OBJ prop wrappers in src/world/props/.
 ---
 
-# `src/world/props/` — 3D World Props & Surface Structures
+# `src/world/props/` — Static 3D Props
 
-## Components
-
-- `static_prop.hpp`: `StaticProp` loads a Wavefront `.obj` mesh via `LoadObjFile()`, pre-transforms its triangles into world space once, and emits them directly into `RenderScene` each frame.
-
-## Usage & Extension Notes
-
-- Currently used for `assets/models/gas_station/GasStation.obj` placed at `(0, -4 * kBlockHeight, -1.5 * kBlockDepth)` rotated `+90°` around Y (matching CSRT).
-- When adding interactive surface stations (`Gas Station`, `Ore Processing Zone`, `Maintenance Plant`, `Upgrade Plant`, `Grocery Store`), keep visual `StaticProp` geometry cleanly separated from station trigger AABBs and UI/gameplay logic.
+- `static_prop.hpp`: Loads Wavefront `.obj` models (with optional `.mtl` material registration into `RenderScene`, guarding against Blender's `Ka 1 1 1` white-ambient export quirk), pre-transforms triangles into world space, and caches XY bounds for fast viewport culling in `World::ExtractRenderScene()`.
+- Hosts all 5 Digging Game 2 surface stations at `gx ∈ {-30, -15, 0, +15, +30}` (`y = -4 * kBlockHeight`):
+  - `gx = -30`: `GasStation.obj` (rotated `+90°` around Y, `.mtl` enabled)
+  - `gx = -15`: `OreProcessingZone.obj` (+ 3 animated 3D chimney smoke emitters)
+  - `gx =   0`: `MaintenancePlant.obj`
+  - `gx = +15`: `UpgradePlant.obj`
+  - `gx = +30`: `GroceryStore.obj`

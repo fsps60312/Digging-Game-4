@@ -21,40 +21,54 @@ void World::InitRenderResources(RenderScene& scene, const std::string& asset_dir
 	gravels_.RegisterMaterials(scene);
 	fumes_.RegisterMaterials(scene);
 
-	// Load surface station 3D models at their Digging Game 2 surface Ground foundations
+	// Load all 5 Digging Game 2 surface stations onto their exact Ground foundations:
+	//   gx=-30: GasStation, gx=-15: OreProcessingZone, gx=0: MaintenancePlant,
+	//   gx=+15: UpgradePlant, gx=+30: GroceryStore
 	props_.clear();
 	chimney_emitters_.clear();
-	{
-		StaticProp gas_station;
-		const Mat4d gas_xform =
-			Translate(Vec3d(0.0, -4.0 * constants::kBlockHeight, -1.5 * constants::kBlockDepth)) *
-			Rotate(Vec3d(0.0, 1.0, 0.0), constants::kHalfPi);
+	const double ground_y = -4.0 * constants::kBlockHeight; // top face of surface row gy = -5
+	auto station_x = [](int32_t gx) { return (static_cast<double>(gx) + 0.5) * constants::kBlockWidth; };
+
+	auto load_station = [&](const char* label, const std::string& rel_obj, const Mat4d& xform, bool load_mtl) -> bool {
+		StaticProp prop;
 		std::string err;
-		if (gas_station.LoadFromObj(asset_dir + "/models/gas_station/GasStation.obj", gas_xform, 0, &err)) {
-			DG4_LOG_INFO("WORLD", "Loaded GasStation (", gas_station.TriangleCount(), " triangles)");
-			props_.push_back(std::move(gas_station));
-		} else {
-			DG4_LOG_WARN("WORLD", "Failed to load GasStation: ", err);
+		if (prop.LoadFromObj(asset_dir + "/" + rel_obj, xform, 0, &err, &scene, load_mtl)) {
+			DG4_LOG_INFO("WORLD", "Loaded ", label, " (", prop.TriangleCount(), " triangles)");
+			props_.push_back(std::move(prop));
+			return true;
 		}
-	}
+		DG4_LOG_WARN("WORLD", "Failed to load ", label, ": ", err);
+		return false;
+	};
+
+	// 1. Gas Station (gx = -30, x = -177.0)
+	load_station("GasStation", "models/gas_station/GasStation.obj",
+		Translate(Vec3d(station_x(-30), ground_y, -1.5 * constants::kBlockDepth)) *
+			Rotate(Vec3d(0.0, 1.0, 0.0), constants::kHalfPi),
+		true);
+
+	// 2. Ore Processing Zone (gx = -15, x = -87.0) + 3 stepped chimney smoke emitters
 	{
-		// Ore Processing Zone sits on the Digging Game 2 station foundation at gx = -15 (x = -87.0)
-		StaticProp ore_zone;
-		const Vec3d ore_origin((-15.0 + 0.5) * constants::kBlockWidth, -4.0 * constants::kBlockHeight, -10.5);
-		const Mat4d ore_xform = Translate(ore_origin);
-		std::string err;
-		if (ore_zone.LoadFromObj(asset_dir + "/models/ore_processing_zone/OreProcessingZone.obj",
-			ore_xform, 0, &err, &scene, true)) {
-			DG4_LOG_INFO("WORLD", "Loaded OreProcessingZone (", ore_zone.TriangleCount(), " triangles)");
-			props_.push_back(std::move(ore_zone));
-			// 3 stepped chimney tops (matching OreProcessingZone.obj local coordinates)
+		const Vec3d ore_origin(station_x(-15), ground_y, -10.5);
+		if (load_station("OreProcessingZone", "models/ore_processing_zone/OreProcessingZone.obj",
+			Translate(ore_origin), true)) {
 			chimney_emitters_.push_back(ore_origin + Vec3d(-2.2, 14.3, -1.8));
 			chimney_emitters_.push_back(ore_origin + Vec3d( 1.6, 16.1, -1.8));
 			chimney_emitters_.push_back(ore_origin + Vec3d( 5.6, 17.9, -1.8));
-		} else {
-			DG4_LOG_WARN("WORLD", "Failed to load OreProcessingZone: ", err);
 		}
 	}
+
+	// 3. Maintenance Plant (gx = 0, x = +3.0, center of boulevard right behind spawn)
+	load_station("MaintenancePlant", "models/maintenance_plant/MaintenancePlant.obj",
+		Translate(Vec3d(station_x(0), ground_y, -10.5)), true);
+
+	// 4. Upgrade Plant (gx = +15, x = +93.0)
+	load_station("UpgradePlant", "models/upgrade_plant/UpgradePlant.obj",
+		Translate(Vec3d(station_x(15), ground_y, -10.5)), true);
+
+	// 5. Grocery Store (gx = +30, x = +183.0)
+	load_station("GroceryStore", "models/grocery_store/GroceryStore.obj",
+		Translate(Vec3d(station_x(30), ground_y, -10.5)), true);
 }
 
 void World::ResetSimulation(uint64_t rng_seed) {
@@ -152,8 +166,13 @@ void World::ExtractRenderScene(RenderScene& scene, const CameraState& camera, in
 	auto& tris = scene.Triangles();
 
 	terrain_.EmitVisibleTriangles(tris, visible);
+	// Cull off-screen surface stations with margin so perspective depth / tall roofs never pop
+	constexpr double kPropMargin = 20.0;
 	for (const auto& prop : props_) {
-		prop.EmitTriangles(tris);
+		if (prop.OverlapsXY(visible.x_min - kPropMargin, visible.x_max + kPropMargin,
+		                    visible.y_min - kPropMargin, visible.y_max + kPropMargin)) {
+			prop.EmitTriangles(tris);
+		}
 	}
 	pod_.EmitTriangles(tris);
 	gravels_.EmitTriangles(tris);

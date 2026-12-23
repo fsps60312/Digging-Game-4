@@ -1,0 +1,154 @@
+# Digging Game 4 — 3D Grocery Store Materials
+newmtl concrete
+Ka 0.26 0.27 0.24
+Kd 0.58 0.60 0.54
+Ks 0.12 0.12 0.12
+Ns 14.0
+d 1.0
+
+newmtl mat_green
+Ka 0.14 0.28 0.12
+Kd 0.28 0.58 0.24
+Ks 0.08 0.10 0.08
+Ns 8.0
+d 1.0
+
+newmtl wall_stone
+Ka 0.38 0.39 0.39
+Kd 0.86 0.87 0.86
+Ks 0.16 0.16 0.16
+Ns 18.0
+d 1.0
+
+newmtl roof_deck
+Ka 0.28 0.29 0.30
+Kd 0.62 0.64 0.66
+Ks 0.16 0.16 0.16
+Ns 16.0
+d 1.0
+
+newmtl trim_cream
+Ka 0.42 0.41 0.38
+Kd 0.95 0.93 0.88
+Ks 0.24 0.24 0.22
+Ns 24.0
+d 1.0
+
+newmtl trim_gold
+Ka 0.36 0.26 0.06
+Kd 0.86 0.64 0.14
+Ks 0.72 0.58 0.22
+Ns 64.0
+d 1.0
+
+newmtl sign_maroon
+Ka 0.24 0.05 0.05
+Kd 0.54 0.10 0.10
+Ks 0.32 0.24 0.24
+Ns 36.0
+d 1.0
+
+newmtl wainscot_blue
+Ka 0.18 0.28 0.34
+Kd 0.42 0.60 0.72
+Ks 0.22 0.26 0.28
+Ns 24.0
+d 1.0
+
+newmtl wainscot_dark
+Ka 0.12 0.20 0.25
+Kd 0.26 0.42 0.52
+Ks 0.22 0.26 0.28
+Ns 24.0
+d 1.0
+
+newmtl awning_crimson
+Ka 0.34 0.08 0.07
+Kd 0.78 0.18 0.16
+Ks 0.22 0.18 0.18
+Ns 24.0
+d 1.0
+
+newmtl awning_orange
+Ka 0.38 0.18 0.05
+Kd 0.86 0.42 0.12
+Ks 0.22 0.18 0.14
+Ns 24.0
+d 1.0
+
+newmtl wood_dark
+Ka 0.16 0.11 0.06
+Kd 0.36 0.24 0.14
+Ks 0.14 0.10 0.08
+Ns 14.0
+d 1.0
+
+newmtl wood_shelf
+Ka 0.24 0.16 0.08
+Kd 0.54 0.36 0.18
+Ks 0.16 0.12 0.08
+Ns 16.0
+d 1.0
+
+newmtl window_blue
+Ka 0.12 0.24 0.38
+Kd 0.24 0.48 0.78
+Ks 0.80 0.88 0.96
+Ns 88.0
+d 1.0
+
+newmtl window_interior
+Ka 0.08 0.08 0.09
+Kd 0.16 0.16 0.18
+Ks 0.30 0.30 0.34
+Ns 32.0
+d 1.0
+
+newmtl box_blue
+Ka 0.12 0.26 0.40
+Kd 0.26 0.58 0.88
+Ks 0.24 0.28 0.32
+Ns 24.0
+d 1.0
+
+newmtl box_green
+Ka 0.12 0.30 0.14
+Kd 0.26 0.68 0.30
+Ks 0.22 0.26 0.20
+Ns 24.0
+d 1.0
+
+newmtl box_purple
+Ka 0.24 0.10 0.32
+Kd 0.54 0.22 0.70
+Ks 0.24 0.20 0.28
+Ns 24.0
+d 1.0
+
+newmtl box_gold
+Ka 0.40 0.30 0.08
+Kd 0.90 0.68 0.18
+Ks 0.30 0.26 0.16
+Ns 32.0
+d 1.0
+
+newmtl bulb_gold
+Ka 0.50 0.40 0.14
+Kd 1.00 0.86 0.34
+Ks 0.60 0.54 0.30
+Ns 48.0
+d 1.0
+
+newmtl metal_silver
+Ka 0.30 0.32 0.34
+Kd 0.68 0.72 0.76
+Ks 0.68 0.70 0.74
+Ns 64.0
+d 1.0
+
+newmtl trim_dark
+Ka 0.09 0.10 0.12
+Kd 0.20 0.22 0.24
+Ks 0.30 0.30 0.32
+Ns 32.0
+d 1.0

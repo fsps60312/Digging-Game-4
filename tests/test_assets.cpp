@@ -55,19 +55,32 @@ void TestPngAndObjLoaders() {
 		for (int i = 0; i < 3; ++i) EXPECT_TRUE(IsFinite(t.v[i]));
 	}
 
-	ObjMesh ore_zone;
-	EXPECT_TRUE(LoadObjFile("assets/models/ore_processing_zone/OreProcessingZone.obj", ore_zone, 0, true, &err));
-	EXPECT_TRUE(ore_zone.triangles.size() > 1000);
-	EXPECT_TRUE(ore_zone.materials.size() >= 12);
-	size_t ore_smooth = 0;
-	for (const Triangle& t : ore_zone.triangles) {
-		for (int i = 0; i < 3; ++i) EXPECT_TRUE(IsFinite(t.v[i]));
-		if (t.has_normals) ++ore_smooth;
+	struct StationSpec {
+		const char* path;
+		size_t min_tris;
+		size_t min_mtls;
+		size_t min_smooth;
+	};
+	const StationSpec stations[] = {
+		{ "assets/models/ore_processing_zone/OreProcessingZone.obj", 1000, 12, 500 },
+		{ "assets/models/maintenance_plant/MaintenancePlant.obj",    1500, 10, 500 },
+		{ "assets/models/upgrade_plant/UpgradePlant.obj",            1000, 15, 200 },
+		{ "assets/models/grocery_store/GroceryStore.obj",            1500, 18, 100 },
+	};
+	for (const StationSpec& st : stations) {
+		ObjMesh mesh;
+		EXPECT_TRUE(LoadObjFile(st.path, mesh, 0, true, &err));
+		EXPECT_TRUE(mesh.triangles.size() >= st.min_tris);
+		EXPECT_TRUE(mesh.materials.size() >= st.min_mtls);
+		size_t smooth_n = 0;
+		for (const Triangle& t : mesh.triangles) {
+			for (int i = 0; i < 3; ++i) EXPECT_TRUE(IsFinite(t.v[i]));
+			if (t.has_normals) ++smooth_n;
+		}
+		EXPECT_TRUE(smooth_n >= st.min_smooth);
 	}
-	EXPECT_TRUE(ore_smooth > 500);
-	std::cout << "  Decoded 16 PNGs (50x50 RGBA) + GasStation.obj (" << gas_station.triangles.size()
-	          << " tris) + OreProcessingZone.obj (" << ore_zone.triangles.size()
-	          << " tris, " << ore_zone.materials.size() << " MTLs, " << ore_smooth << " smooth tris)\n";
+	std::cout << "  Decoded 16 PNGs (50x50 RGBA) + all 5 3D stations (GasStation: "
+	          << gas_station.triangles.size() << " tris + 4 custom multi-MTL stations)\n";
 }
 
 } // namespace dg4_test

@@ -1,0 +1,140 @@
+# Digging Game 4 — 3D Upgrade Plant Materials
+newmtl concrete
+Ka 0.30 0.30 0.28
+Kd 0.68 0.68 0.64
+Ks 0.14 0.14 0.14
+Ns 14.0
+d 1.0
+
+newmtl wall_taupe
+Ka 0.24 0.22 0.20
+Kd 0.54 0.49 0.45
+Ks 0.15 0.14 0.12
+Ns 16.0
+d 1.0
+
+newmtl trim_stone
+Ka 0.28 0.26 0.24
+Kd 0.64 0.60 0.55
+Ks 0.16 0.15 0.14
+Ns 18.0
+d 1.0
+
+newmtl roof_brown
+Ka 0.14 0.08 0.06
+Kd 0.32 0.18 0.14
+Ks 0.18 0.14 0.12
+Ns 20.0
+d 1.0
+
+newmtl cream
+Ka 0.42 0.41 0.38
+Kd 0.94 0.92 0.86
+Ks 0.22 0.22 0.20
+Ns 22.0
+d 1.0
+
+newmtl awning_red
+Ka 0.36 0.08 0.07
+Kd 0.82 0.16 0.14
+Ks 0.22 0.18 0.18
+Ns 24.0
+d 1.0
+
+newmtl emblem_red
+Ka 0.38 0.07 0.06
+Kd 0.88 0.15 0.12
+Ks 0.35 0.25 0.25
+Ns 36.0
+d 1.0
+
+newmtl tool_blue
+Ka 0.14 0.34 0.46
+Kd 0.30 0.72 0.95
+Ks 0.78 0.86 0.96
+Ns 84.0
+d 1.0
+
+newmtl tool_cobalt
+Ka 0.08 0.18 0.38
+Kd 0.16 0.38 0.78
+Ks 0.62 0.70 0.85
+Ns 64.0
+d 1.0
+
+newmtl tool_yellow
+Ka 0.42 0.36 0.06
+Kd 0.94 0.82 0.12
+Ks 0.40 0.36 0.18
+Ns 36.0
+d 1.0
+
+newmtl metal_steel
+Ka 0.30 0.32 0.34
+Kd 0.68 0.72 0.76
+Ks 0.78 0.80 0.84
+Ns 72.0
+d 1.0
+
+newmtl trim_dark
+Ka 0.08 0.08 0.09
+Kd 0.18 0.18 0.20
+Ks 0.32 0.32 0.34
+Ns 36.0
+d 1.0
+
+newmtl trim_gold
+Ka 0.36 0.28 0.08
+Kd 0.82 0.64 0.18
+Ks 0.65 0.55 0.25
+Ns 56.0
+d 1.0
+
+newmtl window_warm
+Ka 0.42 0.40 0.28
+Kd 0.92 0.88 0.62
+Ks 0.55 0.55 0.45
+Ns 56.0
+d 1.0
+
+newmtl window_lime
+Ka 0.32 0.38 0.20
+Kd 0.72 0.84 0.46
+Ks 0.22 0.24 0.18
+Ns 24.0
+d 1.0
+
+newmtl door_glass
+Ka 0.10 0.10 0.12
+Kd 0.24 0.24 0.28
+Ks 0.68 0.72 0.78
+Ns 80.0
+d 1.0
+
+newmtl lantern_glow
+Ka 0.48 0.38 0.14
+Kd 0.98 0.82 0.30
+Ks 0.50 0.45 0.25
+Ns 48.0
+d 1.0
+
+newmtl sign_tan
+Ka 0.36 0.28 0.18
+Kd 0.82 0.66 0.42
+Ks 0.18 0.14 0.10
+Ns 14.0
+d 1.0
+
+newmtl tree_trunk
+Ka 0.16 0.10 0.05
+Kd 0.36 0.22 0.12
+Ks 0.06 0.04 0.03
+Ns 8.0
+d 1.0
+
+newmtl tree_olive
+Ka 0.16 0.22 0.08
+Kd 0.36 0.46 0.18
+Ks 0.14 0.16 0.10
+Ns 14.0
+d 1.0
