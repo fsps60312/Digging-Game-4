@@ -68,7 +68,7 @@ uint NextRandom() {
 	return random_seed;
 }
 
-void TriangleIntersect(inout Ray r, in int obj_id) {
+void TriangleIntersect(inout Ray r, in int obj_id, in bool skip_faint_smoke) {
 	if (obj_id == r.pre_obj) return;
 	const int base = obj_id * 9;
 
@@ -93,6 +93,7 @@ void TriangleIntersect(inout Ray r, in int obj_id) {
 
 	const float t = dot(e2, qvec) * inv_det;
 	if (t > 0.0f && t < r.t) {
+		if (skip_faint_smoke && buf_tri_attr[obj_id].alpha_scale < 0.25f) return;
 		r.obj = obj_id;
 		r.t   = t;
 		r.uv  = vec2(s1, s2);
@@ -117,7 +118,7 @@ shared uint s_stack_aux[4][64];
 		else if (sp < 24) { ov_c[sp - 4] = (c); ov_t[sp - 4] = (t); sp++; } \
 	} while (false)
 
-void BVHIntersect(inout Ray r) {
+void BVHIntersect(inout Ray r, in bool skip_faint_smoke) {
 	if (tri_num <= 0) return;
 	const vec3 inv_dir = SafeInvDir(r.dir);
 	const uint lid = gl_LocalInvocationIndex;
@@ -132,7 +133,7 @@ void BVHIntersect(inout Ray r) {
 			const int first = int(u & 0xFFFFFFu);
 			const int end   = first + int(u >> 24u);
 			for (int i = first; i < end; i++) {
-				TriangleIntersect(r, i);
+				TriangleIntersect(r, i, skip_faint_smoke);
 			}
 		} else {
 			uvec4 b = buf_bvh[cur].bx;
@@ -235,7 +236,7 @@ bool HitTest(in Ray r) {
 			const int first = int(u & 0xFFFFFFu);
 			const int end   = first + int(u >> 24u);
 			for (int i = first; i < end; i++) {
-				TriangleIntersect(r, i);
+				TriangleIntersect(r, i, true);
 				if (r.t != initial_t) return true;
 			}
 		} else {
@@ -279,11 +280,11 @@ bool HitTest(in Ray r) {
 	}
 }
 
-void Intersect(inout Ray r) {
+void Intersect(inout Ray r, in bool skip_faint_smoke) {
 	r.t = FLT_MAX;
 	r.pre_obj = r.obj;
 	r.obj = -1;
-	BVHIntersect(r);
+	BVHIntersect(r, skip_faint_smoke);
 	if (r.obj != -1) {
 		const int base = r.obj * 9;
 		const vec3 e1 = vec3(buf_tri_geom[base + 3], buf_tri_geom[base + 4], buf_tri_geom[base + 5]);
@@ -357,8 +358,8 @@ vec3 RayTracing(in Ray r) {
 	// Hard cap translucency layers to guarantee bounded worst-case GPU frame time (prevents Windows TDR
 	// when flying through dense overlapping 3D translucent fume columns).
 	for (int layer = 0; layer < 8 && r.i > 0.1f; ++layer) {
-		Intersect(r);
-		if (r.obj == -1) break;
+		Intersect(r, false);
+		if (r.obj == -1) return rgb;
 		const TriangleAttr attr = buf_tri_attr[r.obj];
 		const float alpha = clamp(buf_material[attr.material_id].alpha * attr.alpha_scale, 0.0f, 1.0f);
 		const float weight = r.i * alpha;
@@ -368,6 +369,15 @@ vec3 RayTracing(in Ray r) {
 		rgb += PhongLighting(r, attr, cast_shadows) * weight;
 		r.i *= (1.0f - alpha);
 		r.pos += 1e-3f * r.dir;
+	}
+	// If transmittance remains after 8 translucent layers, resolve the solid surface behind the smoke
+	// so dense overlapping fume tails remain translucent instead of turning black.
+	if (r.i > 0.1f) {
+		Intersect(r, true);
+		if (r.obj != -1) {
+			const TriangleAttr attr = buf_tri_attr[r.obj];
+			rgb += PhongLighting(r, attr, true) * r.i;
+		}
 	}
 	return rgb;
 }

@@ -81,17 +81,17 @@ void GravelSystem::EmitTriangles(std::vector<Triangle>& dst) const {
 // ============================================================================
 
 FumeSystem::FumeSystem() {
-	// Genuine 3D regular tetrahedron (4 outward-facing triangles, visible from all angles)
+	// Genuine 3D regular tetrahedron (4 outward CCW-wound triangles, visible and lit from all angles)
 	const double k = 1.0 / std::sqrt(3.0);
 	const Vec3d v0( k,  k,  k);
 	const Vec3d v1( k, -k, -k);
 	const Vec3d v2(-k,  k, -k);
 	const Vec3d v3(-k, -k,  k);
 	unit_tetrahedron_ = {
-		Triangle(v0, v2, v1, 0),
-		Triangle(v0, v1, v3, 0),
-		Triangle(v0, v3, v2, 0),
-		Triangle(v1, v2, v3, 0),
+		Triangle(v0, v1, v2, 0),
+		Triangle(v0, v3, v1, 0),
+		Triangle(v0, v2, v3, 0),
+		Triangle(v1, v3, v2, 0),
 	};
 }
 

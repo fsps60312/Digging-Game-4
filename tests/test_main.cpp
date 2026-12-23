@@ -272,6 +272,28 @@ void TestPhysicsLandingFlightDiggingAnd3DParticles() {
 	}
 	EXPECT_TRUE(translucent_fume_tris > 0);
 
+	// Verify FumeSystem tetrahedron faces are strictly outward CCW-wound
+	{
+		FumeSystem single_fume;
+		Rng test_rng(1);
+		FumeSpawnEvent ev;
+		ev.position = Vec3d(0.0, 0.0, 0.0);
+		ev.velocity = Vec3d(0.0, 0.0, 0.0);
+		ev.initial_radius = 1.0;
+		ev.final_radius = 1.0;
+		ev.initial_alpha = 0.5;
+		ev.duration = 2.0;
+		single_fume.Spawn(ev, test_rng);
+		std::vector<Triangle> fume_tris;
+		single_fume.EmitTriangles(fume_tris);
+		EXPECT_TRUE(fume_tris.size() == 4);
+		for (const Triangle& t : fume_tris) {
+			const Vec3d n = Cross(t.v[1] - t.v[0], t.v[2] - t.v[0]);
+			const Vec3d centroid = (t.v[0] + t.v[1] + t.v[2]) / 3.0;
+			EXPECT_TRUE(Dot(n, centroid) > 0.0);
+		}
+	}
+
 	BVHBuilder bvh;
 	bvh.Build(scene.Triangles());
 	int d2 = 0, d4 = 0;
