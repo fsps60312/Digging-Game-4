@@ -3207,7 +3207,7 @@ vec3 ShadePhong(vec3 pos, vec3 dir, vec3 n, int objId, vec2 bary, bool shadows, 
 }
 void main() {
   vec3 dx = normalize(cross(u_view, u_up));
-  vec3 dy = normalize(cross(u_view, dx));
+  vec3 dy = normalize(cross(dx, u_view));
   vec3 center = u_eye + u_view * (u_dims.x * 0.5) / tan(u_fov * 0.5);
   float px = gl_FragCoord.x - u_dims.x * 0.5;
   float py = gl_FragCoord.y - u_dims.y * 0.5;
@@ -4017,7 +4017,7 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let w = u32(u.dims.x); let h = u32(u.dims.y);
   if (gid.x >= w || gid.y >= h) { return; }
   let dx = normalize(cross(u.view, u.up));
-  let dy = normalize(cross(u.view, dx));
+  let dy = normalize(cross(dx, u.view));
   let center = u.eye + u.view * (u.dims.x * 0.5) / tan(u.fov * 0.5);
   let px = f32(gid.x) + 0.5 - u.dims.x * 0.5;
   let py = u.dims.y * 0.5 - (f32(gid.y) + 0.5);

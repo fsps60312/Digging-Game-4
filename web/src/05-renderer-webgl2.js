@@ -581,7 +581,7 @@ vec3 ShadePhong(vec3 pos, vec3 dir, vec3 n, int objId, vec2 bary, bool shadows, 
 
 void main() {
   vec3 dx = normalize(cross(u_view, u_up));
-  vec3 dy = normalize(cross(u_view, dx));
+  vec3 dy = normalize(cross(dx, u_view));
   vec3 center = u_eye + u_view * (u_dims.x * 0.5) / tan(u_fov * 0.5);
   float px = gl_FragCoord.x - u_dims.x * 0.5;
   float py = gl_FragCoord.y - u_dims.y * 0.5;

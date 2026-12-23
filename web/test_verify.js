@@ -35,7 +35,13 @@ assert.ok(blogHtml.includes("https://raw.githubusercontent.com/fsps60312/Digging
 assert.ok(blogHtml.includes("precision highp sampler2D;"),
           "WebGL2 shader must declare precision highp sampler2D for mobile GPUs");
 assert.ok(blogHtml.includes("#dg4-root"), "CSS must be scoped under #dg4-root");
-console.log("[PASS] Blogspot CDATA, pure 7-bit ASCII, GitHub hosts & mobile GLSL invariants OK");
+assert.ok(indexHtml.includes("cross(dx, u_view)") && !indexHtml.includes("cross(u_view, dx)"),
+          "WebGL2 camera basis dy must point upward (cross(dx, u_view))");
+assert.ok(indexHtml.includes("cross(dx, u.view)") && !indexHtml.includes("cross(u.view, dx)"),
+          "WebGPU camera basis dy must point upward (cross(dx, u.view))");
+assert.ok(blogHtml.includes("cross(dx, u_view)") && blogHtml.includes("cross(dx, u.view)"),
+          "blogspot-post.html must have upright camera basis in both shaders");
+console.log("[PASS] Blogspot CDATA, pure 7-bit ASCII, GitHub hosts, camera basis & mobile GLSL invariants OK");
 
 // 3. Verify every referenced asset exists under assets/
 const blocksDir = path.join(rootDir, "assets", "textures", "blocks");

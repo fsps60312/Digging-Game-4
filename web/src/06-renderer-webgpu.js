@@ -618,7 +618,7 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (gid.x >= w || gid.y >= h) { return; }
 
   let dx = normalize(cross(u.view, u.up));
-  let dy = normalize(cross(u.view, dx));
+  let dy = normalize(cross(dx, u.view));
   let center = u.eye + u.view * (u.dims.x * 0.5) / tan(u.fov * 0.5);
   let px = f32(gid.x) + 0.5 - u.dims.x * 0.5;
   let py = u.dims.y * 0.5 - (f32(gid.y) + 0.5);
