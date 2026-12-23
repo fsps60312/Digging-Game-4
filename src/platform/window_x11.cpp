@@ -37,6 +37,9 @@ Key TranslateX11KeySym(KeySym ks) {
 	case XK_x: case XK_X: return Key::X;
 	case XK_q: case XK_Q: return Key::Q;
 	case XK_e: case XK_E: return Key::E;
+	case XK_n: case XK_N: return Key::N;
+	case XK_p: case XK_P: return Key::P;
+	case XK_l: case XK_L: return Key::L;
 	case XK_0: return Key::Digit0;
 	case XK_1: return Key::Digit1;
 	case XK_2: return Key::Digit2;
@@ -62,8 +65,13 @@ Key TranslateX11KeySym(KeySym ks) {
 	case XK_Escape: return Key::Escape;
 	case XK_space: return Key::Space;
 	case XK_Return: return Key::Enter;
+	case XK_Tab: return Key::Tab;
 	case XK_Shift_L: return Key::LeftShift;
 	case XK_Control_L: return Key::LeftCtrl;
+	case XK_bracketleft: return Key::LeftBracket;
+	case XK_bracketright: return Key::RightBracket;
+	case XK_Page_Up: return Key::PageUp;
+	case XK_Page_Down: return Key::PageDown;
 	case XK_Left: return Key::Left;
 	case XK_Right: return Key::Right;
 	case XK_Up: return Key::Up;

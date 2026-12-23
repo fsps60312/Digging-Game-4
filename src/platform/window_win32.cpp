@@ -53,6 +53,9 @@ Key TranslateWin32Key(WPARAM vk) {
 	case 'X': return Key::X;
 	case 'Q': return Key::Q;
 	case 'E': return Key::E;
+	case 'N': return Key::N;
+	case 'P': return Key::P;
+	case 'L': return Key::L;
 	case '0': return Key::Digit0;
 	case '1': return Key::Digit1;
 	case '2': return Key::Digit2;
@@ -78,10 +81,15 @@ Key TranslateWin32Key(WPARAM vk) {
 	case VK_ESCAPE: return Key::Escape;
 	case VK_SPACE: return Key::Space;
 	case VK_RETURN: return Key::Enter;
+	case VK_TAB: return Key::Tab;
 	case VK_SHIFT:
 	case VK_LSHIFT: return Key::LeftShift;
 	case VK_CONTROL:
 	case VK_LCONTROL: return Key::LeftCtrl;
+	case VK_OEM_4: return Key::LeftBracket;
+	case VK_OEM_6: return Key::RightBracket;
+	case VK_PRIOR: return Key::PageUp;
+	case VK_NEXT: return Key::PageDown;
 	case VK_LEFT: return Key::Left;
 	case VK_RIGHT: return Key::Right;
 	case VK_UP: return Key::Up;

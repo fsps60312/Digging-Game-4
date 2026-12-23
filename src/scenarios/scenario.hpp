@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -32,10 +33,12 @@ struct ScenarioMetrics {
 };
 
 struct PhysicsScenario {
-	int id = 1; // 1..N hotkey
+	int id = 0;             // Auto-assigned 1..N on registration (scales beyond 10)
+	std::string slug;       // Stable CLI identifier, e.g. "wall-impact"
+	std::string category;   // Grouping tag, e.g. "Suspension", "Digging", "Flight"
 	std::string name;
 	std::string description;
-	double default_duration = 5.0; // scripted run length for headless verification
+	double default_duration = 5.0; // Scripted run length for headless verification
 	uint64_t seed = 1001;
 
 	std::function<void(World&)> setup;
@@ -44,6 +47,12 @@ struct PhysicsScenario {
 };
 
 const std::vector<PhysicsScenario>& GetAllPhysicsScenarios();
+
+// Resolves a 1-based numeric ID ("12") or case-insensitive slug ("wall-impact") to a 0-based index.
+std::optional<size_t> FindScenarioIndex(const std::string& id_or_slug);
+
+// Returns 0-based indices of all scenarios matching `category` (case-insensitive; empty returns all).
+std::vector<size_t> FilterScenariosByCategory(const std::string& category);
 
 class ScenarioRunner {
 public:

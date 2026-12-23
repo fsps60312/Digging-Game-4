@@ -330,19 +330,26 @@ void TestPhysicsLandingFlightDiggingAnd3DParticles() {
 }
 
 void TestAllPhysicsScenarios() {
-	std::cout << "[TEST] Shared Physics Simulation Scenarios (8 Scenarios + 3D Debug Overlay)...\n";
+	std::cout << "[TEST] Shared Physics Simulation Scenarios (+ 3D Debug Overlay)...\n";
 	RenderScene scene;
 	PhysicsDebugOverlay overlay;
 	overlay.RegisterMaterials(scene);
 
 	const auto& all = GetAllPhysicsScenarios();
-	EXPECT_TRUE(all.size() == 8);
+	EXPECT_TRUE(!all.empty());
 	for (size_t i = 0; i < all.size(); ++i) {
+		EXPECT_TRUE(all[i].id == static_cast<int>(i) + 1);
+		EXPECT_TRUE(!all[i].slug.empty());
+		EXPECT_TRUE(!all[i].category.empty());
+		EXPECT_TRUE(FindScenarioIndex(all[i].slug) == i);
+		EXPECT_TRUE(FindScenarioIndex(std::to_string(all[i].id)) == i);
+
 		std::string report;
 		const bool ok = RunScenarioHeadless(i, scene, "assets", report);
 		std::cout << "  " << report << "\n";
 		EXPECT_TRUE(ok);
 	}
+	EXPECT_TRUE(!FilterScenariosByCategory("Digging").empty());
 
 	// Verify 3D debug overlay emits finite 3D triangles for a live world
 	World w(123);
