@@ -356,7 +356,14 @@ class WorldGrid {
   }
   isCollidable(wx, wy) {
     const [gx, gy] = this.worldToCell(wx, wy);
-    return this.getCell(gx, gy).type !== 0;
+    const c = this.getCell(gx, gy);
+    if (c.type === 0) return false;
+    const dx = wx - (gx * CONST.block_width + this.anchor[0]);
+    const dy = wy - (gy * CONST.block_height + this.anchor[1]);
+    if (c.dig_dir === 0) return dy <= CONST.block_height * (1.0 - c.dig_progress); // Down
+    if (c.dig_dir === 1) return dx <= CONST.block_width * (1.0 - c.dig_progress);  // Left
+    if (c.dig_dir === 2) return dx >= CONST.block_width * c.dig_progress;          // Right
+    return true;
   }
   hasBlock(gx, gy) {
     return this.getCell(gx, gy).type !== 0;
@@ -655,6 +662,396 @@ function buildPodBodyLocal(r) {
   return tris;
 }
 
+function buildTrackGearLocalTris(radius) {
+  const segs = 10, pts = [];
+  for (let i = 0; i < segs; i++) {
+    const a = TWO_PI * i / segs;
+    pts.push([radius * Math.cos(a), radius * Math.sin(a), 0]);
+  }
+  const gtris = [];
+  for (let i = 2; i < segs; i++) {
+    if (i === 5) continue; // notch so gear rotation is clearly visible (matches CSRT)
+    gtris.push(new Triangle(pts[0], pts[i - 1], pts[i], 0));
+    gtris.push(new Triangle(pts[i], pts[i - 1], pts[0], 0));
+  }
+  return gtris;
+}
+
+class PodTrack {
+  constructor(offset, initialPose) {
+    const kHeight = 1.0, kLengthUp = 4.0, kLengthDown = 2.5;
+    const specs = [
+      { rel: [offset[0] - kLengthUp / 2.0,                         offset[1] - kHeight / 2.0 + 0.4, offset[2]], r: 0.4, h:  7.0, m: 0.020 },
+      { rel: [offset[0] + (kLengthDown * 1 - kLengthUp * 3) / 8.0, offset[1] - kHeight / 2.0 + 0.2, offset[2]], r: 0.2, h: 10.0, m: 0.025 },
+      { rel: [offset[0] + (kLengthDown * 2 - kLengthUp * 2) / 8.0, offset[1] - kHeight / 2.0 + 0.2, offset[2]], r: 0.2, h: 10.0, m: 0.030 },
+      { rel: [offset[0] + (kLengthDown * 3 - kLengthUp * 1) / 8.0, offset[1] - kHeight / 2.0 + 0.2, offset[2]], r: 0.2, h: 20.0, m: 0.030 },
+      { rel: [offset[0] + kLengthDown / 2.0,                       offset[1] - kHeight / 2.0 + 0.5, offset[2]], r: 0.5, h: 15.0, m: 0.045 },
+      { rel: [offset[0] + kLengthUp / 2.0,                         offset[1] + kHeight / 2.0,       offset[2]], r: 0.2, h: 10.0, m: 0.010 },
+      { rel: [offset[0] - kLengthUp / 10.0,                        offset[1] + kHeight / 2.0,       offset[2]], r: 0.3, h: 10.0, m: 0.010 }
+    ];
+    this.gears = specs.map(sp => {
+      const rb = new RigidBody();
+      rb.mass = sp.m;
+      const g = {
+        rel: sp.rel, r: sp.r, h: sp.h, mass: sp.m, rb,
+        preMatrixY: new Float64Array(initialPose.matY),
+        onGroundCountdown: 0.0,
+        backToTrackDv: 0.0,
+        collidedCell: null,
+        localTris: buildTrackGearLocalTris(sp.r)
+      };
+      rb.position = this.getGearDefaultPos(g, initialPose);
+      rb.prev_position = [...rb.position];
+      return g;
+    });
+    this.groundGearIndices = [3, 4];
+    this.frontGearIndex = 5;
+    this.trackCycleSpeed = 0.0;
+    this.trackCyclePosition = 0.0;
+    const initLen = PodTrack.computeChainLength(this.gears, initialPose.matY);
+    this.toothCount = Math.max(1, Math.floor(initLen / 0.3));
+    this.toothTris = makeCubeTriangles([0.1, 0.1, 0.1], 0);
+  }
+
+  getGearDefaultPos(g, pose) {
+    const m = mat4Mul(pose.matT, mat4Mul(pose.matZ, pose.matY));
+    return mat4MulPoint(m, g.rel);
+  }
+
+  getGearReactForce(g, pose) {
+    const defPos = this.getGearDefaultPos(g, pose);
+    const onPodVel = pose.rb.getVelocityAt(mat4MulDir(pose.matY, g.rel));
+    const ex = g.h * (g.rb.position[0] - defPos[0]);
+    const ey = g.h * (g.rb.position[1] - defPos[1]);
+    const ez = g.h * (g.rb.position[2] - defPos[2]);
+    return [
+      ex - 0.5 * (onPodVel[0] - g.rb.velocity[0]),
+      ey - 0.5 * (onPodVel[1] - g.rb.velocity[1]),
+      ez - 0.5 * (onPodVel[2] - g.rb.velocity[2])
+    ];
+  }
+
+  resetToPose(pose, initialVel) {
+    this.trackCycleSpeed = 0.0;
+    this.trackCyclePosition = 0.0;
+    for (const g of this.gears) {
+      g.rb.resetForces();
+      g.rb.position = this.getGearDefaultPos(g, pose);
+      g.rb.prev_position = [...g.rb.position];
+      g.rb.velocity = [initialVel[0], initialVel[1], initialVel[2]];
+      g.rb.prev_velocity = [...g.rb.velocity];
+      g.rb.theta = 0.0; g.rb.prev_theta = 0.0;
+      g.rb.omega = 0.0; g.rb.prev_omega = 0.0;
+      g.preMatrixY = new Float64Array(pose.matY);
+      g.onGroundCountdown = 0.0;
+      g.backToTrackDv = 0.0;
+      g.collidedCell = null;
+    }
+  }
+
+  resetForces() {
+    for (const g of this.gears) {
+      g.rb.resetForces();
+      g.backToTrackDv = 0.0;
+    }
+  }
+
+  computeForces(pose) {
+    for (const g of this.gears) {
+      const f = this.getGearReactForce(g, pose);
+      if (f[0] * f[0] + f[1] * f[1] > 1e-9) {
+        const defPos = this.getGearDefaultPos(g, pose);
+        const ax = defPos[0] - pose.rb.position[0];
+        const ay = defPos[1] - pose.rb.position[1];
+        pose.rb.alpha += ax * f[1] - ay * f[0];
+      }
+      pose.rb.force[0] += f[0]; pose.rb.force[1] += f[1]; pose.rb.force[2] += f[2];
+      g.rb.force[0] -= f[0]; g.rb.force[1] -= f[1] + g.rb.mass * CONST.gravity; g.rb.force[2] -= f[2];
+    }
+  }
+
+  getMaxSafeDt(maxDt) {
+    let dt = maxDt;
+    for (const g of this.gears) {
+      dt = Math.min(dt, g.rb.getMaxSafeDt(Math.min(dt, 1e-3), g.r / 5.0));
+    }
+    return dt;
+  }
+
+  isAnyGearOnGround() {
+    for (const g of this.gears) if (g.onGroundCountdown > 0.0) return true;
+    return false;
+  }
+
+  isOnGround() {
+    for (const idx of this.groundGearIndices) {
+      if (this.gears[idx].onGroundCountdown <= 0.0) return false;
+    }
+    return true;
+  }
+
+  getTotalReactForce(pose) {
+    const sum = [0, 0, 0];
+    for (const g of this.gears) {
+      const f = this.getGearReactForce(g, pose);
+      sum[0] += f[0]; sum[1] += f[1]; sum[2] += f[2];
+    }
+    return sum;
+  }
+
+  collideFrontCell() {
+    return this.gears[this.frontGearIndex].collidedCell;
+  }
+
+  updateVelocity(dt, input, stats) {
+    const decel = ((input.left && input.right) || (input.brake && !input.thrust))
+      ? stats.track_brake_decel : stats.track_coast_decel;
+    const drive = this.isAnyGearOnGround() && (input.left !== input.right);
+    if (!drive && Math.abs(this.trackCycleSpeed) <= decel * dt) {
+      this.trackCycleSpeed = 0.0;
+    } else {
+      let accel = (this.trackCycleSpeed > 0.0) ? -decel : decel;
+      if (drive) accel += stats.track_drive_accel;
+      this.trackCycleSpeed += accel * dt;
+    }
+    for (const g of this.gears) g.rb.updateVelocity(dt);
+  }
+
+  resolveGearCollisions(g, pose, grid) {
+    if (grid.isCollidable(g.rb.position[0], g.rb.position[1])) return;
+    const kBounce = 0.1, kFriction = 0.5;
+    const invY = mat4InverseRigid(pose.matY);
+    const [c0x, c0y] = grid.worldToCell(g.rb.position[0] - g.r, g.rb.position[1] - g.r);
+    const [c1x, c1y] = grid.worldToCell(g.rb.position[0] + g.r, g.rb.position[1] + g.r);
+    let bestFrontNx = -1.0, hadContact = false;
+
+    const applyContact = (cx, cy, c) => {
+      let nx = c.nx, ny = c.ny;
+      if (c.isCorner) {
+        let nb;
+        if (nx < -1e-6 && (nb = grid.getBlockSolidBounds(cx - 1, cy)) && c.py >= nb[1] - 1e-6 && c.py <= nb[3] + 1e-6) nx = 0;
+        else if (nx > 1e-6 && (nb = grid.getBlockSolidBounds(cx + 1, cy)) && c.py >= nb[1] - 1e-6 && c.py <= nb[3] + 1e-6) nx = 0;
+        if (ny < -1e-6 && (nb = grid.getBlockSolidBounds(cx, cy - 1)) && c.px >= nb[0] - 1e-6 && c.px <= nb[2] + 1e-6) ny = 0;
+        else if (ny > 1e-6 && (nb = grid.getBlockSolidBounds(cx, cy + 1)) && c.px >= nb[0] - 1e-6 && c.px <= nb[2] + 1e-6) ny = 0;
+        const nlen = Math.hypot(nx, ny);
+        if (nlen < 1e-9) return;
+        nx /= nlen; ny /= nlen;
+      }
+
+      const absNx = Math.abs(nx);
+      if (!hadContact || absNx > bestFrontNx) {
+        g.collidedCell = [cx, cy];
+        bestFrontNx = absNx;
+        hadContact = true;
+      }
+
+      g.rb.position[0] += nx * c.pen;
+      g.rb.position[1] += ny * c.pen;
+
+      const inX = -nx, inY = -ny;
+      const vn = g.rb.velocity[0] * inX + g.rb.velocity[1] * inY;
+      if (vn > 0.0) {
+        if (ny > 0.5) g.onGroundCountdown = 0.1;
+        const dv = (1.0 + kBounce) * vn;
+        g.rb.velocity[0] -= inX * dv;
+        g.rb.velocity[1] -= inY * dv;
+
+        const tx = inY, ty = -inX; // cross((inX, inY, 0), (0, 0, 1))
+        const belt = mat4MulDir(pose.matY, [tx, ty, 0]);
+        const sx = g.rb.velocity[0] + belt[0] * this.trackCycleSpeed;
+        const sy = g.rb.velocity[1] + belt[1] * this.trackCycleSpeed;
+        const tProj = tx * sx + ty * sy;
+        const tvx = tx * tProj, tvy = ty * tProj;
+        const slipLen = Math.hypot(tvx, tvy);
+        if (slipLen > 1e-12) {
+          let fx = -(tvx / slipLen) * dv * kFriction;
+          let fy = -(tvy / slipLen) * dv * kFriction;
+          if (Math.hypot(fx, fy) > slipLen) { fx = -tvx; fy = -tvy; }
+          g.rb.velocity[0] += fx;
+          g.rb.velocity[1] += fy;
+          const ld = mat4MulDir(invY, [fx, fy, 0]);
+          g.backToTrackDv += ld[0] * tx + ld[1] * ty;
+        }
+      } else if (ny > 0.5) {
+        g.onGroundCountdown = 0.1;
+      }
+    };
+
+    // Pass 1: flat face contacts; Pass 2: exposed corner contacts
+    for (let pass = 0; pass < 2; pass++) {
+      for (let cy = c0y; cy <= c1y; cy++) {
+        for (let cx = c0x; cx <= c1x; cx++) {
+          const b = grid.getBlockSolidBounds(cx, cy);
+          if (!b) continue;
+          const c = intersectCircleAabb(g.rb.position[0], g.rb.position[1], g.r, b[0], b[1], b[2], b[3]);
+          if (c && ((pass === 0 && !c.isCorner) || (pass === 1 && c.isCorner))) {
+            applyContact(cx, cy, c);
+          }
+        }
+      }
+    }
+  }
+
+  updatePosition(dt, pose, grid) {
+    let totalMass = 0.0, weightedDv = 0.0;
+    const tz = mat4Mul(pose.matT, pose.matZ);
+    const curFull = mat4Mul(tz, pose.matY);
+
+    for (const g of this.gears) {
+      g.rb.theta += (dt * this.trackCycleSpeed) / g.r;
+
+      // Rotate gear position cleanly around pod Y-turn (no snap/yank when reversing)
+      const prevFull = mat4Mul(tz, g.preMatrixY);
+      g.rb.position = mat4MulPoint(mat4Mul(curFull, mat4InverseRigid(prevFull)), g.rb.position);
+      g.preMatrixY = new Float64Array(pose.matY);
+
+      g.collidedCell = null;
+      g.rb.updatePosition(dt);
+      g.onGroundCountdown -= dt;
+      this.resolveGearCollisions(g, pose, grid);
+
+      totalMass += g.mass;
+      weightedDv += g.mass * g.backToTrackDv;
+    }
+
+    if (totalMass > 0.0) this.trackCycleSpeed += weightedDv / totalMass;
+    const chainLen = PodTrack.computeChainLength(this.gears, pose.matY);
+    if (chainLen > 1e-9) {
+      this.trackCyclePosition -= dt * this.trackCycleSpeed / chainLen;
+      this.trackCyclePosition = ((this.trackCyclePosition % 1.0) + 1.0) % 1.0;
+    }
+  }
+
+  applyTranslate(dx, dy, pose) {
+    for (const g of this.gears) {
+      g.rb.position[0] += dx;
+      g.rb.position[1] += dy;
+      g.rb.theta += Math.abs(dx) / g.r;
+    }
+    const chainLen = PodTrack.computeChainLength(this.gears, pose.matY);
+    if (chainLen > 1e-9) {
+      this.trackCyclePosition = (((this.trackCyclePosition - Math.abs(dx) / chainLen) % 1.0) + 1.0) % 1.0;
+    }
+  }
+
+  static gearToSubchainVector(a, b, matY) {
+    const dist = v3Dist(a.rb.position, b.rb.position);
+    if (dist <= 1e-12) return [0, 0, 0];
+    const cosVal = (a.r - b.r) / dist;
+    if (cosVal < -1.0 || cosVal > 1.0) return [0, 0, 0];
+    const angle = HALF_PI - Math.acos(cosVal);
+    const zAxis = mat4MulDir(matY, [0, 0, 1]);
+    const rot = mat4Rotate(zAxis, angle);
+    return v3SafeNorm(mat4MulDir(rot, v3Cross(v3Sub(b.rb.position, a.rb.position), zAxis)), [0, 0, 0]);
+  }
+
+  static computeChainLength(gears, matY) {
+    let ans = 0.0;
+    const n = gears.length;
+    for (let i = 0; i < n; i++) {
+      const a = gears[i], b = gears[(i + 1) % n], c = gears[(i + 2) % n];
+      const t1 = PodTrack.gearToSubchainVector(a, b, matY);
+      const t2 = PodTrack.gearToSubchainVector(b, c, matY);
+      const d = v3Dist(a.rb.position, b.rb.position);
+      const dr = b.r - a.r;
+      const t = d * d - dr * dr;
+      if (t > 0.0) ans += Math.sqrt(t);
+      if (v3LenSq(t1) > 1e-12 && v3LenSq(t2) > 1e-12) ans += angleBetween(t1, t2) * b.r;
+    }
+    return ans;
+  }
+
+  static computeToothPosition(gears, matY, ratio) {
+    const chainLen = PodTrack.computeChainLength(gears, matY);
+    const target = chainLen * ratio;
+    let cur = 0.0;
+    const n = gears.length;
+    const zAxis = mat4MulDir(matY, [0, 0, 1]);
+    for (let i = 0; i < n; i++) {
+      const a = gears[i], b = gears[(i + 1) % n], c = gears[(i + 2) % n];
+      const t1 = PodTrack.gearToSubchainVector(a, b, matY);
+      const t2 = PodTrack.gearToSubchainVector(b, c, matY);
+      const d = v3Dist(a.rb.position, b.rb.position);
+      const dr = b.r - a.r;
+      const t = d * d - dr * dr;
+      if (t > 0.0) {
+        const l = Math.sqrt(t);
+        if (cur + l <= target) cur += l;
+        else {
+          const r = (target - cur) / l;
+          const p0 = v3Add(a.rb.position, v3Scale(t1, a.r));
+          const p1 = v3Add(b.rb.position, v3Scale(t1, b.r));
+          return v3Add(v3Scale(p0, 1.0 - r), v3Scale(p1, r));
+        }
+      }
+      if (v3LenSq(t1) > 1e-12 && v3LenSq(t2) > 1e-12) {
+        const ang = angleBetween(t1, t2);
+        const l = ang * b.r;
+        if (cur + l <= target) cur += l;
+        else {
+          const r = (target - cur) / l;
+          const rot = mat4Rotate(zAxis, ang * r);
+          return v3Add(b.rb.position, v3Scale(mat4MulDir(rot, t1), b.r));
+        }
+      }
+    }
+    return [...gears[0].rb.position];
+  }
+
+  emitTriangles(dst, pose, mtls) {
+    for (const g of this.gears) {
+      const xf = mat4Mul(mat4Translate(g.rb.position), mat4Mul(pose.matY, mat4Rotate([0, 0, -1], g.rb.theta)));
+      emitTransformedTriangles(dst, g.localTris, xf, mtls.gear);
+    }
+    for (let i = 0; i < this.toothCount; i++) {
+      const ratio = ((i / this.toothCount + this.trackCyclePosition) % 1.0 + 1.0) % 1.0;
+      const pos = PodTrack.computeToothPosition(this.gears, pose.matY, ratio);
+      emitTransformedTriangles(dst, this.toothTris, mat4Translate(pos), mtls.tooth);
+    }
+  }
+}
+
+class PodTracks {
+  constructor(offset, initialPose) {
+    const hz = (2.5 + 1.0) * 0.5; // +/- 1.75 matching native PodTracks
+    this.leftTrack  = new PodTrack([offset[0], offset[1], offset[2] - hz], initialPose);
+    this.rightTrack = new PodTrack([offset[0], offset[1], offset[2] + hz], initialPose);
+  }
+  allGears() { return this.leftTrack.gears.concat(this.rightTrack.gears); }
+  resetToPose(pose, vel) { this.leftTrack.resetToPose(pose, vel); this.rightTrack.resetToPose(pose, vel); }
+  resetForces() { this.leftTrack.resetForces(); this.rightTrack.resetForces(); }
+  computeForces(pose) { this.leftTrack.computeForces(pose); this.rightTrack.computeForces(pose); }
+  getMaxSafeDt(maxDt) { return Math.min(this.leftTrack.getMaxSafeDt(maxDt), this.rightTrack.getMaxSafeDt(maxDt)); }
+  updateVelocity(dt, input, stats) {
+    this.leftTrack.updateVelocity(dt, input, stats);
+    this.rightTrack.updateVelocity(dt, input, stats);
+  }
+  updatePosition(dt, pose, grid) {
+    this.leftTrack.updatePosition(dt, pose, grid);
+    this.rightTrack.updatePosition(dt, pose, grid);
+  }
+  applyTranslate(dx, dy, pose) {
+    this.leftTrack.applyTranslate(dx, dy, pose);
+    this.rightTrack.applyTranslate(dx, dy, pose);
+  }
+  isOnGround() { return this.leftTrack.isOnGround() && this.rightTrack.isOnGround(); }
+  getTotalReactForce(pose) {
+    const l = this.leftTrack.getTotalReactForce(pose);
+    const r = this.rightTrack.getTotalReactForce(pose);
+    return [l[0] + r[0], l[1] + r[1], l[2] + r[2]];
+  }
+  collideFrontCell() {
+    const l = this.leftTrack.collideFrontCell();
+    const r = this.rightTrack.collideFrontCell();
+    if (l && r && l[0] === r[0] && l[1] === r[1]) return r;
+    return null;
+  }
+  emitTriangles(dst, pose, mtls) {
+    this.leftTrack.emitTriangles(dst, pose, mtls);
+    this.rightTrack.emitTriangles(dst, pose, mtls);
+  }
+}
+
 class Pod {
   constructor() {
     this.stats = {
@@ -710,39 +1107,25 @@ class Pod {
     ];
     this.drillSupTris = makeCubeTriangles([dr / 4, dr / 100, dr / 100], 0);
 
-    // Dual 7-gear sprung tracks
-    this.trackSpeed = 0;
-    this.trackCycle = 0;
-    const offY = -this.stats.body_radius;
-    const gearSpecs = [
-      { rel: [-2.0, offY - 0.1, 0], r: 0.4, h:  7.0, m: 0.020 },
-      { rel: [-1.1875, offY - 0.3, 0], r: 0.2, h: 10.0, m: 0.025 },
-      { rel: [-0.375,  offY - 0.3, 0], r: 0.2, h: 10.0, m: 0.030 },
-      { rel: [ 0.4375, offY - 0.3, 0], r: 0.2, h: 20.0, m: 0.030 },
-      { rel: [ 1.25,   offY,       0], r: 0.5, h: 15.0, m: 0.045 },
-      { rel: [ 2.0,    offY + 0.5, 0], r: 0.2, h: 10.0, m: 0.010 },
-      { rel: [-0.4,    offY + 0.5, 0], r: 0.3, h: 10.0, m: 0.010 }
-    ];
-    this.gears = gearSpecs.map(sp => {
-      const rb = new RigidBody();
-      rb.mass = sp.m;
-      const segs = 10, pts = [];
-      for (let i = 0; i < segs; i++) pts.push([sp.r * Math.cos(TWO_PI * i / segs), sp.r * Math.sin(TWO_PI * i / segs), 0]);
-      const gtris = [];
-      for (let i = 2; i < segs; i++) {
-        if (i === 5) continue; // notch shows gear spin
-        gtris.push(new Triangle(pts[0], pts[i - 1], pts[i], 0));
-        gtris.push(new Triangle(pts[i], pts[i - 1], pts[0], 0));
-      }
-      return { rel: sp.rel, r: sp.r, h: sp.h, rb, tris: gtris, onGround: 0, dv: 0, collidedCell: null };
-    });
-    this.toothTris = makeCubeTriangles([0.1, 0.1, 0.1], 0);
+    // Dual independent 7-gear sprung tracks matching src/world/pod/pod_tracks.cpp 1:1
+    this.tracks = new PodTracks([0, -this.stats.body_radius, 0], this.currentPose());
 
     this.diggingCell = null;
     this.digDir = 0;
     this.gravelAccum = 0;
     this.fumeAccum = 0;
     this.resetPose([9.0, -21.0, 0.0]); // drillable Soil right beside MaintenancePlant
+  }
+
+  get gears() { return this.tracks.allGears(); }
+
+  currentPose() {
+    return {
+      rb: this.rb,
+      matT: mat4Translate(this.rb.position),
+      matZ: mat4Rotate([0, 0, 1], this.rb.theta),
+      matY: mat4Rotate([0, -1, 0], this.rotationY)
+    };
   }
 
   registerMaterials(mtlMgr) {
@@ -772,8 +1155,8 @@ class Pod {
   }
 
   bodyXform() {
-    return mat4Mul(mat4Translate(this.rb.position),
-      mat4Mul(mat4Rotate([0, 0, 1], this.rb.theta), mat4Rotate([0, -1, 0], this.rotationY)));
+    const p = this.currentPose();
+    return mat4Mul(p.matT, mat4Mul(p.matZ, p.matY));
   }
 
   resetPose(pos, facingLeft = false) {
@@ -790,32 +1173,39 @@ class Pod {
     this.onGroundCounter = 0;
     this.propOmega = 0; this.propFold = 0;
     this.drillFold = 1.0; this.drillTarget = 1.0;
-    this.trackSpeed = 0; this.trackCycle = 0;
     this.diggingCell = null; this.gravelAccum = 0; this.fumeAccum = 0;
-    const xf = this.bodyXform();
-    for (const g of this.gears) {
-      g.rb.resetForces();
-      g.rb.position = mat4MulPoint(xf, g.rel);
-      g.rb.prev_position = [...g.rb.position];
-      g.rb.velocity = [0, 0, 0];
-      g.rb.theta = 0; g.rb.omega = 0; g.onGround = 0; g.dv = 0; g.collidedCell = null;
-    }
+    this.tracks.resetToPose(this.currentPose(), this.rb.velocity);
   }
 
-  isOnGround() {
-    return this.gears[3].onGround > 0 || this.gears[4].onGround > 0;
+  isOnGround() { return this.tracks.isOnGround(); }
+
+  getBodyExternalForce() {
+    const lift = this.getLiftForce();
+    return [
+      -Math.sin(this.rb.theta) * lift,
+      -this.rb.mass * CONST.gravity + Math.cos(this.rb.theta) * lift,
+      0.0
+    ];
   }
-  isAnyGearOnGround() {
-    for (let i = 0; i < this.gears.length; i++) if (this.gears[i].onGround > 0) return true;
-    return false;
+
+  totalForce() {
+    const ext = this.getBodyExternalForce();
+    const tr = this.tracks.getTotalReactForce(this.currentPose());
+    return [ext[0] + tr[0], ext[1] + tr[1], ext[2] + tr[2]];
   }
+
   isStableOnGround() {
-    return this.isOnGround() && v3Len(this.rb.velocity) <= 1.5;
+    if (!this.isOnGround()) return false;
+    if (v3Len(this.totalForce()) > 2.0) return false;
+    if (v3Len(this.rb.velocity) > 1.0) return false;
+    return true;
   }
+
   getLiftForce() {
     const downV = this.rb.velocity[0] * (-Math.sin(this.rb.theta)) + this.rb.velocity[1] * Math.cos(this.rb.theta);
     return (this.propOmega - downV * 0.05) * (1.0 - this.propFold) * 5.0;
   }
+
   getCorrectiveAlpha() {
     const t = -10.0 * this.rb.theta - this.rb.omega;
     return Math.abs(t) * t - Math.abs(this.rb.omega) * this.rb.omega - this.rb.omega;
@@ -823,7 +1213,7 @@ class Pod {
 
   resetForces() {
     this.rb.resetForces();
-    for (const g of this.gears) { g.rb.resetForces(); g.dv = 0; }
+    this.tracks.resetForces();
   }
 
   computeForces(input) {
@@ -836,29 +1226,18 @@ class Pod {
       if (input.left) this.rb.alpha += 5.0;
       if (input.right) this.rb.alpha -= 5.0;
     }
-    const lift = this.getLiftForce();
-    this.rb.force[0] += -Math.sin(this.rb.theta) * lift;
-    this.rb.force[1] += -this.rb.mass * CONST.gravity + Math.cos(this.rb.theta) * lift;
-    const xf = this.bodyXform();
-    for (const g of this.gears) {
-      const defPos = mat4MulPoint(xf, g.rel);
-      const rel = mat4MulDir(mat4Rotate([0, -1, 0], this.rotationY), g.rel);
-      const podV = this.rb.getVelocityAt(rel);
-      const fx = g.h * (g.rb.position[0] - defPos[0]) - 0.5 * (podV[0] - g.rb.velocity[0]);
-      const fy = g.h * (g.rb.position[1] - defPos[1]) - 0.5 * (podV[1] - g.rb.velocity[1]);
-      if (fx * fx + fy * fy > 1e-9) {
-        const ax = defPos[0] - this.rb.position[0], ay = defPos[1] - this.rb.position[1];
-        this.rb.alpha += ax * fy - ay * fx;
-      }
-      this.rb.force[0] += fx; this.rb.force[1] += fy;
-      g.rb.force[0] -= fx;    g.rb.force[1] -= fy + g.rb.mass * CONST.gravity;
-    }
+    this.rb.position[2] = 0;
+    this.rb.velocity[2] = 0;
+    const ext = this.getBodyExternalForce();
+    this.rb.force[0] += ext[0];
+    this.rb.force[1] += ext[1];
+    this.tracks.computeForces(this.currentPose());
   }
 
   getMaxSafeDt(maxDt) {
     let dt = Math.min(maxDt, 1e-3);
     dt = this.rb.getMaxSafeDt(dt, this.stats.body_radius / 5.0);
-    for (const g of this.gears) dt = g.rb.getMaxSafeDt(dt, g.r / 5.0);
+    dt = this.tracks.getMaxSafeDt(dt);
     return dt;
   }
 
@@ -884,24 +1263,17 @@ class Pod {
     }
     this.propOmega += dt * (torque + fric);
 
-    // Track belt velocity
-    const decel = ((input.left && input.right) || (input.brake && !input.thrust)) ? this.stats.track_brake_decel : this.stats.track_coast_decel;
-    let accel = this.trackSpeed > 0 ? -decel : decel;
-    if (this.isAnyGearOnGround()) {
-      if (input.left && !input.right) accel += this.stats.track_drive_accel;
-      if (input.right && !input.left) accel += this.stats.track_drive_accel;
-    }
-    this.trackSpeed += accel * dt;
-    for (const g of this.gears) g.rb.updateVelocity(dt);
+    this.tracks.updateVelocity(dt, input, this.stats);
   }
 
   _applyTranslate(dx, dy) {
-    this.rb.position[0] += dx; this.rb.position[1] += dy;
-    for (const g of this.gears) { g.rb.position[0] += dx; g.rb.position[1] += dy; }
+    this.rb.position[0] += dx;
+    this.rb.position[1] += dy;
+    this.tracks.applyTranslate(dx, dy, this.currentPose());
   }
 
   updatePosition(dt, input, grid, gravels, fumes, rng) {
-    // Digging state machine
+    // 1. Digging state machine
     if (!this.diggingCell) {
       let intent = -1;
       if (!this.isStableOnGround()) {
@@ -917,7 +1289,7 @@ class Pod {
       }
       const faceX = Math.cos(this.rotationY);
       if ((intent === 1 && faceX < 0) || (intent === 2 && faceX > 0)) {
-        const front = this.gears[5].collidedCell;
+        const front = this.tracks.collideFrontCell();
         if (front && grid.isDrillable(front[0], front[1])) {
           this.diggingCell = [front[0], front[1]];
           this.digDir = intent;
@@ -968,7 +1340,7 @@ class Pod {
       }
     }
 
-    // Genuine 3D exhaust fumes
+    // 2. Genuine 3D exhaust fumes
     this.fumeAccum += dt * 45.0;
     const r = this.stats.body_radius;
     const ex = -r * Math.cos(40 * DEG_TO_RAD), ey = r * Math.sin(40 * DEG_TO_RAD);
@@ -981,14 +1353,13 @@ class Pod {
       fumes.spawn(mat4MulPoint(xf, lp), mat4MulDir(my, lv), 0.12, 1.45, 0.13, 2.8, rng);
     }
 
-    // Smooth yaw turn
+    // 3. Smooth yaw turn & body integrate + resolve collisions
     const turnTau = Math.max(Math.abs(this.desiredRotationY - this.rotationY) / PI, 0.2) * 0.2;
     this.rotationY = smoothToVal(this.rotationY, this.desiredRotationY, dt, turnTau);
 
     this.rb.updatePosition(dt);
     this.rb.position[2] = 0;
 
-    // Resolve rounded-roof body collisions
     if (!grid.isCollidable(this.rb.position[0], this.rb.position[1])) {
       for (let iter = 0; iter < 4; iter++) {
         const bcx = this.rb.position[0], bcy = this.rb.position[1];
@@ -1000,11 +1371,11 @@ class Pod {
           for (let cx = c0x; cx <= c1x; cx++) {
             const b = grid.getBlockSolidBounds(cx, cy);
             if (!b) continue;
-            let mask = 0;
-            if (grid.hasBlock(cx - 1, cy)) mask |= 1;
-            if (grid.hasBlock(cx + 1, cy)) mask |= 2;
-            if (grid.hasBlock(cx, cy - 1)) mask |= 4;
-            if (grid.hasBlock(cx, cy + 1)) mask |= 8;
+            let mask = 0, nb;
+            if ((nb = grid.getBlockSolidBounds(cx - 1, cy)) && nb[2] >= b[0] - 1e-6 && nb[1] <= b[1] + 1e-6 && nb[3] >= b[3] - 1e-6) mask |= 1;
+            if ((nb = grid.getBlockSolidBounds(cx + 1, cy)) && nb[0] <= b[2] + 1e-6 && nb[1] <= b[1] + 1e-6 && nb[3] >= b[3] - 1e-6) mask |= 2;
+            if ((nb = grid.getBlockSolidBounds(cx, cy - 1)) && nb[3] >= b[1] - 1e-6 && nb[0] <= b[0] + 1e-6 && nb[2] >= b[2] - 1e-6) mask |= 4;
+            if ((nb = grid.getBlockSolidBounds(cx, cy + 1)) && nb[1] <= b[3] + 1e-6 && nb[0] <= b[0] + 1e-6 && nb[2] >= b[2] - 1e-6) mask |= 8;
             const c = intersectRoundedTopBodyAabb(bcx, bcy, r, this.rb.theta, b[0], b[1], b[2], b[3], mask);
             if (!c) continue;
             const score = c.pen + (c.isCorner ? 0 : 1e-4);
@@ -1031,7 +1402,7 @@ class Pod {
 
     this.onGroundCounter = Math.max(0, this.onGroundCounter - dt);
 
-    // Propeller fold & spin
+    // 4. Propeller, drill, and dual tracks (exact C++ order using updated pose)
     let wantFold = false;
     if (input.thrust) wantFold = false;
     else if (input.brake && Math.abs(this.propOmega) <= PI / 10) wantFold = true;
@@ -1040,80 +1411,15 @@ class Pod {
     const bOmega = this.propOmega + Math.abs(this.getCorrectiveAlpha()) / 3.0;
     for (const s of this.propSets) s.theta = (s.theta + (s.rev ? -1 : 1) * dt * 5.0 * bOmega) % TWO_PI;
 
-    // Drill fold
     if (this.drillTarget > this.drillFold) this.drillFold = Math.min(this.drillTarget, this.drillFold + 2.0 * dt);
     else this.drillFold = Math.max(this.drillTarget, this.drillFold - 2.0 * dt);
 
-    // Gears update & full-perimeter circle vs AABB resolution
-    let dvSum = 0;
-    const invY = mat4InverseRigid(my);
-    for (const g of this.gears) {
-      g.onGround = Math.max(0, g.onGround - dt);
-      g.collidedCell = null;
-      g.rb.updatePosition(dt);
-      g.rb.position[2] = 0;
-      if (!grid.isCollidable(g.rb.position[0], g.rb.position[1])) {
-        const [c0x, c0y] = grid.worldToCell(g.rb.position[0] - g.r, g.rb.position[1] - g.r);
-        const [c1x, c1y] = grid.worldToCell(g.rb.position[0] + g.r, g.rb.position[1] + g.r);
-        let bestNx = -1;
-        const resolve = (cx, cy, c) => {
-          let nx = c.nx, ny = c.ny;
-          if (c.isCorner) {
-            if (nx < -1e-6 && grid.hasBlock(cx - 1, cy)) nx = 0;
-            else if (nx > 1e-6 && grid.hasBlock(cx + 1, cy)) nx = 0;
-            if (ny < -1e-6 && grid.hasBlock(cx, cy - 1)) ny = 0;
-            else if (ny > 1e-6 && grid.hasBlock(cx, cy + 1)) ny = 0;
-            const nl = Math.hypot(nx, ny);
-            if (nl < 1e-9) return;
-            nx /= nl; ny /= nl;
-          }
-          if (Math.abs(nx) > bestNx) { bestNx = Math.abs(nx); g.collidedCell = [cx, cy]; }
-          g.rb.position[0] += nx * c.pen;
-          g.rb.position[1] += ny * c.pen;
-          const inX = -nx, inY = -ny;
-          const vn = g.rb.velocity[0] * inX + g.rb.velocity[1] * inY;
-          if (vn > 0) {
-            if (ny > 0.5) g.onGround = 0.1;
-            const dv = 1.1 * vn;
-            g.rb.velocity[0] -= inX * dv;
-            g.rb.velocity[1] -= inY * dv;
-            const tx = inY, ty = -inX; // cross(in, +Z)
-            const beltDir = mat4MulDir(my, [tx, ty, 0]);
-            const svx = g.rb.velocity[0] + beltDir[0] * this.trackSpeed;
-            const svy = g.rb.velocity[1] + beltDir[1] * this.trackSpeed;
-            const tv = svx * tx + svy * ty;
-            if (Math.abs(tv) > 1e-12) {
-              let fdv = Math.min(Math.abs(tv), dv * 0.5) * (tv > 0 ? -1 : 1);
-              g.rb.velocity[0] += tx * fdv;
-              g.rb.velocity[1] += ty * fdv;
-              const ld = mat4MulDir(invY, [tx * fdv, ty * fdv, 0]);
-              g.dv += ld[0] * tx + ld[1] * ty;
-            }
-          } else if (ny > 0.5) {
-            g.onGround = 0.1;
-          }
-        };
-        for (let pass = 0; pass < 2; pass++) {
-          for (let cy = c0y; cy <= c1y; cy++) {
-            for (let cx = c0x; cx <= c1x; cx++) {
-              const b = grid.getBlockSolidBounds(cx, cy);
-              if (!b) continue;
-              const c = intersectCircleAabb(g.rb.position[0], g.rb.position[1], g.r, b[0], b[1], b[2], b[3]);
-              if (c && ((pass === 0 && !c.isCorner) || (pass === 1 && c.isCorner))) resolve(cx, cy, c);
-            }
-          }
-        }
-      }
-      dvSum += g.dv;
-    }
-    this.trackSpeed += dvSum * 0.35;
-    this.trackCycle += this.trackSpeed * dt;
-    // Clamp track speed smoothly
-    this.trackSpeed = clamp(this.trackSpeed, -28.0, 28.0);
+    this.tracks.updatePosition(dt, this.currentPose(), grid);
   }
 
   emitTriangles(dst) {
-    const xf = this.bodyXform();
+    const pose = this.currentPose();
+    const xf = mat4Mul(pose.matT, mat4Mul(pose.matZ, pose.matY));
     const slotMap = [
       this.mtls.sidePos, this.mtls.sideNeg, this.mtls.roof,
       this.mtls.chassis, this.mtls.hlHousing, this.mtls.hlRefl
@@ -1175,39 +1481,8 @@ class Pod {
       emitTransformedTriangles(dst, this.drillSupTris, mat4Mul(rz, supLocal), this.mtls.drillSup);
     }
 
-    // Dual 7-gear sprung tracks
-    const zOffsets = [-1.2, 1.2];
-    const dirRot = mat4Rotate([0, -1, 0], this.rotationY);
-    for (const tz of zOffsets) {
-      for (const g of this.gears) {
-        const gAngle = this.trackCycle / g.r;
-        const gm = mat4Mul(mat4Translate([g.rb.position[0], g.rb.position[1], tz]),
-          mat4Mul(dirRot, mat4Rotate([0, 0, -1], gAngle)));
-        emitTransformedTriangles(dst, g.tris, gm, this.mtls.gear);
-      }
-      // Track belt teeth walking around the 7-gear perimeter loop
-      const pts = this.gears.map(g => g.rb.position);
-      let perim = 0;
-      const segs = [];
-      for (let i = 0; i < pts.length; i++) {
-        const a = pts[i], b = pts[(i + 1) % pts.length];
-        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        segs.push(len); perim += len;
-      }
-      if (perim > 1e-3) {
-        const nTeeth = 32;
-        for (let k = 0; k < nTeeth; k++) {
-          let s = (((k / nTeeth) * perim + this.trackCycle) % perim + perim) % perim;
-          let idx = 0;
-          while (idx < segs.length - 1 && s > segs[idx]) { s -= segs[idx]; idx++; }
-          const a = pts[idx], b = pts[(idx + 1) % pts.length];
-          const u = segs[idx] > 1e-6 ? s / segs[idx] : 0;
-          const px = a[0] + (b[0] - a[0]) * u;
-          const py = a[1] + (b[1] - a[1]) * u;
-          emitTransformedTriangles(dst, this.toothTris, mat4Translate([px, py, tz]), this.mtls.tooth);
-        }
-      }
-    }
+    // Dual 7-gear sprung tracks + exact outer tangent belt teeth
+    this.tracks.emitTriangles(dst, pose, this.mtls);
   }
 
   emitLights(lights, fillScale = 1.0) {

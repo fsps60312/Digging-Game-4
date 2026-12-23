@@ -139,6 +139,11 @@ function mat4InverseRigid(m) {
 function fromAngular(radius, theta, z = 0) {
   return [radius * Math.cos(theta), radius * Math.sin(theta), z];
 }
+function angleBetween(a, b) {
+  const la = v3Len(a), lb = v3Len(b);
+  if (la <= 1e-12 || lb <= 1e-12) return 0.0;
+  return Math.acos(clamp(v3Dot(a, b) / (la * lb), -1.0, 1.0));
+}
 function smoothToVal(v, t, secs, timeToHalf) {
   if (timeToHalf <= 0) return t;
   const x = Math.exp((secs / timeToHalf) * Math.log(0.5));
@@ -334,25 +339,39 @@ class Triangle {
 
 function makeCubeTriangles(half, materialId = 0) {
   const hx = half[0], hy = half[1], hz = half[2];
-  // Matching src/assets/mesh_primitives.cpp face order so UV peeling indices match 1:1
-  const p = [
-    [-hx, -hy, -hz], [ hx, -hy, -hz], [ hx,  hy, -hz], [-hx,  hy, -hz],
-    [-hx, -hy,  hz], [ hx, -hy,  hz], [ hx,  hy,  hz], [-hx,  hy,  hz]
+  // Exact vertex/face/UV order matching src/assets/mesh_primitives.cpp (fresh UV arrays per vertex
+  // so WorldGrid UV peeling never mutates shared references across faces).
+  const ps = [
+    [-hx, -hy,  hz], // 0
+    [ hx, -hy,  hz], // 1
+    [-hx, -hy, -hz], // 2
+    [ hx, -hy, -hz], // 3
+    [-hx,  hy,  hz], // 4
+    [ hx,  hy,  hz], // 5
+    [-hx,  hy, -hz], // 6
+    [ hx,  hy, -hz]  // 7
   ];
-  const uv00 = [0, 0], uv10 = [1, 0], uv11 = [1, 1], uv01 = [0, 1];
-  const quad = (a, b, c, d, u0, u1, u2, u3) => [
-    new Triangle(a, b, c, materialId, u0, u1, u2),
-    new Triangle(a, c, d, materialId, u0, u2, u3)
-  ];
-  // Exact DG4 cube face order:
-  //   0..1: Back (-Z), 2..3: Front (+Z), 4..5: Left (-X), 6..7: Right (+X), 8..9: Bottom (-Y), 10..11: Top (+Y)
+  const tri = (a, b, c, u0, v0, u1, v1, u2, v2) =>
+    new Triangle(a, b, c, materialId, [u0, v0], [u1, v1], [u2, v2]);
   return [
-    ...quad(p[1], p[0], p[3], p[2], uv00, uv10, uv11, uv01), // 0,1 back -Z
-    ...quad(p[4], p[5], p[6], p[7], uv01, uv11, uv10, uv00), // 2,3 front +Z (v=0 top in top-down PNG)
-    ...quad(p[0], p[4], p[7], p[3], uv01, uv11, uv10, uv00), // 4,5 left -X
-    ...quad(p[5], p[1], p[2], p[6], uv01, uv11, uv10, uv00), // 6,7 right +X
-    ...quad(p[0], p[1], p[5], p[4], uv00, uv10, uv11, uv01), // 8,9 bottom -Y
-    ...quad(p[7], p[6], p[2], p[3], uv01, uv11, uv10, uv00)  // 10,11 top +Y
+    // 0..1: Down (-Y)
+    tri(ps[0], ps[2], ps[3], 0, 0, 0, 1, 1, 1),
+    tri(ps[0], ps[3], ps[1], 0, 0, 1, 1, 1, 0),
+    // 2..3: Front (+Z)
+    tri(ps[0], ps[1], ps[5], 0, 1, 1, 1, 1, 0),
+    tri(ps[0], ps[5], ps[4], 0, 1, 1, 0, 0, 0),
+    // 4..5: Left (-X)
+    tri(ps[0], ps[4], ps[6], 1, 1, 1, 0, 0, 0),
+    tri(ps[0], ps[6], ps[2], 1, 1, 0, 0, 0, 1),
+    // 6..7: Up (+Y)
+    tri(ps[7], ps[6], ps[4], 1, 0, 0, 0, 0, 1),
+    tri(ps[7], ps[4], ps[5], 1, 0, 0, 1, 1, 1),
+    // 8..9: Right (+X)
+    tri(ps[7], ps[5], ps[1], 1, 0, 0, 0, 0, 1),
+    tri(ps[7], ps[1], ps[3], 1, 0, 0, 1, 1, 1),
+    // 10..11: Back (-Z)
+    tri(ps[7], ps[3], ps[2], 0, 0, 0, 1, 1, 1),
+    tri(ps[7], ps[2], ps[6], 0, 0, 1, 1, 1, 0)
   ];
 }
 

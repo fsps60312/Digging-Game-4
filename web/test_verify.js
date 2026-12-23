@@ -77,7 +77,7 @@ const srcFiles = [
   "07-app.js"
 ];
 const bundle = srcFiles.map(f => fs.readFileSync(path.join(srcDir, f), "utf8")).join("\n") +
-  "\nmodule.exports = { World, MaterialManager, parseObjModel, generatePodLiveryTextures, " +
+  "\nmodule.exports = { World, WorldGrid, MaterialManager, parseObjModel, generatePodLiveryTextures, " +
   "DiggingGame2WorldGenerator, createSkyState, updateTimeOfDay, mat4Identity, CONST, POD_LIVERIES };";
 const sandbox = { module: { exports: {} }, console, Math, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, Map, Set, BigInt, Promise, URLSearchParams, setTimeout };
 vm.runInNewContext(bundle, sandbox);
@@ -141,17 +141,91 @@ assert.ok(sunset.sun_dir[0] > 0, "Sunset sun should be in west (+X)");
 assert.ok(night.sun_color[0] === 0 && night.night > 0.9 && night.moon_dir[1] > 0, "Night state OK");
 console.log("[PASS] Day/night cycle palettes & sun/moon arcs OK");
 
-// 4e. World physics + digging + genuine 3D particles + BVH2 & BVH4 build checks
+// 4e. World physics + dual tracks + 180° turn + vertical/horizontal digging + BVH2/BVH4 checks
+const maxGearDrift = (w) => {
+  const pose = w.pod.currentPose();
+  let maxD = 0;
+  for (const tr of [w.pod.tracks.leftTrack, w.pod.tracks.rightTrack]) {
+    for (const g of tr.gears) {
+      const a = tr.getGearDefaultPos(g, pose);
+      const d = Math.hypot(g.rb.position[0] - a[0], g.rb.position[1] - a[1], g.rb.position[2] - a[2]);
+      if (d > maxD) maxD = d;
+    }
+  }
+  return maxD;
+};
+const idle = { thrust: false, brake: false, left: false, right: false };
+
+// Landing & stability (14 gears, both tracks)
 const world = new api.World();
 world.pod.resetPose([9.0, -21.0, 0.0]); // Soil cell gx=1 beside MaintenancePlant
-for (let i = 0; i < 180; i++) world.advance(1 / 60, { thrust: false, brake: false, left: false, right: false });
+for (let i = 0; i < 180; i++) world.advance(1 / 60, idle);
 assert.ok(Number.isFinite(world.pod.rb.position[1]), "Pod Y finite after landing");
-assert.ok(world.pod.isOnGround(), "Pod should settle onto surface ground");
+assert.ok(world.pod.isOnGround() && world.pod.isStableOnGround(), "Pod should settle stably onto surface ground");
 assert.ok(world.fumes.items.length > 0, "Genuine 3D exhaust fume should spawn");
+const settleDrift = maxGearDrift(world);
+assert.ok(settleDrift < 0.6, "All 14 gears must stay close to anchors after landing, got drift=" + settleDrift);
 
-// Dig down for 2s to verify drill destroys/excavates a block and emits 3D gravel
-for (let i = 0; i < 120; i++) world.advance(1 / 60, { thrust: false, brake: true, left: false, right: false });
+// Driving right then 180-degree reverse left (no track yank/explosion!)
+const x0 = world.pod.rb.position[0];
+for (let i = 0; i < 90; i++) world.advance(1 / 60, { thrust: false, brake: false, left: false, right: true });
+const xRight = world.pod.rb.position[0];
+assert.ok(xRight > x0 + 2.0, "Driving right should move pod +X: " + x0 + " -> " + xRight);
+for (let i = 0; i < 180; i++) world.advance(1 / 60, { thrust: false, brake: false, left: true, right: false });
+const xBack = world.pod.rb.position[0];
+assert.ok(world.pod.rotationY > 2.0, "Holding A should turn rotationY toward PI, got " + world.pod.rotationY);
+assert.ok(xBack < xRight - 1.5, "Reversing left should move pod -X: " + xRight + " -> " + xBack);
+assert.ok(world.pod.rb.velocity[0] < -3.0, "Reversing left should reach -X velocity, got " + world.pod.rb.velocity[0]);
+const turnDrift = maxGearDrift(world);
+assert.ok(turnDrift < 0.8, "All 14 gears must remain attached during 180-deg turn, got drift=" + turnDrift);
+
+// Verify dual outer-tangent belt teeth triangles around z = +/- 1.75
+const trackTris = [];
+world.pod.tracks.emitTriangles(trackTris, world.pod.currentPose(), world.pod.mtls);
+let teethNegZ = 0, teethPosZ = 0;
+for (const t of trackTris) {
+  for (const v of [t.v0, t.v1, t.v2]) {
+    assert.ok(Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]), "Track triangle coords finite");
+  }
+  if (t.material_id === world.pod.mtls.tooth) {
+    if (t.v0[2] < -1.2) teethNegZ++;
+    if (t.v0[2] >  1.2) teethPosZ++;
+  }
+}
+assert.ok(teethNegZ > 100 && teethPosZ > 100, "Both tracks must emit belt teeth at z=+/-1.75");
+
+// Vertical digging (S): excavate Soil cell (1, -5) cleanly without falling through floor
+world.reset();
+for (let i = 0; i < 180; i++) world.advance(1 / 60, idle);
+for (let i = 0; i < 150; i++) world.advance(1 / 60, { thrust: false, brake: true, left: false, right: false });
+assert.strictEqual(world.grid.getCell(1, -5).type, 0, "Vertical dig should destroy Soil cell (1, -5)");
+assert.ok(world.grid.getCell(1, -6).dig_progress > 0.4, "Should smoothly continue digging Soil cell (1, -6), got " + world.grid.getCell(1, -6).dig_progress);
 assert.ok(world.gravels.items.length > 0, "Digging should spawn genuine 3D gravel");
+assert.ok(world.pod.rb.position[1] > -32.0 && world.pod.rb.position[1] < -29.5, "Pod must stay supported on partial block (1, -6), got y=" + world.pod.rb.position[1]);
+assert.ok(world.pod.isOnGround() && world.pod.isStableOnGround(), "Pod should remain stably grounded while digging");
+
+// Horizontal digging (D): place Soil wall at (2, -4) and dig straight through it
+const hWorld = new api.World();
+hWorld.grid.getCell(2, -4).type = 1;
+hWorld.grid.getCell(2, -4).dig_progress = 0;
+hWorld.pod.resetPose([9.0, -21.0, 0.0], false);
+for (let i = 0; i < 120; i++) hWorld.advance(1 / 60, idle);
+for (let i = 0; i < 180; i++) hWorld.advance(1 / 60, { thrust: false, brake: false, left: false, right: true });
+assert.strictEqual(hWorld.grid.getCell(2, -4).type, 0, "Horizontal dig should destroy Soil wall (2, -4)");
+assert.ok(hWorld.pod.rb.position[0] > 13.0, "Pod should advance into dug wall, got x=" + hWorld.pod.rb.position[0]);
+
+// Verify partial-block isCollidable parity (Down/Left/Right)
+const pGrid = new api.WorldGrid();
+pGrid.getCell(0, 0).type = 1;
+pGrid.setBlockDigState(0, 0, 0, 0.5); // Down 50%: y in [0, 3] solid, [3, 6] empty
+assert.strictEqual(pGrid.isCollidable(3.0, 1.5), true);
+assert.strictEqual(pGrid.isCollidable(3.0, 4.5), false);
+pGrid.setBlockDigState(0, 0, 1, 0.5); // Left 50%: x in [0, 3] solid, [3, 6] empty
+assert.strictEqual(pGrid.isCollidable(1.5, 3.0), true);
+assert.strictEqual(pGrid.isCollidable(4.5, 3.0), false);
+pGrid.setBlockDigState(0, 0, 2, 0.5); // Right 50%: x in [3, 6] solid, [0, 3] empty
+assert.strictEqual(pGrid.isCollidable(1.5, 3.0), false);
+assert.strictEqual(pGrid.isCollidable(4.5, 3.0), true);
 
 // Build both WebGL2 BVH2 and WebGPU 64B FP16 BVH4
 world.buildFrame(false);
@@ -160,7 +234,9 @@ world.buildFrame(true);
 assert.ok(world.bvh.node4Count > 20, "BVH4 build valid");
 assert.strictEqual(world.bvh.triAttr80Raw.byteLength >= world.bvh.triCount * 80, true);
 assert.strictEqual(world.bvh.triGeom36.length >= world.bvh.triCount * 9, true);
-console.log("[PASS] World physics, digging, 3D Gravel/Fume & BVH2/BVH4 builds OK (tris=" +
-            world.bvh.triCount + ", bvh2=" + world.bvh.nodeCount + ", bvh4=" + world.bvh.node4Count + ")");
+console.log("[PASS] World physics, dual tracks, 180-deg turn, vert/horiz digging & BVH2/BVH4 builds OK (tris=" +
+            world.bvh.triCount + ", bvh2=" + world.bvh.nodeCount + ", bvh4=" + world.bvh.node4Count +
+            ", settleDrift=" + settleDrift.toFixed(3) + ", turnDrift=" + turnDrift.toFixed(3) +
+            ", digY=" + world.pod.rb.position[1].toFixed(2) + ", hDigX=" + hWorld.pod.rb.position[0].toFixed(2) + ")");
 
 console.log("\nALL WEB VERIFICATION CHECKS PASSED!");
