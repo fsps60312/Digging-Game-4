@@ -5,6 +5,7 @@ LDFLAGS  ?= -lGL -lX11 -ldl -lpthread
 BUILD_DIR := build/make
 
 CORE_SRCS := \
+	src/core/log.cpp \
 	src/assets/png_decoder.cpp \
 	src/assets/obj_loader.cpp \
 	src/assets/mesh_primitives.cpp

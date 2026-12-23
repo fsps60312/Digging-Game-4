@@ -1,10 +1,10 @@
 #include "world/world.hpp"
 
 #include "core/constants.hpp"
+#include "core/log.hpp"
 
 #include <algorithm>
 #include <cfloat>
-#include <iostream>
 
 namespace dg4 {
 
@@ -27,10 +27,10 @@ void World::InitRenderResources(RenderScene& scene, const std::string& asset_dir
 		Rotate(Vec3d(0.0, 1.0, 0.0), constants::kHalfPi);
 	std::string err;
 	if (gas_station.LoadFromObj(asset_dir + "/models/gas_station/GasStation.obj", gas_xform, 0, &err)) {
-		std::clog << "[World] Loaded GasStation (" << gas_station.TriangleCount() << " triangles)\n";
+		DG4_LOG_INFO("WORLD", "Loaded GasStation (", gas_station.TriangleCount(), " triangles)");
 		props_.push_back(std::move(gas_station));
 	} else {
-		std::cerr << "[World] Warning: " << err << "\n";
+		DG4_LOG_WARN("WORLD", "Failed to load GasStation: ", err);
 	}
 }
 

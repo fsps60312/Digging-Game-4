@@ -1,8 +1,7 @@
 #include "render/render_scene.hpp"
 
 #include "assets/png_decoder.hpp"
-
-#include <iostream>
+#include "core/log.hpp"
 
 namespace dg4 {
 
@@ -38,8 +37,7 @@ Vec3i RenderScene::LoadTexture(const std::string& path) {
 	ImageRgba8 img;
 	std::string err;
 	if (!LoadPngFile(path, img, &err)) {
-		std::cerr << "[RenderScene] Failed to load texture '" << path << "': " << err
-		          << " (using procedural fallback)\n";
+		DG4_LOG_WARN("ASSET", "Failed to load texture '", path, "': ", err, " (using procedural fallback)");
 		// 2x2 magenta/black fallback checkerboard
 		const int32_t base = static_cast<int32_t>(texture_pixels_.size());
 		texture_pixels_.push_back(Vec4f(1.0f, 0.0f, 1.0f, 1.0f));
@@ -66,6 +64,7 @@ Vec3i RenderScene::LoadTexture(const std::string& path) {
 	++texture_version_;
 	const Vec3i info(static_cast<int32_t>(img.width), static_cast<int32_t>(img.height), base);
 	texture_infos_[path] = info;
+	DG4_LOG_INFO("ASSET", "Loaded texture '", path, "' (", img.width, "x", img.height, ", atlas_offset=", base, ")");
 	return info;
 }
 

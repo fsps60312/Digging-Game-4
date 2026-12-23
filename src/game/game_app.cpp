@@ -1,11 +1,11 @@
 #include "game/game_app.hpp"
 
+#include "core/log.hpp"
 #include "render/gl_loader.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
-#include <iostream>
 
 namespace dg4 {
 
@@ -28,20 +28,18 @@ int GameApp::Run(const AppConfig& config) {
 
 	std::string err;
 	if (!window_.Create(win_cfg, &err)) {
-		std::cerr << "[GameApp] Window init failed: " << err << "\n";
+		DG4_LOG_FATAL("APP", "Window init failed: ", err);
 		return 1;
 	}
 	if (!gl::LoadGL43(&err)) {
-		std::cerr << "[GameApp] OpenGL 4.3 loader failed: " << err << "\n";
+		DG4_LOG_FATAL("APP", "OpenGL 4.3 loader failed: ", err);
 		return 1;
 	}
-#ifndef NDEBUG
 	gl::EnableDebugLogging();
-#endif
 	gl::PrintDeviceInfo();
 
 	if (!renderer_.Init(window_.Width(), window_.Height(), config.shader_dir, &err)) {
-		std::cerr << "[GameApp] Renderer init failed: " << err << "\n";
+		DG4_LOG_FATAL("APP", "Renderer init failed: ", err);
 		return 1;
 	}
 	renderer_.Bvh().enable_sbvh = config.enable_sbvh;
@@ -52,10 +50,14 @@ int GameApp::Run(const AppConfig& config) {
 	auto last_time = Clock::now();
 	auto last_report = last_time;
 	int frame_count = 0;
+	bool first_frame_logged = false;
+
+	DG4_LOG_INFO("APP", "Entering main loop (SBVH=", config.enable_sbvh, ")");
 
 	while (!window_.ShouldClose()) {
 		window_.PollEvents();
 		if (window_.Input().IsDown(Key::Escape)) {
+			DG4_LOG_INFO("APP", "Escape pressed; closing window");
 			window_.RequestClose();
 			break;
 		}
@@ -81,6 +83,17 @@ int GameApp::Run(const AppConfig& config) {
 		const RenderStats rstats = renderer_.Render(scene_, world_.Random().NextU32());
 		window_.SwapBuffers();
 
+		if (!first_frame_logged) {
+			gl::CheckErrors("FirstFrame");
+			DG4_LOG_INFO("APP", "First frame rendered cleanly: ", window_.Width(), "x", window_.Height(),
+				" | tris=", rstats.triangle_count,
+				" | bvh4=", rstats.bvh4_node_count,
+				" | lights=", rstats.light_count,
+				" | materials=", scene_.Materials().size(),
+				" | tex_pixels=", scene_.TexturePixels().size());
+			first_frame_logged = true;
+		}
+
 		++frame_count;
 		const double report_dt = std::chrono::duration<double>(now - last_report).count();
 		if (report_dt >= 1.0) {
@@ -90,12 +103,23 @@ int GameApp::Run(const AppConfig& config) {
 				"Digging Game 4 | %.2f ms (%.1f FPS) | %d tris | %d BVH4 | %d substeps",
 				ms, frame_count / report_dt, rstats.triangle_count, rstats.bvh4_node_count, step_stats.substeps);
 			window_.SetTitle(title_buf);
-			std::printf("%s\n", title_buf);
+
+			const auto& pos = world_.PlayerPod().Body().position;
+			const auto& vel = world_.PlayerPod().Body().velocity;
+			DG4_LOG_INFO("PERF", title_buf,
+				" | pod=(", pos.x, ", ", pos.y, ") vel=(", vel.x, ", ", vel.y, ")",
+				" ground=", world_.PlayerPod().IsOnGround(),
+				" dig=", world_.PlayerPod().IsDigging(),
+				" gravel3d=", world_.Gravels().Count(),
+				" fume3d=", world_.Fumes().Count());
+
+			gl::CheckErrors("PeriodicCheck");
 			frame_count = 0;
 			last_report = now;
 		}
 	}
 
+	DG4_LOG_INFO("APP", "Shutting down cleanly");
 	renderer_.Shutdown();
 	window_.Destroy();
 	return 0;

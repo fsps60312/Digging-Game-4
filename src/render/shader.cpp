@@ -1,4 +1,5 @@
 #include "render/shader.hpp"
+#include "core/log.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -29,14 +30,25 @@ GLuint CompileStage(GLenum type, const std::string& source, const std::string& l
 
 	GLint ok = GL_FALSE;
 	gl::GetShaderiv(shader, gl::kCompileStatus, &ok);
+	GLint log_len = 0;
+	gl::GetShaderiv(shader, gl::kInfoLogLength, &log_len);
+	std::string info_log;
+	if (log_len > 1) {
+		std::vector<char> log(static_cast<size_t>(log_len), '\0');
+		gl::GetShaderInfoLog(shader, log_len, nullptr, log.data());
+		info_log = log.data();
+	}
 	if (ok != GL_TRUE) {
-		GLint log_len = 0;
-		gl::GetShaderiv(shader, gl::kInfoLogLength, &log_len);
-		std::vector<char> log(static_cast<size_t>(std::max(1, log_len)), '\0');
-		if (log_len > 0) gl::GetShaderInfoLog(shader, log_len, nullptr, log.data());
-		if (err) *err = "shader compile failed (" + label + "):\n" + std::string(log.data());
+		const std::string msg = "shader compile failed (" + label + "):\n" + info_log;
+		DG4_LOG_ERROR("SHADER", msg);
+		if (err) *err = msg;
 		gl::DeleteShader(shader);
 		return 0;
+	}
+	if (!info_log.empty()) {
+		DG4_LOG_WARN("SHADER", "Compile info log (", label, "):\n", info_log);
+	} else {
+		DG4_LOG_INFO("SHADER", "Compiled ", label);
 	}
 	return shader;
 }
@@ -45,13 +57,24 @@ bool LinkProgramStages(GLuint program, const std::string& label, std::string* er
 	gl::LinkProgram(program);
 	GLint ok = GL_FALSE;
 	gl::GetProgramiv(program, gl::kLinkStatus, &ok);
+	GLint log_len = 0;
+	gl::GetProgramiv(program, gl::kInfoLogLength, &log_len);
+	std::string info_log;
+	if (log_len > 1) {
+		std::vector<char> log(static_cast<size_t>(log_len), '\0');
+		gl::GetProgramInfoLog(program, log_len, nullptr, log.data());
+		info_log = log.data();
+	}
 	if (ok != GL_TRUE) {
-		GLint log_len = 0;
-		gl::GetProgramiv(program, gl::kInfoLogLength, &log_len);
-		std::vector<char> log(static_cast<size_t>(std::max(1, log_len)), '\0');
-		if (log_len > 0) gl::GetProgramInfoLog(program, log_len, nullptr, log.data());
-		if (err) *err = "shader link failed (" + label + "):\n" + std::string(log.data());
+		const std::string msg = "shader link failed (" + label + "):\n" + info_log;
+		DG4_LOG_ERROR("SHADER", msg);
+		if (err) *err = msg;
 		return false;
+	}
+	if (!info_log.empty()) {
+		DG4_LOG_WARN("SHADER", "Link info log (", label, "):\n", info_log);
+	} else {
+		DG4_LOG_INFO("SHADER", "Linked program (", label, ")");
 	}
 	return true;
 }

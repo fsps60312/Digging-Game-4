@@ -1,6 +1,7 @@
 #include "render/raytracer_renderer.hpp"
 
 #include "core/constants.hpp"
+#include "core/log.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -34,6 +35,8 @@ bool RaytracerRenderer::Init(int width, int height, const std::string& shader_di
 	AllocateOutputTexture(width, height);
 
 	uploaded_texture_version_ = UINT64_MAX;
+	gl::CheckErrors("RaytracerRenderer::Init");
+	DG4_LOG_INFO("RENDER", "RaytracerRenderer initialized (", width_, "x", height_, ", shaders='", shader_dir, "')");
 	return true;
 }
 
@@ -76,7 +79,9 @@ void RaytracerRenderer::Resize(int width, int height) {
 	if (width <= 0 || height <= 0) return;
 	if (width == width_ && height == height_) return;
 	if (compute_texture_ != 0) {
+		DG4_LOG_INFO("RENDER", "Resizing render target: ", width_, "x", height_, " -> ", width, "x", height);
 		AllocateOutputTexture(width, height);
+		gl::CheckErrors("RaytracerRenderer::Resize");
 	}
 }
 

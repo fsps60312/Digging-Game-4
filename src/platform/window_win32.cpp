@@ -1,6 +1,7 @@
 #if defined(_WIN32)
 
 #include "platform/window.hpp"
+#include "core/log.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -156,6 +157,10 @@ bool PlatformWindow::Create(const WindowConfig& config, std::string* out_error) 
 	impl_->should_close = false;
 	impl_->resized = false;
 
+	DG4_LOG_INFO("WIN32", "Creating Win32/WGL window ", config.width, "x", config.height,
+		" (GL ", config.gl_major, ".", config.gl_minor, " Core, resizable=", config.resizable,
+		", vsync=", config.vsync, ")");
+
 	// Step 1: Register window class
 	static const char* kClassName = "DG4Win32WindowClass";
 	WNDCLASSEXA wc{};
@@ -175,7 +180,9 @@ bool PlatformWindow::Create(const WindowConfig& config, std::string* out_error) 
 		HWND dummy_hwnd = CreateWindowExA(0, kClassName, "dg4_dummy", WS_OVERLAPPEDWINDOW,
 			0, 0, 1, 1, nullptr, nullptr, impl_->hinstance, nullptr);
 		if (!dummy_hwnd) {
-			if (out_error) *out_error = "Win32: failed to create dummy window";
+			const DWORD err = GetLastError();
+			if (out_error) *out_error = "Win32: failed to create dummy window (GetLastError=" + std::to_string(err) + ")";
+			DG4_LOG_ERROR("WIN32", "Dummy window creation failed, GetLastError=", err);
 			return false;
 		}
 		HDC dummy_dc = GetDC(dummy_hwnd);
@@ -199,6 +206,10 @@ bool PlatformWindow::Create(const WindowConfig& config, std::string* out_error) 
 		wglSwapIntervalEXT = reinterpret_cast<PFNWGLSWAPINTERVALEXTPROC>(
 			wglGetProcAddress("wglSwapIntervalEXT"));
 
+		DG4_LOG_INFO("WGL", "Extensions: ChoosePixelFormatARB=", (wglChoosePixelFormatARB != nullptr),
+			", CreateContextAttribsARB=", (wglCreateContextAttribsARB != nullptr),
+			", SwapIntervalEXT=", (wglSwapIntervalEXT != nullptr));
+
 		wglMakeCurrent(nullptr, nullptr);
 		wglDeleteContext(dummy_rc);
 		ReleaseDC(dummy_hwnd, dummy_dc);
@@ -219,7 +230,9 @@ bool PlatformWindow::Create(const WindowConfig& config, std::string* out_error) 
 		rect.right - rect.left, rect.bottom - rect.top,
 		nullptr, nullptr, impl_->hinstance, impl_.get());
 	if (!impl_->hwnd) {
-		if (out_error) *out_error = "Win32: failed to create main window";
+		const DWORD err = GetLastError();
+		if (out_error) *out_error = "Win32: failed to create main window (GetLastError=" + std::to_string(err) + ")";
+		DG4_LOG_ERROR("WIN32", "Main window creation failed, GetLastError=", err);
 		return false;
 	}
 	impl_->hdc = GetDC(impl_->hwnd);
@@ -252,10 +265,14 @@ bool PlatformWindow::Create(const WindowConfig& config, std::string* out_error) 
 		DescribePixelFormat(impl_->hdc, pixel_format, sizeof(pfd), &pfd);
 	}
 	if (!SetPixelFormat(impl_->hdc, pixel_format, &pfd)) {
-		if (out_error) *out_error = "Win32: SetPixelFormat failed";
+		const DWORD err = GetLastError();
+		if (out_error) *out_error = "Win32: SetPixelFormat failed (GetLastError=" + std::to_string(err) + ")";
+		DG4_LOG_ERROR("WGL", "SetPixelFormat(", pixel_format, ") failed, GetLastError=", err);
 		Destroy();
 		return false;
 	}
+	DG4_LOG_INFO("WGL", "Selected pixel format #", pixel_format, " (color=", static_cast<int>(pfd.cColorBits),
+		" depth=", static_cast<int>(pfd.cDepthBits), ")");
 
 	if (wglCreateContextAttribsARB) {
 		int flags = 0;
@@ -270,12 +287,18 @@ bool PlatformWindow::Create(const WindowConfig& config, std::string* out_error) 
 			0
 		};
 		impl_->hglrc = wglCreateContextAttribsARB(impl_->hdc, nullptr, ctx_attribs);
+		if (!impl_->hglrc) {
+			DG4_LOG_WARN("WGL", "wglCreateContextAttribsARB(", config.gl_major, ".", config.gl_minor,
+				") failed (GetLastError=", GetLastError(), "), falling back to legacy wglCreateContext");
+		}
 	}
 	if (!impl_->hglrc) {
 		impl_->hglrc = wglCreateContext(impl_->hdc);
 	}
 	if (!impl_->hglrc || !wglMakeCurrent(impl_->hdc, impl_->hglrc)) {
-		if (out_error) *out_error = "Win32: failed to create OpenGL 4.3 context";
+		const DWORD err = GetLastError();
+		if (out_error) *out_error = "Win32: failed to create/activate OpenGL context (GetLastError=" + std::to_string(err) + ")";
+		DG4_LOG_ERROR("WGL", "Context creation or wglMakeCurrent failed, GetLastError=", err);
 		Destroy();
 		return false;
 	}
@@ -285,6 +308,7 @@ bool PlatformWindow::Create(const WindowConfig& config, std::string* out_error) 
 
 	ShowWindow(impl_->hwnd, SW_SHOW);
 	UpdateWindow(impl_->hwnd);
+	DG4_LOG_INFO("WIN32", "Window & OpenGL context ready");
 	return true;
 }
 

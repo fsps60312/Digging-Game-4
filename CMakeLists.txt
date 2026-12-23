@@ -12,6 +12,7 @@ set(DG4_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # 1. dg4_core — Zero-dependency math, AABB, RNG, PNG decoder, OBJ loader, meshes
 # ---------------------------------------------------------------------------
 add_library(dg4_core STATIC
+	src/core/log.cpp
 	src/assets/png_decoder.cpp
 	src/assets/obj_loader.cpp
 	src/assets/mesh_primitives.cpp

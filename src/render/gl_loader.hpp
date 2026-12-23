@@ -39,12 +39,18 @@ constexpr GLenum kLinkStatus                  = 0x8B82;
 constexpr GLenum kInfoLogLength               = 0x8B84;
 constexpr GLenum kMajorVersion                = 0x821B;
 constexpr GLenum kMinorVersion                = 0x821C;
+constexpr GLenum kShadingLanguageVersion      = 0x8B8C;
 constexpr GLenum kMaxComputeWorkGroupCount    = 0x91BE;
 constexpr GLenum kMaxComputeWorkGroupSize     = 0x91BF;
+constexpr GLenum kMaxComputeSharedMemorySize  = 0x8262;
+constexpr GLenum kMaxShaderStorageBlockSize   = 0x90DE;
 constexpr GLbitfield kShaderImageAccessBarrierBit = 0x00000020;
 constexpr GLbitfield kShaderStorageBarrierBit     = 0x00002000;
 constexpr GLenum kDebugOutput                 = 0x92E0;
 constexpr GLenum kDebugOutputSynchronous      = 0x8242;
+constexpr GLenum kDebugSeverityHigh           = 0x9146;
+constexpr GLenum kDebugSeverityMedium         = 0x9147;
+constexpr GLenum kDebugSeverityLow            = 0x9148;
 constexpr GLenum kDebugSeverityNotification   = 0x826B;
 
 using GLchar_t = char;
@@ -92,6 +98,8 @@ extern void   (DG4_GL_APIENTRY* DebugMessageCallback)(DebugProc callback, const 
 bool LoadGL43(std::string* out_error = nullptr);
 void EnableDebugLogging();
 void PrintDeviceInfo();
+// Drains glGetError() and logs any OpenGL errors with context; returns true if no errors occurred.
+bool CheckErrors(const char* context);
 
 } // namespace gl
 } // namespace dg4

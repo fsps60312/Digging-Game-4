@@ -1,6 +1,7 @@
 #if defined(__linux__)
 
 #include "platform/window.hpp"
+#include "core/log.hpp"
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -99,8 +100,11 @@ bool PlatformWindow::Create(const WindowConfig& config, std::string* out_error) 
 	impl_->display = XOpenDisplay(nullptr);
 	if (!impl_->display) {
 		if (out_error) *out_error = "X11: failed to open display (DISPLAY not set?)";
+		DG4_LOG_ERROR("X11", "XOpenDisplay failed (DISPLAY not set?)");
 		return false;
 	}
+	DG4_LOG_INFO("X11", "Creating X11/GLX window ", config.width, "x", config.height,
+		" (GL ", config.gl_major, ".", config.gl_minor, " Core)");
 
 	const int screen = DefaultScreen(impl_->display);
 	static constexpr int kVisualAttribs[] = {
@@ -186,9 +190,11 @@ bool PlatformWindow::Create(const WindowConfig& config, std::string* out_error) 
 	}
 	if (!impl_->context || !glXMakeCurrent(impl_->display, impl_->window, impl_->context)) {
 		if (out_error) *out_error = "GLX: failed to create/activate OpenGL 4.3 context";
+		DG4_LOG_ERROR("GLX", "Failed to create or activate OpenGL context");
 		Destroy();
 		return false;
 	}
+	DG4_LOG_INFO("X11", "Window & GLX OpenGL context ready");
 	return true;
 }
 
