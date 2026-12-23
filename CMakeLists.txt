@@ -126,6 +126,8 @@ endif()
 # ---------------------------------------------------------------------------
 add_executable(physics_visualizer
 	src/game/camera_controller.cpp
+	src/tools/physics_visualizer/visualizer_cli.cpp
+	src/tools/physics_visualizer/visualizer_app.cpp
 	src/tools/physics_visualizer/main.cpp
 )
 target_link_libraries(physics_visualizer PRIVATE dg4_scenarios dg4_render_gl)
@@ -140,6 +142,9 @@ endif()
 # Executable 3: asset_viewer (3D ray-traced asset viewer + --headless check)
 # ---------------------------------------------------------------------------
 add_executable(asset_viewer
+	src/tools/asset_viewer/asset_catalog.cpp
+	src/tools/asset_viewer/studio_scene.cpp
+	src/tools/asset_viewer/viewer_app.cpp
 	src/tools/asset_viewer/main.cpp
 )
 target_link_libraries(asset_viewer PRIVATE dg4_sim dg4_render_gl)
@@ -154,6 +159,12 @@ endif()
 # Executable 4: dg4_tests (headless — zero GL/window dependencies)
 # ---------------------------------------------------------------------------
 add_executable(dg4_tests
+	tests/test_core_math.cpp
+	tests/test_collision2d.cpp
+	tests/test_assets.cpp
+	tests/test_render.cpp
+	tests/test_pod_and_world.cpp
+	tests/test_scenarios.cpp
 	tests/test_main.cpp
 )
 target_link_libraries(dg4_tests PRIVATE dg4_scenarios dg4_sim dg4_render_cpu dg4_core)

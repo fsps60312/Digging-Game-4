@@ -6,20 +6,23 @@ description: Headless verification test suite guidelines for tests/.
 
 ## Core Rule: Always Headless (Zero GL / Window Dependencies)
 
-`dg4_tests` links **only** `dg4_sim`, `dg4_render_cpu`, and `dg4_core`. Never include `gl_loader.hpp`, `window.hpp`, or `raytracer_renderer.hpp` here so tests always build and run in WSL/CI with no display server (`DISPLAY` unset).
+`dg4_tests` links **only** `dg4_scenarios`, `dg4_sim`, `dg4_render_cpu`, and `dg4_core`. Never include `gl_loader.hpp`, `window.hpp`, or `raytracer_renderer.hpp` here so tests always build and run in WSL/CI with no display server (`DISPLAY` unset).
 
 ## Running Tests
 
 - WSL/Linux: `make test` (or `make -j4 && make test`)
 - Windows (CMake/CTest): `ctest --test-dir build -C Release --output-on-failure`
 
-## Current Coverage (`tests/test_main.cpp`)
+## Modular Test Structure (Keep Includes Focused)
 
-1. `TestMathAndFp16`: `Mat4` `InverseRigid`/`Inverse` identity round-trip + 10,000+ conservative FP16 rounding checks (`lo <= f <= hi`).
-2. `TestPngAndObjLoaders`: Decodes all 16 real `50x50` block PNGs + `GasStation.obj` (`278` tris).
-3. `TestBvh4Parity`: Verifies `BVH2`/`BVH4` invariants and 100% ray-hit parity against brute-force Möller-Trumbore across 1,500 random rays for both `SBVH=OFF` and `SBVH=ON`.
-4. `TestPhysicsLandingFlightDiggingAnd3DParticles`: Simulates 4-phase adaptive physics for pod landing, stability, downward block digging + shaft centering, genuine 3D `Gravel` & translucent 3D `Fume` emission (asserting zero material table growth), BVH4 scene packing, and propeller flight lift.
+- `test_harness.hpp` & `test_main.cpp`: Shared `EXPECT_TRUE` / `EXPECT_NEAR` assertions and thin test runner (zero engine headers in `test_main.cpp`).
+- `test_core_math.cpp`: `Mat4` `InverseRigid`/`Inverse`, `TransformNormal`, and 10,000+ conservative FP16 rounding checks.
+- `test_collision2d.cpp`: Analytical full-perimeter 2D Circle, OBB, and Rounded-Roof vs. AABB solvers (including `r × n == 0` ceiling invariance).
+- `test_assets.cpp`: Zero-dependency PNG decoder (all 16 block PNGs) and Wavefront OBJ loader (`GasStation.obj`).
+- `test_render.cpp`: `BVH2`/`BVH4` parity across 1,500 random rays (`SBVH=OFF/ON`) and CPU `HudOverlay` rasterizer tests.
+- `test_pod_and_world.cpp`: Pod headlight ray-cast clearance, spotlight cone self-shielding, smooth vertex normals, 4-phase adaptive physics, digging, and genuine 3D `Gravel`/`Fume` particles.
+- `test_scenarios.cpp`: All shared physics simulation scenarios (`src/scenarios/cases/*`) and 3D `PhysicsDebugOverlay` emission.
 
 ## When Adding Features
 
-Every new math primitive, asset decoder, block mechanic, physics interaction, or BVH optimization should add a deterministic assertion in `tests/` before committing.
+Add tests to the matching domain file (or a new focused `test_<domain>.cpp` registered in both `CMakeLists.txt` and `Makefile`) rather than bloating a single translation unit.

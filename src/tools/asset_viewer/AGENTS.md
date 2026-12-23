@@ -6,6 +6,13 @@ description: Standalone 3D ray-traced asset viewer executable for OBJ models, ar
 
 Standalone executable target `asset_viewer` (links `dg4_sim` + `dg4_render_gl` and transitive core/platform/render_cpu libs; zero external dependencies) for inspecting every 3D asset in Digging Game 4 — plus arbitrary external Wavefront `.obj` files — using the engine's exact OpenGL 4.3 BVH4 ray tracer.
 
+## Module Layout
+
+- `asset_catalog.{hpp,cpp}`: Asset discovery (`assets/models/`, `assets/textures/blocks/`, CLI `.obj`), lazy loading, gallery assembly, and help/catalog formatting (zero GL/window deps).
+- `studio_scene.{hpp,cpp}`: Studio floor plinth, 3D axes/AABB gizmo, 3-point lighting, live `Pod` + 3D `Gravel`/`Fume` showcase state, and `--headless` BVH4 verification (zero GL/window deps).
+- `viewer_app.{hpp,cpp}`: Interactive OpenGL 4.3 window, orbit/turntable camera, input controls, and `?` HUD overlay.
+- `main.cpp`: Thin CLI argument parser and logging bootstrap.
+
 ## Auto-Discovered & Built-In Assets
 
 1. **CLI `.obj` models** (`--obj <path>` or positional `<file.obj>`).

@@ -63,12 +63,23 @@ GAME_SRCS := \
 
 VIS_SRCS := \
 	src/game/camera_controller.cpp \
+	src/tools/physics_visualizer/visualizer_cli.cpp \
+	src/tools/physics_visualizer/visualizer_app.cpp \
 	src/tools/physics_visualizer/main.cpp
 
 VIEWER_SRCS := \
+	src/tools/asset_viewer/asset_catalog.cpp \
+	src/tools/asset_viewer/studio_scene.cpp \
+	src/tools/asset_viewer/viewer_app.cpp \
 	src/tools/asset_viewer/main.cpp
 
 TEST_SRCS := \
+	tests/test_core_math.cpp \
+	tests/test_collision2d.cpp \
+	tests/test_assets.cpp \
+	tests/test_render.cpp \
+	tests/test_pod_and_world.cpp \
+	tests/test_scenarios.cpp \
 	tests/test_main.cpp
 
 CORE_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(CORE_SRCS))

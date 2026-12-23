@@ -1,0 +1,290 @@
+#include "tools/asset_viewer/studio_scene.hpp"
+
+#include "render/bvh_builder.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <iostream>
+
+namespace dg4 {
+namespace viewer {
+
+namespace {
+
+StudioMaterials RegisterStudioMaterials(RenderScene& scene) {
+	StudioMaterials m;
+	auto reg = [&](const char* name, const Vec3f& diff, const Vec3f& spec, float exp, float amb_scale = 0.45f) {
+		Material mtl;
+		mtl.diffuse = diff;
+		mtl.ambient = diff * amb_scale;
+		mtl.specular = spec;
+		mtl.specular_exp = exp;
+		mtl.alpha = 1.0f;
+		return scene.RegisterMaterial(name, mtl);
+	};
+	m.floor_light = reg("viewer_floor_light", Vec3f(0.28f, 0.31f, 0.36f), Vec3f(0.18f), 28.0f);
+	m.floor_dark  = reg("viewer_floor_dark",  Vec3f(0.17f, 0.20f, 0.24f), Vec3f(0.12f), 20.0f);
+	m.axis_x      = reg("viewer_axis_x",      Vec3f(0.95f, 0.22f, 0.22f), Vec3f(0.25f), 24.0f, 0.65f);
+	m.axis_y      = reg("viewer_axis_y",      Vec3f(0.22f, 0.92f, 0.32f), Vec3f(0.25f), 24.0f, 0.65f);
+	m.axis_z      = reg("viewer_axis_z",      Vec3f(0.25f, 0.55f, 0.98f), Vec3f(0.25f), 24.0f, 0.65f);
+	m.bbox_wire   = reg("viewer_bbox_wire",   Vec3f(0.96f, 0.78f, 0.24f), Vec3f(0.20f), 16.0f, 0.70f);
+	m.nozzle      = reg("viewer_nozzle",      Vec3f(0.42f, 0.46f, 0.52f), Vec3f(0.45f), 40.0f, 0.50f);
+	return m;
+}
+
+void EmitRod3D(std::vector<Triangle>& dst, const Vec3d& a, const Vec3d& b, double radius, int32_t mtl) {
+	const Vec3d d = b - a;
+	const double len = Length(d);
+	if (len < 1e-6 || radius <= 0.0) return;
+
+	const Vec3d dir = d / len;
+	const Vec3d up_ref = (std::abs(dir.y) < 0.9) ? Vec3d(0.0, 1.0, 0.0) : Vec3d(1.0, 0.0, 0.0);
+	const Vec3d right = SafeNormalize(Cross(dir, up_ref), Vec3d(1.0, 0.0, 0.0)) * radius;
+	const Vec3d up    = SafeNormalize(Cross(right, dir), Vec3d(0.0, 1.0, 0.0)) * radius;
+
+	const Vec3d p0[4] = { a - right - up, a + right - up, a + right + up, a - right + up };
+	const Vec3d p1[4] = { b - right - up, b + right - up, b + right + up, b - right + up };
+	for (int i = 0; i < 4; ++i) {
+		const int n = (i + 1) % 4;
+		dst.emplace_back(p0[i], p0[n], p1[n], mtl);
+		dst.emplace_back(p0[i], p1[n], p1[i], mtl);
+	}
+	dst.emplace_back(p0[0], p0[3], p0[2], mtl);
+	dst.emplace_back(p0[0], p0[2], p0[1], mtl);
+	dst.emplace_back(p1[0], p1[1], p1[2], mtl);
+	dst.emplace_back(p1[0], p1[2], p1[3], mtl);
+}
+
+void EmitStudioFloor(std::vector<Triangle>& dst, double radius, const StudioMaterials& mtls) {
+	const double extent = std::max(6.0, radius * 2.2);
+	constexpr int kTiles = 8;
+	const double step = (2.0 * extent) / static_cast<double>(kTiles);
+	const double y_top = 0.0;
+	const double y_bot = -std::max(0.25, radius * 0.04);
+
+	for (int iz = 0; iz < kTiles; ++iz) {
+		for (int ix = 0; ix < kTiles; ++ix) {
+			const double x0 = -extent + ix * step;
+			const double x1 = x0 + step;
+			const double z0 = -extent + iz * step;
+			const double z1 = z0 + step;
+			const int32_t mtl = ((ix + iz) % 2 == 0) ? mtls.floor_light : mtls.floor_dark;
+			dst.emplace_back(Vec3d(x0, y_top, z1), Vec3d(x1, y_top, z1), Vec3d(x1, y_top, z0), mtl);
+			dst.emplace_back(Vec3d(x0, y_top, z1), Vec3d(x1, y_top, z0), Vec3d(x0, y_top, z0), mtl);
+		}
+	}
+	const Vec3d t0(-extent, y_top,  extent), t1( extent, y_top,  extent);
+	const Vec3d t2( extent, y_top, -extent), t3(-extent, y_top, -extent);
+	const Vec3d b0(-extent, y_bot,  extent), b1( extent, y_bot,  extent);
+	const Vec3d b2( extent, y_bot, -extent), b3(-extent, y_bot, -extent);
+	auto quad = [&](const Vec3d& a, const Vec3d& b, const Vec3d& c, const Vec3d& d) {
+		dst.emplace_back(a, b, c, mtls.floor_dark);
+		dst.emplace_back(a, c, d, mtls.floor_dark);
+	};
+	quad(b0, b1, t1, t0);
+	quad(b1, b2, t2, t1);
+	quad(b2, b3, t3, t2);
+	quad(b3, b0, t0, t3);
+	quad(b0, b3, b2, b1);
+}
+
+void EmitGizmo3D(std::vector<Triangle>& dst, const Bounds3d& box, double radius, const StudioMaterials& mtls) {
+	const double axis_len = std::max(2.0, radius * 1.15);
+	const double axis_r = std::max(0.03, radius * 0.012);
+	const Vec3d origin(0.0, 0.02, 0.0);
+	EmitRod3D(dst, origin, origin + Vec3d(axis_len, 0.0, 0.0), axis_r, mtls.axis_x);
+	EmitRod3D(dst, origin, origin + Vec3d(0.0, axis_len, 0.0), axis_r, mtls.axis_y);
+	EmitRod3D(dst, origin, origin + Vec3d(0.0, 0.0, axis_len), axis_r, mtls.axis_z);
+
+	if (box.IsValid()) {
+		const Vec3d mn = box.min;
+		const Vec3d mx = box.max;
+		const double wr = std::max(0.018, radius * 0.006);
+		const Vec3d c[8] = {
+			{mn.x, mn.y, mn.z}, {mx.x, mn.y, mn.z}, {mx.x, mx.y, mn.z}, {mn.x, mx.y, mn.z},
+			{mn.x, mn.y, mx.z}, {mx.x, mn.y, mx.z}, {mx.x, mx.y, mx.z}, {mn.x, mx.y, mx.z}
+		};
+		const int edges[12][2] = {
+			{0,1},{1,2},{2,3},{3,0},
+			{4,5},{5,6},{6,7},{7,4},
+			{0,4},{1,5},{2,6},{3,7}
+		};
+		for (const auto& e : edges) {
+			EmitRod3D(dst, c[e[0]], c[e[1]], wr, mtls.bbox_wire);
+		}
+	}
+}
+
+void EmitStudioLights(RenderScene& scene, int preset, const Vec3d& target, double radius,
+	const Vec3d& cam_pos, bool include_pod_lights, const Pod& pod) {
+	const double d = std::max(8.0, radius * 2.6);
+	const double p_scale = (d * d) / 900.0;
+
+	if (preset == 0) {
+		scene.AddLight({ target + Vec3d( 0.85 * d,  0.95 * d,  1.05 * d), 3400.0 * p_scale });
+		scene.AddLight({ target + Vec3d(-1.05 * d,  0.55 * d,  0.65 * d), 1700.0 * p_scale });
+		scene.AddLight({ target + Vec3d( 0.10 * d,  0.80 * d, -1.20 * d), 1500.0 * p_scale });
+	} else if (preset == 1) {
+		scene.AddLight({ cam_pos, 3200.0 * p_scale });
+		scene.AddLight({ target + Vec3d(0.0, 1.2 * d, 0.0), 1200.0 * p_scale });
+	} else {
+		scene.AddLight({ target + Vec3d(1.15 * d, 1.25 * d, 0.75 * d), 4800.0 * p_scale });
+	}
+
+	if (include_pod_lights) {
+		pod.EmitHeadlights(scene);
+	}
+}
+
+} // namespace
+
+void StudioScene::Init(RenderScene& scene) {
+	mtls_ = RegisterStudioMaterials(scene);
+	pod_.RegisterMaterials(scene);
+	pod_.ResetPose(Vec3d(0.0, 2.0, 0.0));
+	gravels_.RegisterMaterials(scene);
+	fumes_.RegisterMaterials(scene);
+}
+
+Bounds3d StudioScene::ComputeAssetBounds(AssetEntry& entry, std::vector<AssetEntry>& all_entries, RenderScene& scene) {
+	EnsureAssetLoaded(entry, scene);
+	if (entry.kind == AssetKind::Pod) {
+		return Bounds3d{ Vec3d(-3.2, 0.0, -2.5), Vec3d(3.2, 5.5, 2.5) };
+	}
+	if (entry.kind == AssetKind::BlockGallery) {
+		std::vector<Triangle> tmp;
+		EmitGalleryTriangles(tmp, all_entries, scene);
+		return ComputeBounds(tmp);
+	}
+	if (entry.kind == AssetKind::Particles3D) {
+		return Bounds3d{ Vec3d(-4.5, 0.0, -4.5), Vec3d(4.5, 8.5, 4.5) };
+	}
+	return entry.bounds.IsValid() ? entry.bounds : Bounds3d{ Vec3d(-3.0, 0.0, -3.0), Vec3d(3.0, 6.0, 3.0) };
+}
+
+void StudioScene::UpdateAnimations(double dt, AssetKind active_kind, const StudioDisplayOptions& opts) {
+	if (active_kind == AssetKind::Pod) {
+		pod_.UpdateShowcase(dt, opts.pod_spin_prop, opts.pod_drill_target,
+			opts.pod_track_speed, opts.pod_facing_left);
+	} else if (active_kind == AssetKind::Particles3D && !opts.particles_paused) {
+		particle_emit_accum_ += dt;
+		while (particle_emit_accum_ >= 0.045) {
+			particle_emit_accum_ -= 0.045;
+			gravels_.Spawn(Vec3d(0.0, 1.1, 0.0),
+				Vec3d(rng_.Range(-3.5, 3.5), rng_.Range(6.5, 11.5), rng_.Range(-3.5, 3.5)), rng_);
+			fumes_.Spawn({
+				Vec3d(0.0, 1.2, 0.0),
+				Vec3d(rng_.Range(-0.8, 0.8), rng_.Range(3.0, 4.8), rng_.Range(-0.8, 0.8)),
+				0.25, 2.4, 0.55, 2.6
+			}, rng_);
+		}
+		gravels_.ResetForces();
+		gravels_.ComputeForces();
+		gravels_.UpdateVelocity(dt);
+		gravels_.UpdatePosition(dt, XYBounds{ -20.0, 20.0, 0.0, 25.0 });
+		fumes_.UpdatePosition(dt);
+	}
+}
+
+void StudioScene::BuildFrame(RenderScene& scene, AssetEntry& active, std::vector<AssetEntry>& all_entries,
+	const Bounds3d& asset_bounds, double asset_radius, const Vec3d& cam_target,
+	const StudioDisplayOptions& opts) {
+	EmitStudioLights(scene, opts.light_preset, cam_target, asset_radius,
+		scene.Camera().position, active.kind == AssetKind::Pod, pod_);
+
+	if (opts.show_floor) {
+		EmitStudioFloor(scene.Triangles(), asset_radius, mtls_);
+	}
+
+	if (active.kind == AssetKind::Pod) {
+		pod_.EmitTriangles(scene.Triangles());
+	} else if (active.kind == AssetKind::ObjModel) {
+		if (opts.use_mtl || !active.has_mtl) {
+			scene.Triangles().insert(scene.Triangles().end(), active.mesh_tris.begin(), active.mesh_tris.end());
+		} else {
+			for (Triangle t : active.mesh_tris) {
+				t.material_id = 0;
+				scene.Triangles().push_back(t);
+			}
+		}
+	} else if (active.kind == AssetKind::BlockGallery) {
+		EmitGalleryTriangles(scene.Triangles(), all_entries, scene);
+	} else if (active.kind == AssetKind::BlockCube) {
+		scene.Triangles().insert(scene.Triangles().end(), active.mesh_tris.begin(), active.mesh_tris.end());
+	} else if (active.kind == AssetKind::Particles3D) {
+		const auto nozzle = MakeCubeTriangles(Vec3d(0.7, 0.5, 0.7), mtls_.nozzle);
+		EmitTransformedTriangles(scene.Triangles(), nozzle, Translate(Vec3d(0.0, 0.5, 0.0)));
+		gravels_.EmitTriangles(scene.Triangles());
+		fumes_.EmitTriangles(scene.Triangles());
+	}
+
+	if (opts.show_gizmo) {
+		EmitGizmo3D(scene.Triangles(), asset_bounds, asset_radius, mtls_);
+	}
+}
+
+int RunHeadlessVerify(std::vector<AssetEntry>& entries, const std::vector<size_t>& targets, bool enable_sbvh) {
+	RenderScene scene;
+	StudioScene studio;
+	studio.Init(scene);
+	StudioDisplayOptions opts;
+	opts.show_floor = false;
+	opts.show_gizmo = false;
+	studio.UpdateAnimations(0.5, AssetKind::Pod, opts);
+	for (int f = 0; f < 40; ++f) {
+		studio.UpdateAnimations(1.0 / 60.0, AssetKind::Particles3D, opts);
+	}
+
+	BVHBuilder bvh;
+	bvh.enable_sbvh = enable_sbvh;
+	int failures = 0;
+
+	std::cout << "=== Digging Game 4 — Headless 3D Asset Verification (" << targets.size() << " asset(s)) ===\n";
+	for (size_t idx : targets) {
+		AssetEntry& e = entries[idx];
+		scene.BeginFrame();
+		const bool ok = EnsureAssetLoaded(e, scene);
+		if (ok) {
+			const Bounds3d b = studio.ComputeAssetBounds(e, entries, scene);
+			studio.BuildFrame(scene, e, entries, b, 4.0, Vec3d(0.0), opts);
+		}
+
+		const Bounds3d bounds = ComputeBounds(scene.Triangles());
+		bool finite = !scene.Triangles().empty() && bounds.IsValid();
+		for (const Triangle& t : scene.Triangles()) {
+			for (int k = 0; k < 3; ++k) {
+				if (!IsFinite(t.v[k])) { finite = false; break; }
+			}
+			if (!finite) break;
+		}
+
+		int d2 = 0, d4 = 0;
+		bool bvh_ok = false;
+		if (ok && finite) {
+			bvh.Build(scene.Triangles());
+			bvh_ok = bvh.VerifyBVH2(scene.Triangles().size(), d2) &&
+			         bvh.VerifyBVH4(scene.Triangles().size(), d4);
+		}
+
+		const bool pass = ok && finite && bvh_ok;
+		if (!pass) ++failures;
+		const Vec3d sz = bounds.IsValid() ? bounds.Extent() : Vec3d(0.0);
+		std::cout << "  [" << (pass ? "PASS" : "FAIL") << "] #" << e.id
+		          << " [" << e.category << "] " << e.name
+		          << " (" << e.slug << "): tris=" << scene.Triangles().size()
+		          << " bvh4=" << bvh.Nodes4().size() << " depth4=" << d4
+		          << " size=(" << std::fixed << std::setprecision(1)
+		          << sz.x << "x" << sz.y << "x" << sz.z << ")\n";
+	}
+
+	if (failures == 0) {
+		std::cout << "ALL " << targets.size() << " 3D ASSETS VERIFIED!\n";
+		return 0;
+	}
+	std::cerr << failures << " ASSET(S) FAILED VERIFICATION!\n";
+	return 1;
+}
+
+} // namespace viewer
+} // namespace dg4
