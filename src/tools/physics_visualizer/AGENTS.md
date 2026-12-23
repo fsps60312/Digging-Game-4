@@ -13,7 +13,7 @@ Executable target `physics_visualizer` (links `dg4_scenarios` + `dg4_render_gl`)
 - **Interactive 3D Ray-Traced GUI** (default, Windows preview / Linux X11):
   - `[` / `]` or `P` / `N`: Previous / Next scenario (wraps across any count `1..N`)
   - `PageUp` / `PageDown` (or `Tab`): Previous / Next page of 10 scenarios
-  - `1..9`, `0`: Quick-jump to slots `1..10` on the current page | `L`: Print full catalog to console
+  - `1..9`, `0`: Quick-jump to slots `1..10` on the current page | `L`: Print full catalog | `?` (or `/`): Toggle on-screen help overlay (+ print controls to console); `Esc` closes help when open
   - `Space`: Pause/Resume | `E` / `Q`: Single-step (`1/60s` / `1/240s`) | `F2`/`F3`/`F4`: Time scale (`0.1x..2.0x`) | `F5`: Reset scenario
   - `F6`: Toggle genuine 3D physics debug overlay | `F7`: Manual `W/A/S/D` vs Scripted pilot
   - `F8`: 3D Orbit Camera vs Smooth Follow Camera | `T/G/F/H/R/Y` + `Z/X` + `F1`: Camera controls

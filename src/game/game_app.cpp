@@ -9,6 +9,29 @@
 
 namespace dg4 {
 
+namespace {
+
+std::string BuildGameHelpOverlay() {
+	return
+		"# DIGGING GAME 4 - CONTROLS\n"
+		"W / Up Arrow       Propeller thrust (fly upward)\n"
+		"S / Down Arrow     Brake / Dig downward\n"
+		"A / Left Arrow     Drive / Dig left\n"
+		"D / Right Arrow    Drive / Dig right\n"
+		"---\n"
+		"T / G              Camera zoom in / out\n"
+		"F / H              Camera pan left / right\n"
+		"R / Y              Camera pan up / down\n"
+		"Z / X              Decrease / increase FoV\n"
+		"F1                 Reset camera to default\n"
+		"---\n"
+		"? (or /)           Toggle this help overlay\n"
+		"Esc                Close help / Quit game\n"
+		"* Press ? or Esc to close";
+}
+
+} // namespace
+
 PodControlInput GameApp::MapPodControls(const InputState& input) {
 	PodControlInput ctrl;
 	ctrl.thrust = input.IsDown(Key::W) || input.IsDown(Key::Up);
@@ -51,6 +74,7 @@ int GameApp::Run(const AppConfig& config) {
 	auto last_report = last_time;
 	int frame_count = 0;
 	bool first_frame_logged = false;
+	bool show_help = false;
 
 	DG4_LOG_INFO("APP", "Entering main loop (SBVH=", config.enable_sbvh, ")");
 
@@ -58,10 +82,22 @@ int GameApp::Run(const AppConfig& config) {
 		const auto t0 = Clock::now();
 		window_.PollEvents();
 		const auto t1 = Clock::now();
-		if (window_.Input().IsDown(Key::Escape)) {
-			DG4_LOG_INFO("APP", "Escape pressed; closing window");
-			window_.RequestClose();
-			break;
+		if (window_.Input().WasPressed(Key::Slash)) {
+			show_help = !show_help;
+			renderer_.SetOverlayText(show_help ? BuildGameHelpOverlay() : "");
+			if (show_help) {
+				DG4_LOG_INFO("HELP", "Controls: W/A/S/D or Arrows = Fly/Drive/Dig | T/G/F/H/R/Y = Camera | Z/X = FoV | F1 = Reset Camera | ? = Help | Esc = Quit");
+			}
+		}
+		if (window_.Input().WasPressed(Key::Escape)) {
+			if (show_help) {
+				show_help = false;
+				renderer_.SetOverlayText("");
+			} else {
+				DG4_LOG_INFO("APP", "Escape pressed; closing window");
+				window_.RequestClose();
+				break;
+			}
 		}
 		if (window_.ConsumeResized()) {
 			renderer_.Resize(window_.Width(), window_.Height());
@@ -122,7 +158,7 @@ int GameApp::Run(const AppConfig& config) {
 			const double ms = (report_dt * 1000.0) / frame_count;
 			char title_buf[192];
 			std::snprintf(title_buf, sizeof(title_buf),
-				"Digging Game 4 | %.2f ms (%.1f FPS) | %d tris | %d BVH4 | %d substeps",
+				"Digging Game 4 | %.2f ms (%.1f FPS) | %d tris | %d BVH4 | %d substeps | ?=Help",
 				ms, frame_count / report_dt, rstats.triangle_count, rstats.bvh4_node_count, step_stats.substeps);
 			window_.SetTitle(title_buf);
 

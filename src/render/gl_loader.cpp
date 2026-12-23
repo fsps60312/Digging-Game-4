@@ -37,6 +37,7 @@ void   (DG4_GL_APIENTRY* Uniform1i)(GLint, GLint) = nullptr;
 void   (DG4_GL_APIENTRY* Uniform1ui)(GLint, GLuint) = nullptr;
 void   (DG4_GL_APIENTRY* Uniform1f)(GLint, GLfloat) = nullptr;
 void   (DG4_GL_APIENTRY* Uniform3f)(GLint, GLfloat, GLfloat, GLfloat) = nullptr;
+void   (DG4_GL_APIENTRY* Uniform4f)(GLint, GLfloat, GLfloat, GLfloat, GLfloat) = nullptr;
 void   (DG4_GL_APIENTRY* DispatchCompute)(GLuint, GLuint, GLuint) = nullptr;
 void   (DG4_GL_APIENTRY* MemoryBarrier)(GLbitfield) = nullptr;
 void   (DG4_GL_APIENTRY* BindImageTexture)(GLuint, GLuint, GLint, GLboolean, GLint, GLenum, GLenum) = nullptr;
@@ -135,6 +136,7 @@ bool LoadGL43(std::string* out_error) {
 	ok = LoadFn(Uniform1ui,          "glUniform1ui",          out_error) && ok;
 	ok = LoadFn(Uniform1f,           "glUniform1f",           out_error) && ok;
 	ok = LoadFn(Uniform3f,           "glUniform3f",           out_error) && ok;
+	ok = LoadFn(Uniform4f,           "glUniform4f",           out_error) && ok;
 	ok = LoadFn(DispatchCompute,     "glDispatchCompute",     out_error) && ok;
 	ok = LoadFn(MemoryBarrier,       "glMemoryBarrier",       out_error) && ok;
 	ok = LoadFn(BindImageTexture,    "glBindImageTexture",    out_error) && ok;

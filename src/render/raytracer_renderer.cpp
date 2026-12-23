@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 
 namespace dg4 {
 
@@ -34,7 +35,20 @@ bool RaytracerRenderer::Init(int width, int height, const std::string& shader_di
 	glGenTextures(1, &compute_texture_);
 	AllocateOutputTexture(width, height);
 
+	glGenTextures(1, &overlay_texture_);
+	gl::ActiveTexture(gl::kTexture1);
+	glBindTexture(GL_TEXTURE_2D, overlay_texture_);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, gl::kClampToEdge);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, gl::kClampToEdge);
+	const uint8_t zero_px[4] = { 0, 0, 0, 0 };
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, zero_px);
+	gl::ActiveTexture(gl::kTexture0);
+
 	uploaded_texture_version_ = UINT64_MAX;
+	uploaded_overlay_version_ = UINT64_MAX;
 	gl::CheckErrors("RaytracerRenderer::Init");
 	DG4_LOG_INFO("RENDER", "RaytracerRenderer initialized (", width_, "x", height_, ", shaders='", shader_dir, "')");
 	return true;
@@ -46,6 +60,10 @@ void RaytracerRenderer::Shutdown() {
 	if (compute_texture_ != 0) {
 		glDeleteTextures(1, &compute_texture_);
 		compute_texture_ = 0;
+	}
+	if (overlay_texture_ != 0) {
+		glDeleteTextures(1, &overlay_texture_);
+		overlay_texture_ = 0;
 	}
 	if (fullscreen_vao_ != 0 && gl::DeleteVertexArrays) {
 		gl::DeleteVertexArrays(1, &fullscreen_vao_);
@@ -164,13 +182,49 @@ RenderStats RaytracerRenderer::Render(RenderScene& scene, uint32_t frame_random_
 	gl::MemoryBarrier(gl::kShaderImageAccessBarrierBit | gl::kShaderStorageBarrierBit);
 	compute_shader_.Unuse();
 
-	// 4. Blit compute output texture to default framebuffer
+	// 4. Upload on-screen HUD overlay texture only when text changed
+	if (!overlay_.Empty() && overlay_.Version() != uploaded_overlay_version_) {
+		gl::ActiveTexture(gl::kTexture1);
+		glBindTexture(GL_TEXTURE_2D, overlay_texture_);
+		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, overlay_.Width(), overlay_.Height(), 0,
+			GL_RGBA, GL_UNSIGNED_BYTE, overlay_.Pixels().data());
+		uploaded_overlay_version_ = overlay_.Version();
+	}
+
+	// 5. Blit compute output texture (+ optional HUD overlay) to default framebuffer
 	gl::BindFramebuffer(gl::kFramebuffer, 0);
 	glViewport(0, 0, width_, height_);
 	blit_shader_.Use();
 	gl::ActiveTexture(gl::kTexture0);
 	glBindTexture(gl::kTextureRectangle, compute_texture_);
 	gl::Uniform1i(blit_shader_.Uniform("u_rendered_texture"), 0);
+
+	gl::ActiveTexture(gl::kTexture1);
+	glBindTexture(GL_TEXTURE_2D, overlay_texture_);
+	gl::Uniform1i(blit_shader_.Uniform("u_overlay_texture"), 1);
+
+	if (!overlay_.Empty()) {
+		const float ow = static_cast<float>(overlay_.Width());
+		const float oh = static_cast<float>(overlay_.Height());
+		const float fw = static_cast<float>(width_);
+		const float fh = static_cast<float>(height_);
+		float scale = (ow * 2.0f <= fw - 24.0f && oh * 2.0f <= fh - 24.0f) ? 2.0f : 1.0f;
+		if (ow * scale > fw * 0.94f || oh * scale > fh * 0.94f) {
+			scale = std::min((fw * 0.94f) / ow, (fh * 0.94f) / oh);
+		}
+		const float disp_w = ow * scale;
+		const float disp_h = oh * scale;
+		const float x0 = std::floor(0.5f * (fw - disp_w));
+		const float y0 = std::floor(0.5f * (fh - disp_h));
+		gl::Uniform1i(blit_shader_.Uniform("u_has_overlay"), 1);
+		gl::Uniform4f(blit_shader_.Uniform("u_overlay_rect"), x0, y0, disp_w, disp_h);
+	} else {
+		gl::Uniform1i(blit_shader_.Uniform("u_has_overlay"), 0);
+		gl::Uniform4f(blit_shader_.Uniform("u_overlay_rect"), 0.0f, 0.0f, 1.0f, 1.0f);
+	}
+	gl::ActiveTexture(gl::kTexture0);
+
 	gl::BindVertexArray(fullscreen_vao_);
 	glDrawArrays(GL_TRIANGLES, 0, 3);
 	gl::BindVertexArray(0);

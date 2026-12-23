@@ -54,6 +54,7 @@ void PrintControlsLegend(const std::vector<size_t>& active_indices) {
 	          << "  PageUp / PageDn  Previous / Next page of 10 scenarios (or Tab for next page)\n"
 	          << "  1..9, 0          Quick-jump to slot 1..10 on current page\n"
 	          << "  L                Print full scenario list to console\n"
+	          << "  ? (or /)         Toggle on-screen help overlay (+ print controls to console)\n"
 	          << "  Space            Pause / Resume\n"
 	          << "  E / Q            Single-step 1/60s (E) or micro-step 1/240s (Q) while paused\n"
 	          << "  F2 / F3 / F4     Time scale slower / faster (0.1x..2.0x) / reset 1.0x\n"
@@ -62,7 +63,38 @@ void PrintControlsLegend(const std::vector<size_t>& active_indices) {
 	          << "  F7               Toggle Manual Pilot (W/A/S/D) vs Scripted Scenario\n"
 	          << "  F8               Toggle 3D Orbit Camera vs Smooth Follow Camera\n"
 	          << "  T/G/F/H/R/Y      Camera move (Follow) or Zoom/Yaw/Pitch (Orbit)\n"
-	          << "  Z / X            Adjust FoV | F1 Reset Camera | Esc Quit\n\n";
+	          << "  Z / X            Adjust FoV | F1 Reset Camera | Esc Close Help / Quit\n\n";
+}
+
+std::string BuildVisualizerHelpOverlay(const std::vector<size_t>& active_indices, size_t active_pos, size_t page_size) {
+	const auto& all = GetAllPhysicsScenarios();
+	const auto& sc = all[active_indices[active_pos]];
+	const size_t total = active_indices.size();
+	const size_t page = active_pos / page_size + 1;
+	const size_t total_pages = (total + page_size - 1) / page_size;
+
+	std::string s;
+	s += "# PHYSICS VISUALIZER HELP  (#" + std::to_string(sc.id) + "/" + std::to_string(total) + " " + sc.name + ")\n";
+	s += "[ / ] or P / N     Previous / Next scenario (wraps 1.." + std::to_string(total) + ")\n";
+	s += "PgUp / PgDn / Tab  Previous / Next page (Page " + std::to_string(page) + "/" + std::to_string(total_pages) + ")\n";
+	s += "1..9, 0            Quick-jump to slot 1..10 on current page\n";
+	s += "L                  Print full scenario catalog to console\n";
+	s += "---\n";
+	s += "Space              Pause / Resume simulation\n";
+	s += "E / Q              Single-step 1/60s (E) or 1/240s (Q) paused\n";
+	s += "F2 / F3 / F4       Time scale slower / faster / reset 1.0x\n";
+	s += "F5                 Reset active scenario\n";
+	s += "---\n";
+	s += "F6                 Toggle 3D physics debug overlay\n";
+	s += "F7                 Toggle Manual (W/A/S/D) vs Scripted pilot\n";
+	s += "F8                 Toggle 3D Orbit vs Smooth Follow camera\n";
+	s += "T/G F/H R/Y Z/X    Camera zoom / orbit-pan / pitch / FoV\n";
+	s += "F1                 Reset camera view\n";
+	s += "---\n";
+	s += "? (or /)           Toggle this help overlay\n";
+	s += "Esc                Close help / Quit visualizer\n";
+	s += "* Category: " + sc.category + " | Press ? or Esc to close";
+	return s;
 }
 
 int RunHeadlessSuite(const std::string& asset_dir, const std::vector<size_t>& indices) {
@@ -233,6 +265,7 @@ int main(int argc, char** argv) {
 		bool evaluated = false;
 		bool eval_passed = false;
 		std::string eval_summary;
+		bool show_help = false;
 
 		size_t active_pos = start_pos;
 		constexpr size_t kPageSize = 10;
@@ -248,6 +281,9 @@ int main(int argc, char** argv) {
 			orbit_yaw = 0.0;
 			orbit_pitch = 0.12;
 			orbit_dist = 32.0;
+			if (show_help) {
+				renderer.SetOverlayText(BuildVisualizerHelpOverlay(active_indices, active_pos, kPageSize));
+			}
 			const auto& sc = runner.ActiveScenario();
 			DG4_LOG_INFO("SCENARIO", "Loaded #", sc.id, "/", active_indices.size(),
 				" [", sc.category, "] '", sc.name, "' (", sc.slug, "): ", sc.description);
@@ -264,9 +300,14 @@ int main(int argc, char** argv) {
 			window.PollEvents();
 			const InputState& in = window.Input();
 
-			if (in.IsDown(Key::Escape)) {
-				window.RequestClose();
-				break;
+			if (in.WasPressed(Key::Escape)) {
+				if (show_help) {
+					show_help = false;
+					renderer.SetOverlayText("");
+				} else {
+					window.RequestClose();
+					break;
+				}
 			}
 			if (window.ConsumeResized()) {
 				renderer.Resize(window.Width(), window.Height());
@@ -308,6 +349,14 @@ int main(int argc, char** argv) {
 
 			if (in.WasPressed(Key::L)) {
 				PrintScenarioList(active_indices, active_pos);
+			}
+			if (in.WasPressed(Key::Slash)) {
+				show_help = !show_help;
+				renderer.SetOverlayText(show_help ? BuildVisualizerHelpOverlay(active_indices, active_pos, kPageSize) : "");
+				if (show_help) {
+					PrintControlsLegend(active_indices);
+					DG4_LOG_INFO("VIS", "Help overlay opened (? pressed)");
+				}
 			}
 			if (in.WasPressed(Key::Space)) {
 				paused = !paused;
@@ -417,7 +466,7 @@ int main(int argc, char** argv) {
 					: (evaluated ? (eval_passed ? "PASS" : "FAIL") : "RUN");
 				char title[256];
 				std::snprintf(title, sizeof(title),
-					"[#%d/%zu %s: %s] %s | t=%.2fs/%.1fs | %.2fx %s | %.1f FPS | %d tris | %d sub | %s %s",
+					"[#%d/%zu %s: %s] %s | t=%.2fs/%.1fs | %.2fx %s | %.1f FPS | %d tris | %d sub | %s %s | ?=Help",
 					sc.id, total, sc.category.c_str(), sc.name.c_str(), status_str,
 					runner.Metrics().elapsed, sc.default_duration,
 					kTimeScales[scale_idx], paused ? "PAUSED" : "",

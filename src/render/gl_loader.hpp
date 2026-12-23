@@ -24,7 +24,9 @@ namespace gl {
 
 // GL 4.3 constants used by the engine (avoids GLEW / glext.h dependency)
 constexpr GLenum kTexture0                    = 0x84C0;
+constexpr GLenum kTexture1                    = 0x84C1;
 constexpr GLenum kTextureRectangle            = 0x84F5;
+constexpr GLenum kClampToEdge                 = 0x812F;
 constexpr GLenum kRgba16f                     = 0x881A;
 constexpr GLenum kWriteOnly                   = 0x88B9;
 constexpr GLenum kStaticDraw                  = 0x88E4;
@@ -87,6 +89,7 @@ extern void   (DG4_GL_APIENTRY* Uniform1i)(GLint location, GLint v0);
 extern void   (DG4_GL_APIENTRY* Uniform1ui)(GLint location, GLuint v0);
 extern void   (DG4_GL_APIENTRY* Uniform1f)(GLint location, GLfloat v0);
 extern void   (DG4_GL_APIENTRY* Uniform3f)(GLint location, GLfloat v0, GLfloat v1, GLfloat v2);
+extern void   (DG4_GL_APIENTRY* Uniform4f)(GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3);
 extern void   (DG4_GL_APIENTRY* DispatchCompute)(GLuint num_groups_x, GLuint num_groups_y, GLuint num_groups_z);
 extern void   (DG4_GL_APIENTRY* MemoryBarrier)(GLbitfield barriers);
 extern void   (DG4_GL_APIENTRY* BindImageTexture)(GLuint unit, GLuint texture, GLint level,

@@ -12,6 +12,7 @@ CORE_SRCS := \
 
 RENDER_CPU_SRCS := \
 	src/render/bvh_builder.cpp \
+	src/render/hud_overlay.cpp \
 	src/render/render_scene.cpp
 
 SIM_SRCS := \

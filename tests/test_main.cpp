@@ -7,6 +7,7 @@
 #include "core/rng.hpp"
 #include "physics/collision2d.hpp"
 #include "render/bvh_builder.hpp"
+#include "render/hud_overlay.hpp"
 #include "render/render_scene.hpp"
 #include "scenarios/debug_overlay.hpp"
 #include "scenarios/scenario.hpp"
@@ -428,6 +429,43 @@ void TestAllPhysicsScenarios() {
 	std::cout << "  Verified 3D physics debug overlay (" << overlay_tris.size() << " finite 3D tris)\n";
 }
 
+void TestHudOverlay() {
+	std::cout << "[TEST] Headless CPU HUD Overlay Rasterizer...\n";
+	HudOverlay hud;
+	EXPECT_TRUE(hud.Empty());
+	const uint64_t v0 = hud.Version();
+
+	hud.SetText("# HELP\n? / Esc  Toggle help\n---\n* Footer");
+	EXPECT_TRUE(!hud.Empty());
+	EXPECT_TRUE(hud.Width() > 64 && hud.Height() > 32);
+	EXPECT_TRUE(hud.Pixels().size() == static_cast<size_t>(hud.Width()) * static_cast<size_t>(hud.Height()) * 4);
+	EXPECT_TRUE(hud.Version() == v0 + 1);
+
+	// Verify setting identical text does not bump version
+	hud.SetText("# HELP\n? / Esc  Toggle help\n---\n* Footer");
+	EXPECT_TRUE(hud.Version() == v0 + 1);
+
+	// Verify foreground text pixels (alpha == 255) were actually rasterized
+	size_t opaque_fg = 0;
+	for (size_t i = 0; i < hud.Pixels().size(); i += 4) {
+		if (hud.Pixels()[i + 3] == 255) ++opaque_fg;
+	}
+	EXPECT_TRUE(opaque_fg > 100);
+
+	// Verify all printable ASCII characters (0x20..0x7E) rasterize safely
+	std::string all_ascii;
+	for (int ch = 0x20; ch <= 0x7E; ++ch) {
+		all_ascii.push_back(static_cast<char>(ch));
+		if ((ch - 0x20) % 32 == 31) all_ascii.push_back('\n');
+	}
+	hud.SetText(all_ascii);
+	EXPECT_TRUE(!hud.Empty());
+
+	hud.Clear();
+	EXPECT_TRUE(hud.Empty());
+	std::cout << "  Verified HUD overlay rasterizer (" << opaque_fg << " foreground pixels, full ASCII 0x20..0x7E)\n";
+}
+
 } // namespace
 
 int main() {
@@ -435,6 +473,7 @@ int main() {
 	TestFullPerimeterCollision2D();
 	TestPngAndObjLoaders();
 	TestBvh4Parity();
+	TestHudOverlay();
 	TestPhysicsLandingFlightDiggingAnd3DParticles();
 	TestAllPhysicsScenarios();
 

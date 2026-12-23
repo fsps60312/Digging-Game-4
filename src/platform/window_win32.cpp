@@ -88,6 +88,7 @@ Key TranslateWin32Key(WPARAM vk) {
 	case VK_LCONTROL: return Key::LeftCtrl;
 	case VK_OEM_4: return Key::LeftBracket;
 	case VK_OEM_6: return Key::RightBracket;
+	case VK_OEM_2: return Key::Slash;
 	case VK_PRIOR: return Key::PageUp;
 	case VK_NEXT: return Key::PageDown;
 	case VK_LEFT: return Key::Left;

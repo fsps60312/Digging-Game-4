@@ -2,6 +2,7 @@
 
 #include "render/bvh_builder.hpp"
 #include "render/gl_loader.hpp"
+#include "render/hud_overlay.hpp"
 #include "render/render_scene.hpp"
 #include "render/shader.hpp"
 
@@ -33,6 +34,10 @@ public:
 
 	RenderStats Render(RenderScene& scene, uint32_t frame_random_seed);
 
+	// Set or clear (empty string) the crisp on-screen HUD text overlay composited during blit.
+	void SetOverlayText(const std::string& text) { overlay_.SetText(text); }
+	bool HasOverlay() const { return !overlay_.Empty(); }
+
 	BVHBuilder& Bvh() { return bvh_; }
 
 private:
@@ -46,6 +51,7 @@ private:
 	BVHBuilder bvh_;
 
 	GLuint compute_texture_ = 0;
+	GLuint overlay_texture_ = 0;
 	GLuint fullscreen_vao_ = 0;
 
 	GLuint tri_geom_ssbo_ = 0;
@@ -56,6 +62,8 @@ private:
 	GLuint bvh_ssbo_ = 0;
 
 	uint64_t uploaded_texture_version_ = UINT64_MAX;
+	uint64_t uploaded_overlay_version_ = UINT64_MAX;
+	HudOverlay overlay_;
 
 	// Persistent CPU staging buffers (zero per-frame heap churn)
 	std::vector<TriangleGeomData> staged_geom_;
