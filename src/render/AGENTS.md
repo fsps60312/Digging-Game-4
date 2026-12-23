@@ -1,0 +1,28 @@
+---
+description: Split CPU BVH4/RenderScene and OpenGL 4.3 Compute Ray Tracer architecture in src/render/.
+---
+
+# `src/render/` — BVH4 Builder, RenderScene & OpenGL 4.3 Ray Tracer
+
+Intentionally split into two libraries so headless tests and CPU tools never link OpenGL:
+
+## 1. `dg4_render_cpu` (Zero OpenGL / Window Dependencies)
+
+- `bvh_builder.{hpp,cpp}`: Instance-based `BVHBuilder` (reusable scratch buffers, zero globals) building a 32B binary SBVH/SAH tree and collapsing it SAH-optimally into 64B conservative-FP16 SoA `BVH4NodeData` nodes. Includes `VerifyBVH2()`, `VerifyBVH4()`, and CPU reference `TraceRayBVH4()` for headless parity testing.
+- `render_scene.{hpp,cpp}`: Owns persistent `Material` table, flattened RGBA32F texture atlas (`LoadTexture()` via `png_decoder`), per-frame `triangles`, `lights`, `CameraState`, and `PackGpuBuffers()`.
+
+## 2. `dg4_render_gl` (OpenGL 4.3 Core Backend)
+
+- `gl_loader.{hpp,cpp}`: Zero-GLEW dynamic loader resolving only required GL 4.3 Core symbols (`dg4::gl::*`) via `wglGetProcAddress`/`opengl32.dll` (Win32) or `glXGetProcAddressARB`/`dlsym` (Linux), plus `GL_KHR_debug` callback, `PrintDeviceInfo()`, and `CheckErrors()`.
+- `shader.{hpp,cpp}`: RAII `ShaderProgram` for compute and graphics pipelines with full compile/link log diagnostics.
+- `raytracer_renderer.{hpp,cpp}`: RAII SSBO/texture/VAO management, persistent CPU staging vectors (zero per-frame heap churn), compute dispatch, fullscreen triangle blit, and resize support.
+
+## Strict ABI & Performance Invariants
+
+- Struct sizes enforced by `static_assert` MUST stay synchronized with `shaders/raytrace.comp`:
+  - `TriangleGeomData` = 36 B (`binding = 0`)
+  - `GpuMaterialData` = 64 B (`binding = 1`)
+  - `BVH4NodeData` = 64 B (`binding = 4`)
+  - `TriangleAttrData` = 32 B (`binding = 5`, carries `alpha_scale` in its final 4 bytes)
+- Only re-upload the texture SSBO (`binding = 2`) when `scene.TextureVersion()` changes.
+- Reusing `dg4_render_gl` + `dg4_platform` + `dg4_core` is the intended foundation for future standalone asset viewers.
