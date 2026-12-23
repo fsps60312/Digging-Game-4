@@ -13,6 +13,7 @@ class PodPropeller {
 public:
 	explicit PodPropeller(const Mat4d& local_mount);
 
+	void Reset() { omega_ = 0.0; fold_state_ = 0.0; default_fold_state_ = false; }
 	double GetLiftForce(const RigidBody& body_rb) const;
 	double GetOmega() const { return omega_; }
 	double GetFoldState() const { return fold_state_; }

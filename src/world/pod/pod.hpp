@@ -23,6 +23,10 @@ public:
 
 	void RegisterMaterials(RenderScene& scene);
 
+	// Resets body, tracks, propeller, drill, and digging state cleanly to an arbitrary initial pose.
+	void ResetPose(const Vec3d& pos, const Vec3d& vel = Vec3d(0.0),
+		double theta = 0.0, double omega = 0.0, bool facing_left = false);
+
 	// 4-phase adaptive physics interface
 	void ResetForces();
 	void ComputeForces(const PodControlInput& input);
@@ -43,6 +47,9 @@ public:
 	bool IsOnGround() const;
 	bool IsStableOnGround() const;
 	bool IsDigging() const { return digging_cell_.has_value(); }
+	std::optional<Vec2i> DiggingCell() const { return digging_cell_; }
+	Vec3d TotalForce() const;
+	void CollectGearDebugSamples(std::vector<GearDebugSample>& out) const;
 	double PropellerOmega() const { return propeller_.GetOmega(); }
 	double PropellerFoldState() const { return propeller_.GetFoldState(); }
 	double DrillFoldState() const { return drill_.GetFoldState(); }

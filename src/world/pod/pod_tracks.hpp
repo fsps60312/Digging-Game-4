@@ -19,10 +19,20 @@ struct PodPoseRef {
 	Mat4d mat_y;
 };
 
+struct GearDebugSample {
+	Vec3d position{ 0.0, 0.0, 0.0 };
+	Vec3d anchor_position{ 0.0, 0.0, 0.0 };
+	Vec3d react_force{ 0.0, 0.0, 0.0 };
+	double radius = 0.2;
+	bool on_ground = false;
+	bool colliding = false;
+};
+
 class PodTrack {
 public:
 	PodTrack(const Vec3d& offset, const PodPoseRef& initial_pose);
 
+	void ResetToPose(const PodPoseRef& pose, const Vec3d& initial_vel = Vec3d(0.0));
 	void ResetForces();
 	void ComputeForces(const PodPoseRef& pose);
 	double GetMaxSafeDt(double max_dt) const;
@@ -35,6 +45,7 @@ public:
 	bool IsAnyGearOnGround() const;
 	Vec3d GetTotalReactForce(const PodPoseRef& pose) const;
 	std::optional<Vec2i> CollideFrontCell() const;
+	void CollectDebugSamples(const PodPoseRef& pose, std::vector<GearDebugSample>& out) const;
 
 	void EmitTriangles(std::vector<Triangle>& dst, const PodPoseRef& pose, const PodMaterialIds& mtls) const;
 
@@ -77,6 +88,7 @@ class PodTracks {
 public:
 	PodTracks(const Vec3d& offset, const PodPoseRef& initial_pose);
 
+	void ResetToPose(const PodPoseRef& pose, const Vec3d& initial_vel = Vec3d(0.0));
 	void ResetForces();
 	void ComputeForces(const PodPoseRef& pose);
 	double GetMaxSafeDt(double max_dt) const;
@@ -88,6 +100,7 @@ public:
 	bool IsOnGround() const;
 	Vec3d GetTotalReactForce(const PodPoseRef& pose) const;
 	std::optional<Vec2i> CollideFrontCell() const;
+	void CollectDebugSamples(const PodPoseRef& pose, std::vector<GearDebugSample>& out) const;
 
 	void EmitTriangles(std::vector<Triangle>& dst, const PodPoseRef& pose, const PodMaterialIds& mtls) const;
 

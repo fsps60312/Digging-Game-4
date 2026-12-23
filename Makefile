@@ -24,6 +24,10 @@ SIM_SRCS := \
 	src/world/pod/pod.cpp \
 	src/world/world.cpp
 
+SCENARIO_SRCS := \
+	src/scenarios/debug_overlay.cpp \
+	src/scenarios/scenarios.cpp
+
 PLATFORM_SRCS := \
 	src/platform/window_x11.cpp
 
@@ -37,20 +41,26 @@ GAME_SRCS := \
 	src/game/game_app.cpp \
 	src/main.cpp
 
+VIS_SRCS := \
+	src/game/camera_controller.cpp \
+	src/tools/physics_visualizer/main.cpp
+
 TEST_SRCS := \
 	tests/test_main.cpp
 
 CORE_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(CORE_SRCS))
 RENDER_CPU_OBJS := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(RENDER_CPU_SRCS))
 SIM_OBJS        := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(SIM_SRCS))
+SCENARIO_OBJS   := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(SCENARIO_SRCS))
 PLATFORM_OBJS   := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(PLATFORM_SRCS))
 RENDER_GL_OBJS  := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(RENDER_GL_SRCS))
 GAME_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(GAME_SRCS))
+VIS_OBJS        := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(VIS_SRCS))
 TEST_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(TEST_SRCS))
 
 .PHONY: all test clean
 
-all: $(BUILD_DIR)/digging_game $(BUILD_DIR)/dg4_tests
+all: $(BUILD_DIR)/digging_game $(BUILD_DIR)/physics_visualizer $(BUILD_DIR)/dg4_tests
 
 $(BUILD_DIR)/%.o: %.cpp
 	@mkdir -p $(dir $@)
@@ -63,6 +73,9 @@ $(BUILD_DIR)/libdg4_render_cpu.a: $(RENDER_CPU_OBJS)
 	ar rcs $@ $^
 
 $(BUILD_DIR)/libdg4_sim.a: $(SIM_OBJS)
+	ar rcs $@ $^
+
+$(BUILD_DIR)/libdg4_scenarios.a: $(SCENARIO_OBJS)
 	ar rcs $@ $^
 
 $(BUILD_DIR)/libdg4_platform.a: $(PLATFORM_OBJS)
@@ -79,7 +92,17 @@ $(BUILD_DIR)/digging_game: $(GAME_OBJS) \
 	$(BUILD_DIR)/libdg4_core.a
 	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
 
+$(BUILD_DIR)/physics_visualizer: $(VIS_OBJS) \
+	$(BUILD_DIR)/libdg4_scenarios.a \
+	$(BUILD_DIR)/libdg4_sim.a \
+	$(BUILD_DIR)/libdg4_render_gl.a \
+	$(BUILD_DIR)/libdg4_platform.a \
+	$(BUILD_DIR)/libdg4_render_cpu.a \
+	$(BUILD_DIR)/libdg4_core.a
+	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
+
 $(BUILD_DIR)/dg4_tests: $(TEST_OBJS) \
+	$(BUILD_DIR)/libdg4_scenarios.a \
 	$(BUILD_DIR)/libdg4_sim.a \
 	$(BUILD_DIR)/libdg4_render_cpu.a \
 	$(BUILD_DIR)/libdg4_core.a

@@ -34,6 +34,16 @@ void World::InitRenderResources(RenderScene& scene, const std::string& asset_dir
 	}
 }
 
+void World::ResetSimulation(uint64_t rng_seed) {
+	rng_.Seed(rng_seed);
+	gravels_.Clear();
+	fumes_.Clear();
+	step_events_.Clear();
+	last_frame_events_.Clear();
+	pod_.Stats() = PodStats{};
+	pod_.ResetPose(Vec3d(0.0, 0.0, 0.0));
+}
+
 StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, const XYBounds& cull_bounds) {
 	StepStats stats;
 	last_frame_events_.Clear();

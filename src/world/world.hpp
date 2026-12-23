@@ -27,6 +27,8 @@ public:
 	explicit World(uint64_t rng_seed = 0x20261223CAFEBABEULL);
 
 	void InitRenderResources(RenderScene& scene, const std::string& asset_dir = "assets");
+	void ResetSimulation(uint64_t rng_seed = 0x20261223CAFEBABEULL);
+	void ClearProps() { props_.clear(); }
 
 	// Advances physics using CSRT's 4-phase adaptive substep loop.
 	StepStats Advance(double frame_dt_seconds, const PodControlInput& input, const XYBounds& cull_bounds);

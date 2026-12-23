@@ -81,6 +81,26 @@ PodTrack::PodTrack(const Vec3d& offset, const PodPoseRef& initial_pose) {
 	tooth_tris_ = MakeCubeTriangles(Vec3d(0.1, 0.1, 0.1), 0);
 }
 
+void PodTrack::ResetToPose(const PodPoseRef& pose, const Vec3d& initial_vel) {
+	track_cycle_speed_ = 0.0;
+	track_cycle_position_ = 0.0;
+	for (auto& g : gears_) {
+		g.rb.ResetForces();
+		g.rb.position = g.GetDefaultPosition(pose);
+		g.rb.prev_position = g.rb.position;
+		g.rb.velocity = initial_vel;
+		g.rb.prev_velocity = initial_vel;
+		g.rb.theta = 0.0;
+		g.rb.prev_theta = 0.0;
+		g.rb.omega = 0.0;
+		g.rb.prev_omega = 0.0;
+		g.pre_matrix_y = pose.mat_y;
+		g.on_ground_countdown = 0.0;
+		g.back_to_track_dv = 0.0;
+		g.collided_cell.reset();
+	}
+}
+
 void PodTrack::ResetForces() {
 	for (auto& g : gears_) {
 		g.rb.ResetForces();
@@ -245,6 +265,19 @@ std::optional<Vec2i> PodTrack::CollideFrontCell() const {
 	return gears_[front_gear_index_].collided_cell;
 }
 
+void PodTrack::CollectDebugSamples(const PodPoseRef& pose, std::vector<GearDebugSample>& out) const {
+	for (const auto& g : gears_) {
+		GearDebugSample s;
+		s.position = g.rb.position;
+		s.anchor_position = g.GetDefaultPosition(pose);
+		s.react_force = g.GetReactForce(pose);
+		s.radius = g.radius;
+		s.on_ground = (g.on_ground_countdown > 0.0);
+		s.colliding = g.collided_cell.has_value();
+		out.push_back(s);
+	}
+}
+
 Vec3d PodTrack::GearToSubchainVector(const Gear& a, const Gear& b, const Mat4d& mat_y) {
 	const double dist = Distance(a.rb.position, b.rb.position);
 	if (dist <= 1e-12) return Vec3d(0.0);
@@ -335,6 +368,11 @@ PodTracks::PodTracks(const Vec3d& offset, const PodPoseRef& initial_pose)
 	: left_track_(offset + Vec3d(0.0, 0.0, -(2.5 + 1.0) * 0.5), initial_pose),
 	  right_track_(offset + Vec3d(0.0, 0.0, (2.5 + 1.0) * 0.5), initial_pose) {}
 
+void PodTracks::ResetToPose(const PodPoseRef& pose, const Vec3d& initial_vel) {
+	left_track_.ResetToPose(pose, initial_vel);
+	right_track_.ResetToPose(pose, initial_vel);
+}
+
 void PodTracks::ResetForces() {
 	left_track_.ResetForces();
 	right_track_.ResetForces();
@@ -379,6 +417,11 @@ std::optional<Vec2i> PodTracks::CollideFrontCell() const {
 	const auto r = right_track_.CollideFrontCell();
 	if (l.has_value() && r.has_value() && *l == *r) return r;
 	return std::nullopt;
+}
+
+void PodTracks::CollectDebugSamples(const PodPoseRef& pose, std::vector<GearDebugSample>& out) const {
+	left_track_.CollectDebugSamples(pose, out);
+	right_track_.CollectDebugSamples(pose, out);
 }
 
 void PodTracks::EmitTriangles(std::vector<Triangle>& dst, const PodPoseRef& pose, const PodMaterialIds& mtls) const {

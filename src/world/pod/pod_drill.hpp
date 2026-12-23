@@ -13,6 +13,7 @@ class PodDrill {
 public:
 	PodDrill(double radius, int blade_count, const Mat4d& local_mount);
 
+	void Reset() { fold_state_ = 0.0; fold_target_ = 0.0; }
 	void SetFoldTarget(double target) { fold_target_ = target; }
 	double GetFoldState() const { return fold_state_; }
 

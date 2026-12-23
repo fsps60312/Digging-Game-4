@@ -94,6 +94,30 @@ void Pod::RegisterMaterials(RenderScene& scene) {
 	mtls_.track_tooth = scene.RegisterMaterial("pod_track_tooth", tooth_mtl);
 }
 
+void Pod::ResetPose(const Vec3d& pos, const Vec3d& vel, double theta, double omega, bool facing_left) {
+	body_rb_.ResetForces();
+	body_rb_.mass = stats_.body_mass;
+	body_rb_.position = Vec3d(pos.x, pos.y, 0.0);
+	body_rb_.prev_position = body_rb_.position;
+	body_rb_.velocity = Vec3d(vel.x, vel.y, 0.0);
+	body_rb_.prev_velocity = body_rb_.velocity;
+	body_rb_.theta = theta;
+	body_rb_.prev_theta = theta;
+	body_rb_.omega = omega;
+	body_rb_.prev_omega = omega;
+
+	rotation_y_ = facing_left ? constants::kPi : 0.0;
+	desired_rotation_y_ = rotation_y_;
+	on_ground_counter_ = 0.0;
+	digging_cell_.reset();
+	gravel_accum_ = 0.0;
+	fume_accum_ = 0.0;
+
+	propeller_.Reset();
+	drill_.Reset();
+	tracks_.ResetToPose(CurrentPose(), body_rb_.velocity);
+}
+
 Mat4d Pod::MatrixT() const { return Translate(body_rb_.position); }
 Mat4d Pod::MatrixZ() const { return Rotate(Vec3d(0.0, 0.0, 1.0), body_rb_.theta); }
 Mat4d Pod::MatrixY() const { return Rotate(Vec3d(0.0, -1.0, 0.0), rotation_y_); }
@@ -112,10 +136,18 @@ bool Pod::IsOnGround() const {
 
 bool Pod::IsStableOnGround() const {
 	if (!IsOnGround()) return false;
-	const Vec3d total_force = GetBodyExternalForce() + tracks_.GetTotalReactForce(CurrentPose());
+	const Vec3d total_force = TotalForce();
 	if (Length(total_force) > 2.0) return false;
 	if (Length(body_rb_.velocity) > 1.0) return false;
 	return true;
+}
+
+Vec3d Pod::TotalForce() const {
+	return GetBodyExternalForce() + tracks_.GetTotalReactForce(CurrentPose());
+}
+
+void Pod::CollectGearDebugSamples(std::vector<GearDebugSample>& out) const {
+	tracks_.CollectDebugSamples(CurrentPose(), out);
 }
 
 double Pod::GetCorrectiveAlpha() const {

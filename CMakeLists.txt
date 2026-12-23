@@ -65,9 +65,18 @@ add_library(dg4_render_gl STATIC
 target_link_libraries(dg4_render_gl PUBLIC dg4_render_cpu dg4_platform)
 
 # ---------------------------------------------------------------------------
+# 6. dg4_scenarios — Headless physics test scenarios & 3D debug overlay
+# ---------------------------------------------------------------------------
+add_library(dg4_scenarios STATIC
+	src/scenarios/debug_overlay.cpp
+	src/scenarios/scenarios.cpp
+)
+target_link_libraries(dg4_scenarios PUBLIC dg4_sim)
+
+# ---------------------------------------------------------------------------
 # Compiler warnings
 # ---------------------------------------------------------------------------
-foreach(tgt dg4_core dg4_render_cpu dg4_sim dg4_platform dg4_render_gl)
+foreach(tgt dg4_core dg4_render_cpu dg4_sim dg4_scenarios dg4_platform dg4_render_gl)
 	if(MSVC)
 		target_compile_options(${tgt} PRIVATE /W4 /MP)
 	else()
@@ -93,12 +102,27 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
-# Executable 2: dg4_tests (headless — zero GL/window dependencies)
+# Executable 2: physics_visualizer (3D interactive + --headless scenario runner)
+# ---------------------------------------------------------------------------
+add_executable(physics_visualizer
+	src/game/camera_controller.cpp
+	src/tools/physics_visualizer/main.cpp
+)
+target_link_libraries(physics_visualizer PRIVATE dg4_scenarios dg4_render_gl)
+if(MSVC)
+	target_compile_options(physics_visualizer PRIVATE /W4 /MP)
+	set_target_properties(physics_visualizer PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+else()
+	target_compile_options(physics_visualizer PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+# ---------------------------------------------------------------------------
+# Executable 3: dg4_tests (headless — zero GL/window dependencies)
 # ---------------------------------------------------------------------------
 add_executable(dg4_tests
 	tests/test_main.cpp
 )
-target_link_libraries(dg4_tests PRIVATE dg4_sim dg4_render_cpu dg4_core)
+target_link_libraries(dg4_tests PRIVATE dg4_scenarios dg4_sim dg4_render_cpu dg4_core)
 if(MSVC)
 	target_compile_options(dg4_tests PRIVATE /W4 /MP)
 else()

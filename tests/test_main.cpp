@@ -7,6 +7,8 @@
 #include "core/rng.hpp"
 #include "render/bvh_builder.hpp"
 #include "render/render_scene.hpp"
+#include "scenarios/debug_overlay.hpp"
+#include "scenarios/scenario.hpp"
 #include "world/world.hpp"
 
 #include <cmath>
@@ -327,6 +329,38 @@ void TestPhysicsLandingFlightDiggingAnd3DParticles() {
 	          << " | translucent 3D fume tris=" << translucent_fume_tris << "\n";
 }
 
+void TestAllPhysicsScenarios() {
+	std::cout << "[TEST] Shared Physics Simulation Scenarios (8 Scenarios + 3D Debug Overlay)...\n";
+	RenderScene scene;
+	PhysicsDebugOverlay overlay;
+	overlay.RegisterMaterials(scene);
+
+	const auto& all = GetAllPhysicsScenarios();
+	EXPECT_TRUE(all.size() == 8);
+	for (size_t i = 0; i < all.size(); ++i) {
+		std::string report;
+		const bool ok = RunScenarioHeadless(i, scene, "assets", report);
+		std::cout << "  " << report << "\n";
+		EXPECT_TRUE(ok);
+	}
+
+	// Verify 3D debug overlay emits finite 3D triangles for a live world
+	World w(123);
+	w.InitRenderResources(scene, "assets");
+	ScenarioRunner runner;
+	runner.LoadScenario(3, w); // Seam-Edge Vertical Dig
+	for (int f = 0; f < 100; ++f) {
+		runner.Step(1.0 / 60.0, w, XYBounds{ -80, 80, -80, 80 });
+	}
+	std::vector<Triangle> overlay_tris;
+	overlay.EmitTriangles(overlay_tris, w);
+	EXPECT_TRUE(overlay_tris.size() > 100);
+	for (const Triangle& t : overlay_tris) {
+		for (int k = 0; k < 3; ++k) EXPECT_TRUE(IsFinite(t.v[k]));
+	}
+	std::cout << "  Verified 3D physics debug overlay (" << overlay_tris.size() << " finite 3D tris)\n";
+}
+
 } // namespace
 
 int main() {
@@ -334,6 +368,7 @@ int main() {
 	TestPngAndObjLoaders();
 	TestBvh4Parity();
 	TestPhysicsLandingFlightDiggingAnd3DParticles();
+	TestAllPhysicsScenarios();
 
 	if (g_failures == 0) {
 		std::cout << "\nALL HEADLESS TESTS PASSED!\n";
