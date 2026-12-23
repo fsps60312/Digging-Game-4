@@ -374,6 +374,73 @@ std::vector<PhysicsScenario> BuildScenarios() {
 		}
 	});
 
+	// ------------------------------------------------------------------------
+	// 12. Incredibly High-Speed Impact (Hypersonic Anti-Tunneling Stress)
+	// ------------------------------------------------------------------------
+	add(PhysicsScenario{
+		0, "hypersonic-impact", "Collision",
+		"Incredibly High-Speed Impact",
+		"Launches pod at vx=+150 (25 blocks/s) into a solid wall to stress-test adaptive dt & zero tunneling.",
+		3.0, 1212,
+		[](World& w) {
+			w.Terrain().SetGenerator([](int32_t x, int32_t y) -> uint16_t {
+				if (y <= -5 || y >= 15) return 1;
+				if (x <= -20 || x >= 6) return 1; // Solid wall face at x = 6 * 6.0 = 36.0
+				return 0;
+			});
+			w.PlayerPod().ResetPose(Vec3d(-30.0, -8.0, 0.0), Vec3d(150.0, 5.0, 0.0), 0.2, 0.0);
+		},
+		[](double /*t*/, const World&) { return PodControlInput{}; },
+		[](const World& w, const ScenarioMetrics& m, std::string& out) {
+			const auto& p = w.PlayerPod().Body().position;
+			// Wall face is at x = 36.0; pod body radius is 1.5 -> must NEVER tunnel past x = 35.5
+			const bool no_tunnel = (m.max_x < 35.5) && (m.min_x > -120.5) && (p.y > -25.0);
+			const bool bounced = (p.x < m.max_x - 3.0);
+			const bool ok = m.all_finite && no_tunnel && bounced && m.pod_impacts >= 1 && m.min_dt < 5e-4;
+			std::ostringstream oss;
+			oss << "peak_v=" << m.peak_speed << " max_x=" << m.max_x << " (<36 wall) end_x=" << p.x
+			    << " impacts=" << m.pod_impacts << " min_dt=" << m.min_dt << " substeps=" << m.total_substeps;
+			out = oss.str();
+			return ok;
+		}
+	});
+
+	// ------------------------------------------------------------------------
+	// 13. High-Speed 1-Block Hole Crossing
+	// ------------------------------------------------------------------------
+	add(PhysicsScenario{
+		0, "high-speed-gap-jump", "Tracks",
+		"High-Speed 1-Block Gap Run",
+		"Pod rockets across flat ground at vx=+35 right over a 1-block wide chasm onto the far side.",
+		3.5, 1313,
+		[](World& w) {
+			w.Terrain().SetGenerator([](int32_t x, int32_t y) -> uint16_t {
+				if (y <= -10 || x <= -15 || x >= 20) return 1;
+				// Flat runway at y = -5..-9 with a deep 1-block wide hole at x == 0 (world x in [0, 6])
+				if (y <= -5 && x != 0) return 1;
+				return 0;
+			});
+			// Start on left runway moving fast rightward toward the 1-block hole [0, 6]
+			w.PlayerPod().ResetPose(Vec3d(-24.0, -22.05, 0.0), Vec3d(35.0, 0.0, 0.0), 0.0, 0.0);
+		},
+		[](double t, const World&) {
+			PodControlInput c;
+			c.right = (t < 2.2);
+			return c;
+		},
+		[](const World& w, const ScenarioMetrics& m, std::string& out) {
+			const auto& p = w.PlayerPod().Body().position;
+			// Must clear the 1-block hole [0, 6] completely and keep rolling on the right runway (y >= -24.0)
+			const bool cleared_gap = (p.x > 18.0) && (m.min_y > -24.0) && (p.y > -24.0);
+			const bool ok = m.all_finite && cleared_gap && m.ever_on_ground;
+			std::ostringstream oss;
+			oss << "x=-24->" << p.x << " min_y=" << m.min_y << " end_y=" << p.y
+			    << " peak_v=" << m.peak_speed << " ground=" << w.PlayerPod().IsOnGround();
+			out = oss.str();
+			return ok;
+		}
+	});
+
 	return list;
 }
 
