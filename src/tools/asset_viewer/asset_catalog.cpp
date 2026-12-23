@@ -75,7 +75,8 @@ bool EnsureAssetLoaded(AssetEntry& entry, RenderScene& scene) {
 			const ObjMaterialDef& src = mesh.materials[i];
 			Material dst;
 			dst.diffuse = src.diffuse;
-			dst.ambient = (Length(src.ambient) > 1e-4f) ? src.ambient : (src.diffuse * 0.45f);
+			const bool white_ka = (src.ambient.x >= 0.99f && src.ambient.y >= 0.99f && src.ambient.z >= 0.99f);
+			dst.ambient = (!white_ka && Length(src.ambient) > 1e-4f) ? src.ambient : (src.diffuse * 0.40f);
 			dst.specular = src.specular;
 			dst.specular_exp = std::max(1.0f, src.specular_exp);
 			dst.alpha = Clamp(src.alpha, 0.05f, 1.0f);
@@ -312,6 +313,7 @@ void PrintControlsLegend(const std::vector<AssetEntry>& entries) {
 	          << "  F2 / F3 / F4 / F7  Pod propeller / drill fold / tracks / facing (F2 pauses particles)\n"
 	          << "  F8                 Cycle Pod livery (Deep-Earth Rig / Cobalt Vanguard / Crimson Rescue)\n"
 	          << "  F5 / F6            Toggle studio floor plinth / 3D axes & AABB gizmo\n"
+	          << "  F12                Save ray-traced PNG screenshot (<slug>_snapshot.png)\n"
 	          << "  Esc                Close help overlay / Quit\n\n";
 }
 
@@ -338,6 +340,7 @@ std::string BuildAssetHelpOverlay(const std::vector<AssetEntry>& entries, size_t
 	s += "F5 / F6            Studio floor [" + std::string(floor_on ? "ON" : "OFF") + "]  |  3D axes+AABB [" + std::string(gizmo_on ? "ON" : "OFF") + "]\n";
 	s += "F2 / F3 / F4 / F7  Pod prop / drill / tracks / flip (F2=particles)\n";
 	s += "F8                 Cycle Pod livery (Amber / Cobalt / Crimson)\n";
+	s += "F12                Save PNG screenshot (<slug>_snapshot.png)\n";
 	s += "---\n";
 	s += "? (or /)  Esc      Toggle this help  |  Close help / Quit\n";
 	s += "* Category: " + e.category + " | Press ? or Esc to close";

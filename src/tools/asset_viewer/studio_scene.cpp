@@ -1,6 +1,9 @@
 #include "tools/asset_viewer/studio_scene.hpp"
 
+#include "assets/png_encoder.hpp"
 #include "render/bvh_builder.hpp"
+#include "render/cpu_raytracer.hpp"
+#include "world/pod/pod_livery.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -122,14 +125,15 @@ void EmitStudioLights(RenderScene& scene, int preset, const Vec3d& target, doubl
 	const double p_scale = (d * d) / 900.0;
 
 	if (preset == 0) {
-		scene.AddLight({ target + Vec3d( 0.85 * d,  0.95 * d,  1.05 * d), 3400.0 * p_scale });
-		scene.AddLight({ target + Vec3d(-1.05 * d,  0.55 * d,  0.65 * d), 1700.0 * p_scale });
-		scene.AddLight({ target + Vec3d( 0.10 * d,  0.80 * d, -1.20 * d), 1500.0 * p_scale });
+		// Balanced studio 3-point rig: rich shading contrast without clipping whites/roofs
+		scene.AddLight({ target + Vec3d( 0.85 * d,  0.95 * d,  1.05 * d), 1450.0 * p_scale });
+		scene.AddLight({ target + Vec3d(-1.05 * d,  0.55 * d,  0.65 * d),  620.0 * p_scale });
+		scene.AddLight({ target + Vec3d( 0.10 * d,  0.80 * d, -1.20 * d),  540.0 * p_scale });
 	} else if (preset == 1) {
-		scene.AddLight({ cam_pos, 3200.0 * p_scale });
-		scene.AddLight({ target + Vec3d(0.0, 1.2 * d, 0.0), 1200.0 * p_scale });
+		scene.AddLight({ cam_pos, 1500.0 * p_scale });
+		scene.AddLight({ target + Vec3d(0.0, 1.2 * d, 0.0), 500.0 * p_scale });
 	} else {
-		scene.AddLight({ target + Vec3d(1.15 * d, 1.25 * d, 0.75 * d), 4800.0 * p_scale });
+		scene.AddLight({ target + Vec3d(1.15 * d, 1.25 * d, 0.75 * d), 2200.0 * p_scale });
 	}
 
 	if (include_pod_lights) {
@@ -288,6 +292,125 @@ int RunHeadlessVerify(std::vector<AssetEntry>& entries, const std::vector<size_t
 	}
 	std::cerr << failures << " ASSET(S) FAILED VERIFICATION!\n";
 	return 1;
+}
+
+int RunRenderToPng(std::vector<AssetEntry>& entries, size_t target_idx, const PngExportOptions& opts) {
+	if (target_idx >= entries.size()) {
+		std::cerr << "Invalid asset index for PNG export.\n";
+		return 1;
+	}
+	AssetEntry& active = entries[target_idx];
+
+	RenderScene scene;
+	StudioScene studio;
+	studio.Init(scene);
+	studio.SetPodLivery(scene, static_cast<PodLivery>(opts.livery_index % static_cast<int>(PodLivery::Count)));
+	studio.UpdateAnimations(0.5, AssetKind::Pod, opts.display);
+	if (active.kind == AssetKind::Particles3D) {
+		for (int f = 0; f < 55; ++f) {
+			studio.UpdateAnimations(1.0 / 60.0, AssetKind::Particles3D, opts.display);
+		}
+	}
+
+	const Bounds3d asset_bounds = studio.ComputeAssetBounds(active, entries, scene);
+	const Vec3d cam_target = asset_bounds.Center();
+	const double asset_radius = std::max(2.0, Length(asset_bounds.Extent()) * 0.5);
+	const double orbit_dist = std::max(5.0, asset_radius * opts.dist_scale);
+	const double fov_rad = Clamp(opts.fov_deg, 20.0, 105.0) * constants::kDegToRad;
+
+	CpuRaytracer raytracer;
+	auto render_angle = [&](double yaw_rad, double pitch_rad, int w, int h, std::vector<uint8_t>& out_rgba) {
+		scene.BeginFrame();
+		const Vec3d offset(
+			orbit_dist * std::cos(pitch_rad) * std::sin(yaw_rad),
+			orbit_dist * std::sin(pitch_rad),
+			orbit_dist * std::cos(pitch_rad) * std::cos(yaw_rad));
+		scene.Camera().position = cam_target + offset;
+		scene.Camera().direction = SafeNormalize(cam_target - scene.Camera().position, Vec3d(0.0, 0.0, -1.0));
+		scene.Camera().up = Vec3d(0.0, 1.0, 0.0);
+		scene.Camera().fov = fov_rad;
+
+		studio.BuildFrame(scene, active, entries, asset_bounds, asset_radius, cam_target, opts.display);
+
+		CpuRenderOptions ropts;
+		ropts.width = w;
+		ropts.height = h;
+		ropts.enable_sbvh = opts.enable_sbvh;
+		ropts.ssaa_2x = opts.ssaa_2x;
+		ropts.sky_gradient = opts.sky_gradient;
+		raytracer.Render(scene, ropts, out_rgba);
+	};
+
+	std::string err;
+	const int out_w = std::max(64, opts.width);
+	const int out_h = std::max(64, opts.height);
+
+	if (!opts.quad_views) {
+		std::vector<uint8_t> rgba;
+		render_angle(opts.yaw_deg * constants::kDegToRad, opts.pitch_deg * constants::kDegToRad, out_w, out_h, rgba);
+		if (!WritePngFile(opts.output_path, out_w, out_h, rgba, &err)) {
+			std::cerr << "Failed to write PNG '" << opts.output_path << "': " << err << "\n";
+			return 1;
+		}
+		std::cout << "Rendered #" << active.id << " " << active.name << " (" << scene.Triangles().size()
+		          << " tris) -> " << opts.output_path << " (" << out_w << "x" << out_h << ")\n";
+		return 0;
+	}
+
+	// 2x2 multi-angle contact sheet: Front, 3/4 Hero, Right Side, Rear-Left Elevated
+	const int tw = std::max(32, out_w / 2);
+	const int th = std::max(32, out_h / 2);
+	const int sheet_w = tw * 2;
+	const int sheet_h = th * 2;
+	std::vector<uint8_t> sheet(static_cast<size_t>(sheet_w) * static_cast<size_t>(sheet_h) * 4u, 255u);
+
+	struct AngleSpec { double yaw; double pitch; int qx; int qy; };
+	const AngleSpec angles[4] = {
+		{   0.0, 10.0, 0, 0 }, // top-left: front
+		{  35.0, 18.0, 1, 0 }, // top-right: 3/4 hero
+		{  90.0, 12.0, 0, 1 }, // bottom-left: right side
+		{ -142.0, 22.0, 1, 1 } // bottom-right: rear-left elevated
+	};
+
+	for (const AngleSpec& a : angles) {
+		std::vector<uint8_t> tile;
+		render_angle(a.yaw * constants::kDegToRad, a.pitch * constants::kDegToRad, tw, th, tile);
+		for (int y = 0; y < th; ++y) {
+			const int dst_y = a.qy * th + y;
+			for (int x = 0; x < tw; ++x) {
+				const int dst_x = a.qx * tw + x;
+				const size_t si = (static_cast<size_t>(y) * static_cast<size_t>(tw) + static_cast<size_t>(x)) * 4u;
+				const size_t di = (static_cast<size_t>(dst_y) * static_cast<size_t>(sheet_w) + static_cast<size_t>(dst_x)) * 4u;
+				sheet[di + 0] = tile[si + 0];
+				sheet[di + 1] = tile[si + 1];
+				sheet[di + 2] = tile[si + 2];
+				sheet[di + 3] = 255u;
+			}
+		}
+	}
+
+	// Crisp 2px slate divider lines between the 4 quadrants
+	for (int x = 0; x < sheet_w; ++x) {
+		for (int dy = -1; dy <= 0; ++dy) {
+			const size_t di = (static_cast<size_t>(th + dy) * static_cast<size_t>(sheet_w) + static_cast<size_t>(x)) * 4u;
+			sheet[di + 0] = 24; sheet[di + 1] = 32; sheet[di + 2] = 44; sheet[di + 3] = 255;
+		}
+	}
+	for (int y = 0; y < sheet_h; ++y) {
+		for (int dx = -1; dx <= 0; ++dx) {
+			const size_t di = (static_cast<size_t>(y) * static_cast<size_t>(sheet_w) + static_cast<size_t>(tw + dx)) * 4u;
+			sheet[di + 0] = 24; sheet[di + 1] = 32; sheet[di + 2] = 44; sheet[di + 3] = 255;
+		}
+	}
+
+	if (!WritePngFile(opts.output_path, sheet_w, sheet_h, sheet, &err)) {
+		std::cerr << "Failed to write PNG '" << opts.output_path << "': " << err << "\n";
+		return 1;
+	}
+	std::cout << "Rendered 4-view sheet #" << active.id << " " << active.name
+	          << " (" << scene.Triangles().size() << " tris) -> " << opts.output_path
+	          << " (" << sheet_w << "x" << sheet_h << ")\n";
+	return 0;
 }
 
 } // namespace viewer

@@ -57,7 +57,24 @@ private:
 	double particle_emit_accum_ = 0.0;
 };
 
+struct PngExportOptions {
+	std::string output_path;
+	int width = 800;
+	int height = 500;
+	bool enable_sbvh = true;
+	bool quad_views = false;   // 2x2 contact sheet: front, 3/4 hero, side, rear-elevated
+	bool ssaa_2x = false;
+	bool sky_gradient = true;
+	double yaw_deg = 31.5;     // default hero 3/4 angle
+	double pitch_deg = 17.2;
+	double dist_scale = 2.55;
+	double fov_deg = 52.0;
+	int livery_index = 0;      // 0=Deep-Earth Rig, 1=Cobalt Vanguard, 2=Crimson Rescue
+	StudioDisplayOptions display;
+};
+
 int RunHeadlessVerify(std::vector<AssetEntry>& entries, const std::vector<size_t>& targets, bool enable_sbvh);
+int RunRenderToPng(std::vector<AssetEntry>& entries, size_t target_idx, const PngExportOptions& opts);
 
 } // namespace viewer
 } // namespace dg4

@@ -9,6 +9,7 @@ Part of `dg4_core` (zero OpenGL or window dependencies; shared by game, tests, a
 ## Components
 
 - `png_decoder.{hpp,cpp}`: Self-contained RFC 2083 + RFC 1950/1951 PNG/zlib/DEFLATE decoder producing top-to-bottom RGBA8 (`ImageRgba8`). Supports bit depths 1/2/4/8/16, color types 0/2/3/4/6, `PLTE`, `tRNS`, and Adam7 interlacing.
+- `png_encoder.{hpp,cpp}`: Self-contained lossless RGBA8 PNG writer using valid zlib stored DEFLATE blocks, IEEE CRC-32, and Adler-32 (pairs with `png_decoder` for round-trip verification and headless screenshot export).
 - `obj_loader.{hpp,cpp}`: Wavefront `.obj` (+ optional `.mtl`) loader supporting negative indices, `v/vt/vn` variants, polygon fan triangulation, and V-axis UV flip (`1.0f - uv.y`) to match top-to-bottom PNG coordinates.
 - `mesh_primitives.{hpp,cpp}`: `Triangle` (`v[3]`, `uv[3]`, `material_id`, `alpha_scale`), `MakeCubeTriangles()`, and `EmitTransformedTriangles()`.
 

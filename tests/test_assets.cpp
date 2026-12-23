@@ -2,7 +2,9 @@
 
 #include "assets/obj_loader.hpp"
 #include "assets/png_decoder.hpp"
+#include "assets/png_encoder.hpp"
 
+#include <cstdio>
 #include <iostream>
 #include <string>
 
@@ -81,6 +83,28 @@ void TestPngAndObjLoaders() {
 	}
 	std::cout << "  Decoded 16 PNGs (50x50 RGBA) + all 5 3D stations (GasStation: "
 	          << gas_station.triangles.size() << " tris + 4 custom multi-MTL stations)\n";
+
+	// Round-trip test for zero-dependency PNG encoder -> decoder
+	{
+		constexpr int kW = 19, kH = 13;
+		std::vector<uint8_t> src(static_cast<size_t>(kW) * static_cast<size_t>(kH) * 4u);
+		for (int y = 0; y < kH; ++y) {
+			for (int x = 0; x < kW; ++x) {
+				const size_t i = (static_cast<size_t>(y) * static_cast<size_t>(kW) + static_cast<size_t>(x)) * 4u;
+				src[i + 0] = static_cast<uint8_t>(x * 13);
+				src[i + 1] = static_cast<uint8_t>(y * 19);
+				src[i + 2] = static_cast<uint8_t>((x + y) * 7);
+				src[i + 3] = 255u;
+			}
+		}
+		const std::string tmp_png = "dg4_roundtrip_test.png";
+		EXPECT_TRUE(WritePngFile(tmp_png, kW, kH, src, &err));
+		ImageRgba8 decoded;
+		EXPECT_TRUE(LoadPngFile(tmp_png, decoded, &err));
+		EXPECT_TRUE(decoded.width == kW && decoded.height == kH);
+		EXPECT_TRUE(decoded.pixels == src);
+		std::remove(tmp_png.c_str());
+	}
 }
 
 } // namespace dg4_test

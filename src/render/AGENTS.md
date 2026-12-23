@@ -9,6 +9,7 @@ Intentionally split into two libraries so headless tests and CPU tools never lin
 ## 1. `dg4_render_cpu` (Zero OpenGL / Window Dependencies)
 
 - `bvh_builder.{hpp,cpp}`: Instance-based `BVHBuilder` (reusable scratch buffers, zero globals) building a 32B binary SBVH/SAH tree and collapsing it SAH-optimally into 64B conservative-FP16 SoA `BVH4NodeData` nodes. Includes `VerifyBVH2()`, `VerifyBVH4()`, and CPU reference `TraceRayBVH4()` for headless parity testing.
+- `cpu_raytracer.{hpp,cpp}`: Multi-threaded headless CPU software BVH4 ray tracer (`CpuRaytracer`) mirroring `shaders/raytrace.comp` (smooth normals, textures, Blinn-Phong lighting, hard shadows, 8-layer translucency + opaque fallback, optional `2×2` SSAA) for GPU-free PNG self-verification.
 - `hud_overlay.{hpp,cpp}`: Zero-dependency CPU RGBA8 panel + 5x7 ASCII bitmap font rasterizer (`HudOverlay`) for crisp on-screen HUD overlays (such as the `?` help card), composited during the fullscreen blit pass.
 - `render_scene.{hpp,cpp}`: Owns persistent `Material` table, flattened RGBA32F texture atlas (`LoadTexture()` via `png_decoder`), per-frame `triangles`, `lights`, `CameraState`, and `PackGpuBuffers()`.
 

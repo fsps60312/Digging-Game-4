@@ -14,6 +14,7 @@ set(DG4_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
 add_library(dg4_core STATIC
 	src/core/log.cpp
 	src/assets/png_decoder.cpp
+	src/assets/png_encoder.cpp
 	src/assets/obj_loader.cpp
 	src/assets/mesh_primitives.cpp
 )
@@ -24,6 +25,7 @@ target_include_directories(dg4_core PUBLIC "${DG4_SRC_DIR}")
 # ---------------------------------------------------------------------------
 add_library(dg4_render_cpu STATIC
 	src/render/bvh_builder.cpp
+	src/render/cpu_raytracer.cpp
 	src/render/hud_overlay.cpp
 	src/render/render_scene.cpp
 )

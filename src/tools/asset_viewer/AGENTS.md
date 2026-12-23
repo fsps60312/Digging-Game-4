@@ -29,7 +29,8 @@ Standalone executable target `asset_viewer` (links `dg4_sim` + `dg4_render_gl` a
   - `L`: Cycle lighting preset (`Studio` / `Headlight` / `Dramatic`) | `M`: Toggle OBJ `.mtl` vs default material
   - `F5`: Studio checkerboard plinth | `F6`: Genuine 3D XYZ axes & AABB wireframe gizmo
   - `?` (or `/`): Toggle on-screen HUD help overlay (+ console controls) | `Esc`: Close help / Quit
-- **Headless CLI Verification** (WSL / CI):
+- **Headless CLI Verification & Self-Inspection PNG Export** (WSL / CI, zero GPU/X11 needed):
   - `./build/make/asset_viewer --list`
   - `./build/make/asset_viewer --headless` (verifies loading, finite coordinates, and BVH2/BVH4 build across all assets)
-  - `./build/make/asset_viewer --headless --obj assets/models/gas_station/GasStation.obj`
+  - `./build/make/asset_viewer --asset pod --render-png out.png --views --ssaa` (renders a genuine CPU BVH4 ray-traced 2×2 multi-angle PNG contact sheet; supports `--yaw`, `--pitch`, `--dist-scale`, `--fov`, `--light 0..2`, `--livery 0..2`, `--no-floor`, `--gizmo`, `--no-mtl`, `--bg-black`, `--width`, `--height`)
+  - Press `F12` in interactive GUI mode to save a ray-traced snapshot `<slug>_snapshot.png`.

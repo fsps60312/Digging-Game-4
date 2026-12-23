@@ -3,6 +3,7 @@
 #include "core/constants.hpp"
 #include "core/log.hpp"
 #include "platform/window.hpp"
+#include "render/cpu_raytracer.hpp"
 #include "render/gl_loader.hpp"
 #include "render/raytracer_renderer.hpp"
 #include "tools/asset_viewer/studio_scene.hpp"
@@ -211,6 +212,20 @@ int RunAssetViewerGui(const ViewerConfig& cfg, std::vector<AssetEntry>& entries)
 				static_cast<uint8_t>(PodLivery::Count));
 			studio.SetPodLivery(scene, next);
 			DG4_LOG_INFO("VIEWER", "Pod livery = ", PodLiveryName(next));
+		}
+		if (in.WasPressed(Key::F12)) {
+			const std::string out_path = entries[active_pos].slug + "_snapshot.png";
+			CpuRenderOptions ropts;
+			ropts.width = window.Width();
+			ropts.height = window.Height();
+			ropts.enable_sbvh = cfg.enable_sbvh;
+			CpuRaytracer snap;
+			std::string snap_err;
+			if (snap.RenderToPng(scene, ropts, out_path, &snap_err)) {
+				DG4_LOG_INFO("VIEWER", "Saved PNG screenshot -> ", out_path);
+			} else {
+				DG4_LOG_ERROR("VIEWER", "Failed to save PNG screenshot: ", snap_err);
+			}
 		}
 
 		const auto now = Clock::now();

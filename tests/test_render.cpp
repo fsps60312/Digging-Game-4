@@ -3,6 +3,7 @@
 #include "assets/obj_loader.hpp"
 #include "core/rng.hpp"
 #include "render/bvh_builder.hpp"
+#include "render/cpu_raytracer.hpp"
 #include "render/hud_overlay.hpp"
 
 #include <iostream>
@@ -131,6 +132,28 @@ void TestHudOverlay() {
 	hud.Clear();
 	EXPECT_TRUE(hud.Empty());
 	std::cout << "  Verified HUD overlay rasterizer (" << opaque_fg << " foreground pixels, full ASCII 0x20..0x7E)\n";
+
+	// Smoke-verify headless CPU BVH4 software ray tracer produces shaded, non-uniform RGBA image
+	RenderScene rt_scene;
+	Material red;
+	red.diffuse = Vec3f(0.9f, 0.2f, 0.15f);
+	red.ambient = red.diffuse * 0.35f;
+	const int32_t red_id = rt_scene.RegisterMaterial("rt_red", red);
+	rt_scene.BeginFrame();
+	rt_scene.Triangles() = MakeCubeTriangles(Vec3d(2.0), red_id);
+	rt_scene.AddLight({ Vec3d(6.0, 6.0, 8.0), 180.0 });
+	rt_scene.Camera().position = Vec3d(4.0, 3.0, 9.0);
+	rt_scene.Camera().direction = SafeNormalize(Vec3d(0.0) - rt_scene.Camera().position);
+	CpuRenderOptions ropts;
+	ropts.width = 64;
+	ropts.height = 48;
+	CpuRaytracer rt;
+	std::vector<uint8_t> rgba;
+	rt.Render(rt_scene, ropts, rgba);
+	EXPECT_TRUE(rgba.size() == 64u * 48u * 4u);
+	// Center pixel should hit the lit red cube (R > B)
+	const size_t ci = (24u * 64u + 32u) * 4u;
+	EXPECT_TRUE(rgba[ci + 0] > rgba[ci + 2] + 40);
 }
 
 } // namespace dg4_test

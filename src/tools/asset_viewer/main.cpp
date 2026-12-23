@@ -4,6 +4,7 @@
 #include "tools/asset_viewer/studio_scene.hpp"
 #include "tools/asset_viewer/viewer_app.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -18,6 +19,8 @@ int main(int argc, char** argv) {
 	bool headless = false;
 	bool list_only = false;
 	bool show_help_cli = false;
+	bool render_png = false;
+	PngExportOptions png_opts;
 	ViewerConfig cfg;
 	std::string cli_assets;
 	std::string cli_shaders;
@@ -51,6 +54,33 @@ int main(int argc, char** argv) {
 			asset_token = argv[++i];
 		} else if (arg == "--obj" && i + 1 < argc) {
 			cli_objs.push_back(argv[++i]);
+		} else if (arg == "--render-png" && i + 1 < argc) {
+			render_png = true;
+			png_opts.output_path = argv[++i];
+		} else if (arg == "--views") {
+			png_opts.quad_views = true;
+		} else if (arg == "--ssaa") {
+			png_opts.ssaa_2x = true;
+		} else if (arg == "--bg-black") {
+			png_opts.sky_gradient = false;
+		} else if (arg == "--no-floor") {
+			png_opts.display.show_floor = false;
+		} else if (arg == "--gizmo") {
+			png_opts.display.show_gizmo = true;
+		} else if (arg == "--no-mtl") {
+			png_opts.display.use_mtl = false;
+		} else if (arg == "--yaw" && i + 1 < argc) {
+			png_opts.yaw_deg = std::atof(argv[++i]);
+		} else if (arg == "--pitch" && i + 1 < argc) {
+			png_opts.pitch_deg = std::atof(argv[++i]);
+		} else if (arg == "--dist-scale" && i + 1 < argc) {
+			png_opts.dist_scale = std::atof(argv[++i]);
+		} else if (arg == "--fov" && i + 1 < argc) {
+			png_opts.fov_deg = std::atof(argv[++i]);
+		} else if (arg == "--light" && i + 1 < argc) {
+			png_opts.display.light_preset = std::clamp(std::atoi(argv[++i]), 0, 2);
+		} else if (arg == "--livery" && i + 1 < argc) {
+			png_opts.livery_index = std::max(0, std::atoi(argv[++i]));
 		} else if (!arg.empty() && arg[0] != '-') {
 			cli_objs.push_back(arg);
 		}
@@ -76,6 +106,10 @@ int main(int argc, char** argv) {
 		          << "  --asset <id|slug>     Start at (or verify headless) a specific asset\n"
 		          << "  --obj <path.obj>      Load an arbitrary Wavefront OBJ file directly\n"
 		          << "  --headless            Verify asset loading + BVH4 build without GUI\n"
+		          << "  --render-png <file>   Render ray-traced PNG headlessly (no GPU/X11 needed)\n"
+		          << "  --views               Export 2x2 multi-angle sheet (front/hero/side/rear)\n"
+		          << "  --yaw D --pitch D --dist-scale F --fov D --light 0..2 --livery 0..2\n"
+		          << "  --no-floor --gizmo --no-mtl --ssaa --bg-black\n"
 		          << "  --width N --height N --no-vsync --no-sbvh\n";
 		return 0;
 	}
@@ -93,6 +127,12 @@ int main(int argc, char** argv) {
 		for (size_t i = 0; i < entries.size(); ++i) targets.push_back(i);
 	}
 
+	if (render_png) {
+		png_opts.width = cfg.width;
+		png_opts.height = cfg.height;
+		png_opts.enable_sbvh = cfg.enable_sbvh;
+		return RunRenderToPng(entries, cfg.start_pos, png_opts);
+	}
 	if (headless) {
 		return RunHeadlessVerify(entries, targets, cfg.enable_sbvh);
 	}
