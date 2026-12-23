@@ -70,7 +70,20 @@ target_link_libraries(dg4_render_gl PUBLIC dg4_render_cpu dg4_platform)
 # ---------------------------------------------------------------------------
 add_library(dg4_scenarios STATIC
 	src/scenarios/debug_overlay.cpp
-	src/scenarios/scenarios.cpp
+	src/scenarios/scenario_runner.cpp
+	src/scenarios/cases/01_drop_settle.cpp
+	src/scenarios/cases/02_tilted_recovery.cpp
+	src/scenarios/cases/03_track_drive.cpp
+	src/scenarios/cases/04_seam_dig.cpp
+	src/scenarios/cases/05_horizontal_dig.cpp
+	src/scenarios/cases/06_hover_slalom.cpp
+	src/scenarios/cases/07_wall_impact.cpp
+	src/scenarios/cases/08_particle_chamber.cpp
+	src/scenarios/cases/09_corner_edge_poke.cpp
+	src/scenarios/cases/10_gear_corner_step.cpp
+	src/scenarios/cases/11_spinning_ricochet.cpp
+	src/scenarios/cases/12_hypersonic_impact.cpp
+	src/scenarios/cases/13_high_speed_gap_jump.cpp
 )
 target_link_libraries(dg4_scenarios PUBLIC dg4_sim)
 

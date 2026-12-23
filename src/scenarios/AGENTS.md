@@ -1,5 +1,5 @@
 ---
-description: Shared headless physics scenarios and genuine 3D debug overlay rules in src/scenarios/.
+description: Shared headless physics scenarios runner and genuine 3D debug overlay rules in src/scenarios/.
 ---
 
 # `src/scenarios/` — Physics Test Scenarios & 3D Debug Overlay
@@ -8,11 +8,14 @@ Part of `dg4_scenarios` (links `dg4_sim`, zero OpenGL or window dependencies) so
 
 ## Components
 
-- `scenario.hpp` / `scenarios.cpp`: `PhysicsScenario`, `ScenarioMetrics`, `ScenarioRunner`, `FindScenarioIndex()`, `FilterScenariosByCategory()`, `RunScenarioHeadless()`, and the registered physics scenario catalog.
-- `debug_overlay.{hpp,cpp}`: `PhysicsDebugOverlay` emits genuine 3D ray-traced velocity arrows (green), net force arrows (red), track gear suspension struts (cyan), contact markers (yellow/magenta), and active dig-cell outlines directly into `RenderScene`.
+- `scenario.hpp` / `scenario_runner.cpp`: `PhysicsScenario`, `ScenarioMetrics`, `ScenarioRunner`, `FindScenarioIndex()`, `FilterScenariosByCategory()`, `RunScenarioHeadless()`, and deterministic catalog registration.
+- `cases/`: **One isolated `.cpp` file per scenario** (`01_drop_settle.cpp` .. `13_high_speed_gap_jump.cpp`) + `scenario_cases.hpp` factory declarations.
+- `debug_overlay.{hpp,cpp}`: `PhysicsDebugOverlay` emits genuine 3D ray-traced velocity arrows (green), net force arrows (red), track gear suspension struts (cyan), gear/OBB contact points & normals (yellow/magenta), and active dig-cell outlines directly into `RenderScene`.
 
-## Scalability & Rules
+## Adding a New Scenario (Zero Edits to Existing Scenarios)
 
-- **No scenario count cap**: `BuildScenarios()` auto-assigns sequential `id` (`1..N`). Always give every new scenario a unique lowercase hyphenated `slug` (e.g., `"lava-buoyancy"`) and a `category` tag (`"Suspension"`, `"Tracks"`, `"Digging"`, `"Flight"`, `"Collision"`, `"Particles"`, etc.).
-- Keep `dg4_scenarios` strictly GL-free and deterministic (seeded via `PhysicsScenario::seed`).
-- Every new scenario MUST include a `verify` predicate so `dg4_tests` and `physics_visualizer --headless` automatically enforce its invariants.
+1. Create a new file `src/scenarios/cases/NN_<slug>.cpp` returning a `PhysicsScenario` with a unique `slug`, `category`, deterministic `seed`, and `verify` predicate.
+2. Declare its factory in `src/scenarios/cases/scenario_cases.hpp`.
+3. Register one `add(scenarios::Make...());` line in `BuildScenarios()` (`src/scenarios/scenario_runner.cpp`) — sequential `id`s are auto-assigned.
+4. Add the new `.cpp` path to both `CMakeLists.txt` and `Makefile`.
+5. Never edit existing `cases/*.cpp` files unless intentionally fixing a bug in that specific scenario.
