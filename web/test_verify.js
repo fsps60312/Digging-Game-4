@@ -214,6 +214,28 @@ for (let i = 0; i < 180; i++) hWorld.advance(1 / 60, { thrust: false, brake: fal
 assert.strictEqual(hWorld.grid.getCell(2, -4).type, 0, "Horizontal dig should destroy Soil wall (2, -4)");
 assert.ok(hWorld.pod.rb.position[0] > 13.0, "Pod should advance into dug wall, got x=" + hWorld.pod.rb.position[0]);
 
+// Post-180-deg-turn vertical digging: Z-axis gear offsets must relax so digging is never locked out
+const tWorld = new api.World();
+tWorld.pod.resetPose([9.0, -21.0, 0.0]);
+for (let i = 0; i < 120; i++) tWorld.advance(1 / 60, idle);
+for (let i = 0; i < 40; i++) tWorld.advance(1 / 60, { thrust: false, brake: false, left: false, right: true });
+for (let i = 0; i < 40; i++) tWorld.advance(1 / 60, { thrust: false, brake: false, left: true, right: false });
+for (let i = 0; i < 180; i++) tWorld.advance(1 / 60, { thrust: false, brake: true, left: false, right: false });
+assert.ok(Math.abs(tWorld.pod.totalForce()[2]) < 0.05, "Residual Z force must vanish after 180-deg turn, got " + tWorld.pod.totalForce()[2]);
+assert.ok(tWorld.pod.rb.position[1] < -25.0, "Pod must dig down after 180-deg turn, got y=" + tWorld.pod.rb.position[1]);
+assert.strictEqual(tWorld.grid.getCell(1, -5).type, 0, "Post-turn vertical dig should destroy Soil cell (1, -5)");
+
+// Post-dig horizontal left digging: dig down 1 block then dig left through Soil (0, -6)
+const lWorld = new api.World();
+lWorld.grid.getCell(0, -6).type = 1;
+lWorld.grid.getCell(0, -6).dig_progress = 0;
+lWorld.pod.resetPose([9.0, -21.0, 0.0]);
+for (let i = 0; i < 120; i++) lWorld.advance(1 / 60, idle);
+for (let i = 0; i < 125; i++) lWorld.advance(1 / 60, { thrust: false, brake: true, left: false, right: false });
+for (let i = 0; i < 240; i++) lWorld.advance(1 / 60, { thrust: false, brake: false, left: true, right: false });
+assert.strictEqual(lWorld.grid.getCell(0, -6).type, 0, "Post-dig horizontal left dig should destroy Soil cell (0, -6)");
+assert.ok(lWorld.pod.rb.position[0] < 3.0, "Pod should advance left through dug wall (0, -6), got x=" + lWorld.pod.rb.position[0]);
+
 // Verify partial-block isCollidable parity (Down/Left/Right)
 const pGrid = new api.WorldGrid();
 pGrid.getCell(0, 0).type = 1;

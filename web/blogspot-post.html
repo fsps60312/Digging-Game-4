@@ -1520,15 +1520,19 @@ class RigidBody {
     this.alpha = 0;
   }
   getVelocityAt(rel) {
-    return [this.velocity[0] - this.omega * rel[1], this.velocity[1] + this.omega * rel[0], 0];
+    const c = Math.cos(this.theta), s = Math.sin(this.theta);
+    const rx = c * rel[0] - s * rel[1];
+    const ry = s * rel[0] + c * rel[1];
+    return [this.velocity[0] - ry * this.omega, this.velocity[1] + rx * this.omega, this.velocity[2]];
   }
   getMaxSafeDt(maxDt, maxDis) {
+    const vLen = v3Len(this.velocity);
+    const aLen = v3Len(this.force) / Math.max(this.mass, 1e-12);
+    if (vLen * maxDt + 0.5 * aLen * maxDt * maxDt <= maxDis) return maxDt;
     let dt = maxDt;
-    const speed = Math.hypot(this.velocity[0], this.velocity[1]);
-    if (speed > 1e-12) dt = Math.min(dt, maxDis / speed);
-    const acc = Math.hypot(this.force[0], this.force[1]) / Math.max(this.mass, 1e-12);
-    if (acc > 1e-12) dt = Math.min(dt, Math.sqrt(2.0 * maxDis / acc));
-    return dt;
+    if (aLen > 1e-12) dt = (-vLen + Math.sqrt(vLen * vLen + 2.0 * aLen * maxDis)) / aLen;
+    else if (vLen > 1e-12) dt = maxDis / vLen;
+    return Math.min(maxDt, dt);
   }
   updateVelocity(dt) {
     this.prev_velocity[0] = this.velocity[0]; this.prev_velocity[1] = this.velocity[1]; this.prev_velocity[2] = this.velocity[2];
@@ -1536,6 +1540,7 @@ class RigidBody {
     const invM = 1.0 / this.mass;
     this.velocity[0] += this.force[0] * invM * dt;
     this.velocity[1] += this.force[1] * invM * dt;
+    this.velocity[2] += this.force[2] * invM * dt;
     this.omega += (this.alpha / this.moment_of_inertia) * dt;
   }
   updatePosition(dt) {
@@ -1543,7 +1548,8 @@ class RigidBody {
     this.prev_theta = this.theta;
     this.position[0] += 0.5 * (this.prev_velocity[0] + this.velocity[0]) * dt;
     this.position[1] += 0.5 * (this.prev_velocity[1] + this.velocity[1]) * dt;
-    this.theta += 0.5 * (this.prev_omega + this.omega) * dt;
+    this.position[2] += 0.5 * (this.prev_velocity[2] + this.velocity[2]) * dt;
+    this.theta = fmod(this.theta + 0.5 * (this.prev_omega + this.omega) * dt, TWO_PI);
   }
 }
 class DiggingGame2WorldGenerator {
