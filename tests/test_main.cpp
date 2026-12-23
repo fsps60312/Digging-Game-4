@@ -199,6 +199,32 @@ void TestFullPerimeterCollision2D() {
 		EXPECT_NEAR(c.normal.y, -std::sqrt(0.5), 1e-9);
 		EXPECT_NEAR(c.penetration, 1.5 - std::sqrt(1.62), 1e-9);
 	}
+
+	// 7. Ray-traced headlight clearance test: both headlights must shine straight forward (+X)
+	//    completely unobstructed when the 50-blade drill is unfolded forward (+1.0)
+	{
+		RenderScene scene;
+		Pod pod;
+		pod.RegisterMaterials(scene);
+		pod.ResetPose(Vec3d(0.0, 0.0, 0.0));
+		pod.UpdateShowcase(1.0, false, 1.0, 0.0, false); // drill fully unfolded forward
+		scene.BeginFrame();
+		pod.EmitTriangles(scene.Triangles());
+		pod.EmitHeadlights(scene);
+		EXPECT_TRUE(scene.Lights().size() == 2);
+
+		BVHBuilder bvh;
+		bvh.Build(scene.Triangles());
+		for (const PointLight& hl : scene.Lights()) {
+			const Vec3f orig(static_cast<float>(hl.position.x),
+			                 static_cast<float>(hl.position.y),
+			                 static_cast<float>(hl.position.z));
+			const CpuRayHit hit_fwd = bvh.TraceRayBVH4(scene.Triangles(), orig, Vec3f(1.0f, 0.0f, 0.0f));
+			EXPECT_TRUE(hit_fwd.tri_index < 0);
+			const CpuRayHit hit_up = bvh.TraceRayBVH4(scene.Triangles(), orig, Normalize(Vec3f(1.0f, 0.15f, 0.0f)));
+			EXPECT_TRUE(hit_up.tri_index < 0);
+		}
+	}
 }
 
 void TestPngAndObjLoaders() {

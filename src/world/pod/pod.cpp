@@ -11,13 +11,13 @@ namespace dg4 {
 namespace {
 
 std::vector<Triangle> BuildSpotlightConeTriangles() {
-	constexpr int kSegs = 10;
+	constexpr int kSegs = 12;
 	Vec3d edges[kSegs];
 	for (int i = 0; i < kSegs; ++i) {
 		const double theta = constants::kTwoPi * i / kSegs;
-		edges[i] = Vec3d(std::cos(theta), std::sin(theta), 1.0);
+		edges[i] = Vec3d(std::cos(theta) * 0.30, std::sin(theta) * 0.30, 0.45);
 	}
-	const Mat4d xform = Rotate(Vec3d(0.0, 1.0, 0.0), constants::kHalfPi) * Scale(Vec3d(0.5));
+	const Mat4d xform = Rotate(Vec3d(0.0, 1.0, 0.0), constants::kHalfPi);
 	std::vector<Triangle> out;
 	out.reserve(kSegs * 2);
 	for (int i = 0; i < kSegs; ++i) {
@@ -27,6 +27,12 @@ std::vector<Triangle> BuildSpotlightConeTriangles() {
 	}
 	return out;
 }
+
+// Local mount positions for the twin side-cheek headlights (outside the 50-blade drill cylinder
+// y^2 + z^2 <= r^2 while staying tucked inside the rounded ceiling arc for ceiling sliding).
+constexpr double kHeadlightLocalXFactor = 0.30; // 0.45 at r=1.5
+constexpr double kHeadlightLocalYFactor = 0.64; // 0.96 at r=1.5
+constexpr double kHeadlightLocalZFactor = 1.12; // 1.68 at r=1.5 (clears drill r=1.5 & hull z=+/-1.5)
 
 std::vector<Triangle> BuildPodBodyTriangles(double radius) {
 	// Rounded-roof extruded 3D pod hull:
@@ -65,18 +71,21 @@ std::vector<Triangle> BuildPodBodyTriangles(double radius) {
 		tris.emplace_back(f0, b1, f1, 0);
 	}
 
-	// Mount twin spotlight cones flush on the front-upper shoulder of the rounded roof
+	// Mount twin spotlight cones on the outer upper cheeks (bolted into z = +/-r, clear of the drill)
 	const auto cone = BuildSpotlightConeTriangles();
-	const double shoulder_angle = 40.0 * constants::kDegToRad;
-	const double sx = radius * std::cos(shoulder_angle);
-	const double sy = radius * std::sin(shoulder_angle);
-	const double sz = radius * 0.78;
+	const double sx = radius * kHeadlightLocalXFactor;
+	const double sy = radius * kHeadlightLocalYFactor;
+	const double sz = radius * kHeadlightLocalZFactor;
 	const Mat4d left_light  = Translate(Vec3d(sx, sy, -sz));
 	const Mat4d right_light = Translate(Vec3d(sx, sy,  sz));
 	for (const Triangle& t : cone) {
 		tris.push_back(t.Transformed(left_light));
 		tris.push_back(t.Transformed(right_light));
 	}
+	// Short side mounting struts connecting each headlamp housing to the hull cheek at z = +/-r
+	const auto strut = MakeCubeTriangles(Vec3d(0.14, 0.10, 0.5 * (sz - radius) + 0.08), 0);
+	EmitTransformedTriangles(tris, strut, Translate(Vec3d(sx + 0.12, sy, -0.5 * (sz + radius))));
+	EmitTransformedTriangles(tris, strut, Translate(Vec3d(sx + 0.12, sy,  0.5 * (sz + radius))));
 	return tris;
 }
 
@@ -529,19 +538,21 @@ void Pod::EmitTriangles(std::vector<Triangle>& dst) const {
 	tracks_.EmitTriangles(dst, pose, mtls_);
 }
 
-void Pod::EmitLights(RenderScene& scene) const {
+void Pod::EmitHeadlights(RenderScene& scene) const {
 	const Mat4d body_xform = MatrixT() * MatrixZ() * MatrixY();
 	const double r = stats_.body_radius;
+	const double sx = r * kHeadlightLocalXFactor + 0.55; // just in front of open spotlight cone mouth
+	const double sy = r * kHeadlightLocalYFactor;
+	const double sz = r * kHeadlightLocalZFactor;
 
-	const double shoulder_angle = 40.0 * constants::kDegToRad;
-	const double sx = r * std::cos(shoulder_angle) + 0.2;
-	const double sy = r * std::sin(shoulder_angle);
-	const double sz = r * 0.78;
-
-	scene.AddLight({ body_rb_.position + Vec3d( constants::kBlockWidth * 10.0, constants::kBlockHeight * 8.0, 50.0), 3000.0 });
-	scene.AddLight({ body_rb_.position + Vec3d(-constants::kBlockWidth *  8.0, constants::kBlockHeight * 6.0, 20.0), 2000.0 });
 	scene.AddLight({ TransformPoint(body_xform, Vec3d(sx, sy, -sz)), 100.0 });
 	scene.AddLight({ TransformPoint(body_xform, Vec3d(sx, sy,  sz)), 100.0 });
+}
+
+void Pod::EmitLights(RenderScene& scene) const {
+	scene.AddLight({ body_rb_.position + Vec3d( constants::kBlockWidth * 10.0, constants::kBlockHeight * 8.0, 50.0), 3000.0 });
+	scene.AddLight({ body_rb_.position + Vec3d(-constants::kBlockWidth *  8.0, constants::kBlockHeight * 6.0, 20.0), 2000.0 });
+	EmitHeadlights(scene);
 }
 
 } // namespace dg4

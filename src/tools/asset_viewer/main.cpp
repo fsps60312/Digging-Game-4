@@ -536,11 +536,7 @@ void EmitStudioLights(RenderScene& scene, int preset, const Vec3d& target, doubl
 	}
 
 	if (include_pod_lights) {
-		// Emit only the Pod's twin spotlights (not its distant world sun lights)
-		const Vec3d pos = pod.Body().position;
-		const double r = pod.Stats().body_radius;
-		scene.AddLight({ pos + Vec3d(r + 0.3, r, -r), 95.0 });
-		scene.AddLight({ pos + Vec3d(r + 0.3, r,  r), 95.0 });
+		pod.EmitHeadlights(scene);
 	}
 }
 

@@ -42,6 +42,7 @@ public:
 	// Rendering extraction
 	void EmitTriangles(std::vector<Triangle>& dst) const;
 	void EmitLights(RenderScene& scene) const;
+	void EmitHeadlights(RenderScene& scene) const;
 
 	// Inspection & telemetry (used by CameraController, HUD, and unit tests)
 	const RigidBody& Body() const { return body_rb_; }
