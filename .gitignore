@@ -11,6 +11,7 @@ cmake_install.cmake
 *.pdb
 *.ilk
 *.obj
+!assets/**/*.obj
 *.o
 *.a
 *.lib

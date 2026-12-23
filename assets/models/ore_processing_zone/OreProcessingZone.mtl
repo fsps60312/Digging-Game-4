@@ -1,0 +1,112 @@
+# Digging Game 4 — 3D Ore Processing Zone Materials
+newmtl charcoal_plinth
+Ka 0.12 0.13 0.13
+Kd 0.26 0.29 0.28
+Ks 0.15 0.15 0.15
+Ns 16.0
+d 1.0
+
+newmtl wall_mint
+Ka 0.36 0.42 0.31
+Kd 0.78 0.87 0.67
+Ks 0.16 0.18 0.14
+Ns 18.0
+d 1.0
+
+newmtl wall_sage
+Ka 0.22 0.34 0.17
+Kd 0.47 0.72 0.37
+Ks 0.18 0.22 0.16
+Ns 22.0
+d 1.0
+
+newmtl roof_olive
+Ka 0.18 0.24 0.10
+Kd 0.40 0.53 0.22
+Ks 0.20 0.22 0.16
+Ns 24.0
+d 1.0
+
+newmtl roof_olive_dark
+Ka 0.12 0.17 0.07
+Kd 0.28 0.38 0.16
+Ks 0.16 0.18 0.12
+Ns 20.0
+d 1.0
+
+newmtl trim_dark
+Ka 0.09 0.10 0.11
+Kd 0.20 0.22 0.24
+Ks 0.30 0.30 0.32
+Ns 36.0
+d 1.0
+
+newmtl trim_white
+Ka 0.44 0.45 0.44
+Kd 0.93 0.95 0.93
+Ks 0.32 0.32 0.32
+Ns 36.0
+d 1.0
+
+newmtl window_glass
+Ka 0.14 0.32 0.46
+Kd 0.26 0.64 0.90
+Ks 0.85 0.90 0.96
+Ns 96.0
+d 1.0
+
+newmtl door_olive
+Ka 0.14 0.18 0.08
+Kd 0.34 0.44 0.18
+Ks 0.22 0.22 0.18
+Ns 24.0
+d 1.0
+
+newmtl door_dark
+Ka 0.08 0.09 0.09
+Kd 0.18 0.20 0.19
+Ks 0.24 0.24 0.24
+Ns 28.0
+d 1.0
+
+newmtl metal_light
+Ka 0.28 0.30 0.32
+Kd 0.62 0.65 0.68
+Ks 0.55 0.55 0.58
+Ns 52.0
+d 1.0
+
+newmtl chimney_grey
+Ka 0.24 0.26 0.27
+Kd 0.54 0.57 0.60
+Ks 0.48 0.48 0.50
+Ns 48.0
+d 1.0
+
+newmtl chimney_green
+Ka 0.18 0.32 0.09
+Kd 0.40 0.68 0.20
+Ks 0.32 0.36 0.24
+Ns 36.0
+d 1.0
+
+newmtl tree_trunk
+Ka 0.16 0.10 0.06
+Kd 0.38 0.23 0.13
+Ks 0.08 0.06 0.04
+Ns 8.0
+d 1.0
+
+newmtl tree_leaf_dark
+Ka 0.12 0.24 0.08
+Kd 0.26 0.52 0.17
+Ks 0.14 0.18 0.10
+Ns 14.0
+d 1.0
+
+newmtl tree_leaf_light
+Ka 0.20 0.34 0.10
+Kd 0.45 0.72 0.22
+Ks 0.16 0.20 0.12
+Ns 16.0
+d 1.0

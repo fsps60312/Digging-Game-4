@@ -54,7 +54,20 @@ void TestPngAndObjLoaders() {
 	for (const Triangle& t : gas_station.triangles) {
 		for (int i = 0; i < 3; ++i) EXPECT_TRUE(IsFinite(t.v[i]));
 	}
-	std::cout << "  Decoded 16 PNGs (50x50 RGBA) + GasStation.obj (" << gas_station.triangles.size() << " tris)\n";
+
+	ObjMesh ore_zone;
+	EXPECT_TRUE(LoadObjFile("assets/models/ore_processing_zone/OreProcessingZone.obj", ore_zone, 0, true, &err));
+	EXPECT_TRUE(ore_zone.triangles.size() > 1000);
+	EXPECT_TRUE(ore_zone.materials.size() >= 12);
+	size_t ore_smooth = 0;
+	for (const Triangle& t : ore_zone.triangles) {
+		for (int i = 0; i < 3; ++i) EXPECT_TRUE(IsFinite(t.v[i]));
+		if (t.has_normals) ++ore_smooth;
+	}
+	EXPECT_TRUE(ore_smooth > 500);
+	std::cout << "  Decoded 16 PNGs (50x50 RGBA) + GasStation.obj (" << gas_station.triangles.size()
+	          << " tris) + OreProcessingZone.obj (" << ore_zone.triangles.size()
+	          << " tris, " << ore_zone.materials.size() << " MTLs, " << ore_smooth << " smooth tris)\n";
 }
 
 } // namespace dg4_test

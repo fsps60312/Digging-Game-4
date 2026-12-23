@@ -21,18 +21,39 @@ void World::InitRenderResources(RenderScene& scene, const std::string& asset_dir
 	gravels_.RegisterMaterials(scene);
 	fumes_.RegisterMaterials(scene);
 
-	// Load GasStation 3D model at CSRT's exact world position & orientation
+	// Load surface station 3D models at their Digging Game 2 surface Ground foundations
 	props_.clear();
-	StaticProp gas_station;
-	const Mat4d gas_xform =
-		Translate(Vec3d(0.0, -4.0 * constants::kBlockHeight, -1.5 * constants::kBlockDepth)) *
-		Rotate(Vec3d(0.0, 1.0, 0.0), constants::kHalfPi);
-	std::string err;
-	if (gas_station.LoadFromObj(asset_dir + "/models/gas_station/GasStation.obj", gas_xform, 0, &err)) {
-		DG4_LOG_INFO("WORLD", "Loaded GasStation (", gas_station.TriangleCount(), " triangles)");
-		props_.push_back(std::move(gas_station));
-	} else {
-		DG4_LOG_WARN("WORLD", "Failed to load GasStation: ", err);
+	chimney_emitters_.clear();
+	{
+		StaticProp gas_station;
+		const Mat4d gas_xform =
+			Translate(Vec3d(0.0, -4.0 * constants::kBlockHeight, -1.5 * constants::kBlockDepth)) *
+			Rotate(Vec3d(0.0, 1.0, 0.0), constants::kHalfPi);
+		std::string err;
+		if (gas_station.LoadFromObj(asset_dir + "/models/gas_station/GasStation.obj", gas_xform, 0, &err)) {
+			DG4_LOG_INFO("WORLD", "Loaded GasStation (", gas_station.TriangleCount(), " triangles)");
+			props_.push_back(std::move(gas_station));
+		} else {
+			DG4_LOG_WARN("WORLD", "Failed to load GasStation: ", err);
+		}
+	}
+	{
+		// Ore Processing Zone sits on the Digging Game 2 station foundation at gx = -15 (x = -87.0)
+		StaticProp ore_zone;
+		const Vec3d ore_origin((-15.0 + 0.5) * constants::kBlockWidth, -4.0 * constants::kBlockHeight, -10.5);
+		const Mat4d ore_xform = Translate(ore_origin);
+		std::string err;
+		if (ore_zone.LoadFromObj(asset_dir + "/models/ore_processing_zone/OreProcessingZone.obj",
+			ore_xform, 0, &err, &scene, true)) {
+			DG4_LOG_INFO("WORLD", "Loaded OreProcessingZone (", ore_zone.TriangleCount(), " triangles)");
+			props_.push_back(std::move(ore_zone));
+			// 3 stepped chimney tops (matching OreProcessingZone.obj local coordinates)
+			chimney_emitters_.push_back(ore_origin + Vec3d(-2.2, 14.3, -1.8));
+			chimney_emitters_.push_back(ore_origin + Vec3d( 1.6, 16.1, -1.8));
+			chimney_emitters_.push_back(ore_origin + Vec3d( 5.6, 17.9, -1.8));
+		} else {
+			DG4_LOG_WARN("WORLD", "Failed to load OreProcessingZone: ", err);
+		}
 	}
 }
 
@@ -41,6 +62,7 @@ void World::ResetSimulation(uint64_t rng_seed) {
 	terrain_.SetDefaultDiggingGame2Generator(rng_seed);
 	gravels_.Clear();
 	fumes_.Clear();
+	chimney_fume_accum_ = 0.0;
 	step_events_.Clear();
 	last_frame_events_.Clear();
 	pod_.Stats() = PodStats{};
@@ -99,6 +121,23 @@ StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, 
 		stats.simulated_seconds += dt;
 		stats.min_dt = std::min(stats.min_dt, dt);
 		stats.max_dt = std::max(stats.max_dt, dt);
+	}
+
+	// Emit genuine 3D chimney smoke puffs from visible surface stations (e.g. Ore Processing Zone)
+	if (!chimney_emitters_.empty()) {
+		chimney_fume_accum_ += stats.simulated_seconds * 6.0;
+		while (chimney_fume_accum_ >= 1.0) {
+			chimney_fume_accum_ -= 1.0;
+			const Vec3d& mouth = chimney_emitters_[static_cast<size_t>(rng_.NextU32() % chimney_emitters_.size())];
+			if (mouth.x >= cull_bounds.x_min - 25.0 && mouth.x <= cull_bounds.x_max + 25.0 &&
+			    mouth.y >= cull_bounds.y_min - 25.0 && mouth.y <= cull_bounds.y_max + 25.0) {
+				fumes_.Spawn({
+					mouth,
+					Vec3d(rng_.Range(0.4, 1.4), rng_.Range(2.4, 3.8), rng_.Range(-0.4, 0.4)),
+					0.65, 2.4, 0.24, 3.2
+				}, rng_);
+			}
+		}
 	}
 
 	if (stats.substeps == 0) stats.min_dt = 0.0;

@@ -28,7 +28,7 @@ public:
 
 	void InitRenderResources(RenderScene& scene, const std::string& asset_dir = "assets");
 	void ResetSimulation(uint64_t rng_seed = 0x20261223CAFEBABEULL);
-	void ClearProps() { props_.clear(); }
+	void ClearProps() { props_.clear(); chimney_emitters_.clear(); }
 
 	// Advances physics using CSRT's 4-phase adaptive substep loop.
 	StepStats Advance(double frame_dt_seconds, const PodControlInput& input, const XYBounds& cull_bounds);
@@ -54,6 +54,8 @@ private:
 	GravelSystem gravels_;
 	FumeSystem fumes_;
 	std::vector<StaticProp> props_;
+	std::vector<Vec3d> chimney_emitters_;
+	double chimney_fume_accum_ = 0.0;
 
 	Rng rng_;
 	WorldEvents step_events_;
