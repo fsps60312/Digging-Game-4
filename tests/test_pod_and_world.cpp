@@ -87,6 +87,17 @@ void TestPodHeadlightsAndSmoothNormals() {
 		}
 	}
 	EXPECT_TRUE(packed_smooth == smooth_tris);
+
+	// Verify in-place livery switching does not bloat texture atlas or material table
+	const size_t mtl_count_0 = scene.Materials().size();
+	const size_t tex_count_0 = scene.TexturePixels().size();
+	const uint64_t tex_ver_0 = scene.TextureVersion();
+	pod.SetLivery(scene, PodLivery::CobaltVanguard);
+	pod.SetLivery(scene, PodLivery::CrimsonRescue);
+	pod.SetLivery(scene, PodLivery::DeepEarthAmber);
+	EXPECT_TRUE(scene.Materials().size() == mtl_count_0);
+	EXPECT_TRUE(scene.TexturePixels().size() == tex_count_0);
+	EXPECT_TRUE(scene.TextureVersion() > tex_ver_0);
 }
 
 void TestPhysicsLandingFlightDiggingAnd3DParticles() {

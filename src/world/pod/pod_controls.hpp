@@ -28,8 +28,20 @@ struct PodStats {
 	double track_coast_decel = 10.0;
 };
 
+enum class PodLivery : uint8_t {
+	DeepEarthAmber = 0, // Industrial Amber & Gunmetal mining rig (signature default)
+	CobaltVanguard = 1, // Aerospace Cobalt, Arctic White & Orange trim
+	CrimsonRescue  = 2, // Signal Red, Cream White & Charcoal rescue rig
+	Count
+};
+
 struct PodMaterialIds {
-	int32_t body = 0;
+	int32_t body_side_pos = 0;
+	int32_t body_side_neg = 0;
+	int32_t body_roof = 0;
+	int32_t chassis = 0;
+	int32_t headlight_housing = 0;
+	int32_t headlight_reflector = 0;
 	int32_t propeller_blade = 0;
 	int32_t propeller_pole = 0;
 	int32_t drill_blade = 0;

@@ -310,6 +310,7 @@ void PrintControlsLegend(const std::vector<AssetEntry>& entries) {
 	          << "  M                  Toggle MTL vs default game material (OBJ models)\n"
 	          << "  L                  Cycle lighting preset (Studio / Headlight / Dramatic)\n"
 	          << "  F2 / F3 / F4 / F7  Pod propeller / drill fold / tracks / facing (F2 pauses particles)\n"
+	          << "  F8                 Cycle Pod livery (Deep-Earth Rig / Cobalt Vanguard / Crimson Rescue)\n"
 	          << "  F5 / F6            Toggle studio floor plinth / 3D axes & AABB gizmo\n"
 	          << "  Esc                Close help overlay / Quit\n\n";
 }
@@ -336,6 +337,7 @@ std::string BuildAssetHelpOverlay(const std::vector<AssetEntry>& entries, size_t
 	s += "M                  OBJ material mode [" + std::string(use_mtl ? "MTL" : "Default") + "]\n";
 	s += "F5 / F6            Studio floor [" + std::string(floor_on ? "ON" : "OFF") + "]  |  3D axes+AABB [" + std::string(gizmo_on ? "ON" : "OFF") + "]\n";
 	s += "F2 / F3 / F4 / F7  Pod prop / drill / tracks / flip (F2=particles)\n";
+	s += "F8                 Cycle Pod livery (Amber / Cobalt / Crimson)\n";
 	s += "---\n";
 	s += "? (or /)  Esc      Toggle this help  |  Close help / Quit\n";
 	s += "* Category: " + e.category + " | Press ? or Esc to close";

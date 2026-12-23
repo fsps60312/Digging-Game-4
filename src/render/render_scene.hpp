@@ -74,6 +74,8 @@ public:
 	int32_t RegisterMaterial(const std::string& name, const Material& mtl);
 	int32_t FindMaterial(const std::string& name) const;
 	Vec3i LoadTexture(const std::string& path);
+	// Registers or updates an in-memory RGBA32F procedural texture in the atlas.
+	Vec3i RegisterProceduralTexture(const std::string& name, int width, int height, const std::vector<Vec4f>& pixels);
 
 	// Per-frame scene assembly
 	void BeginFrame();

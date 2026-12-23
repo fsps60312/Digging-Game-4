@@ -38,6 +38,8 @@ struct StudioDisplayOptions {
 class StudioScene {
 public:
 	void Init(RenderScene& scene);
+	void SetPodLivery(RenderScene& scene, PodLivery livery);
+	PodLivery CurrentPodLivery() const { return pod_.Livery(); }
 	Bounds3d ComputeAssetBounds(AssetEntry& entry, std::vector<AssetEntry>& all_entries, RenderScene& scene);
 	void UpdateAnimations(double dt, AssetKind active_kind, const StudioDisplayOptions& opts);
 	void BuildFrame(RenderScene& scene, AssetEntry& active, std::vector<AssetEntry>& all_entries,

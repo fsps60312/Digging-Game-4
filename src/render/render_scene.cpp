@@ -68,6 +68,28 @@ Vec3i RenderScene::LoadTexture(const std::string& path) {
 	return info;
 }
 
+Vec3i RenderScene::RegisterProceduralTexture(
+	const std::string& name, int width, int height, const std::vector<Vec4f>& pixels) {
+	if (width <= 0 || height <= 0 || pixels.size() != static_cast<size_t>(width) * static_cast<size_t>(height)) {
+		return Vec3i(-1, -1, -1);
+	}
+	auto it = texture_infos_.find(name);
+	if (it != texture_infos_.end() && it->second.x == width && it->second.y == height) {
+		const size_t base = static_cast<size_t>(it->second.z);
+		for (size_t i = 0; i < pixels.size(); ++i) {
+			texture_pixels_[base + i] = pixels[i];
+		}
+		++texture_version_;
+		return it->second;
+	}
+	const int32_t base = static_cast<int32_t>(texture_pixels_.size());
+	texture_pixels_.insert(texture_pixels_.end(), pixels.begin(), pixels.end());
+	++texture_version_;
+	const Vec3i info(width, height, base);
+	texture_infos_[name] = info;
+	return info;
+}
+
 void RenderScene::BeginFrame() {
 	triangles_.clear();
 	lights_.clear();

@@ -147,6 +147,10 @@ void StudioScene::Init(RenderScene& scene) {
 	fumes_.RegisterMaterials(scene);
 }
 
+void StudioScene::SetPodLivery(RenderScene& scene, PodLivery livery) {
+	pod_.SetLivery(scene, livery);
+}
+
 Bounds3d StudioScene::ComputeAssetBounds(AssetEntry& entry, std::vector<AssetEntry>& all_entries, RenderScene& scene) {
 	EnsureAssetLoaded(entry, scene);
 	if (entry.kind == AssetKind::Pod) {

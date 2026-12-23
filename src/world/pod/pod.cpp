@@ -2,6 +2,7 @@
 
 #include "core/constants.hpp"
 #include "physics/collision2d.hpp"
+#include "world/pod/pod_livery.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -9,6 +10,16 @@
 namespace dg4 {
 
 namespace {
+
+// Local material slot tags inside body_local_tris_ (remapped to live PodMaterialIds on EmitTriangles)
+enum BodySlot : int32_t {
+	kSlotSidePos = 0,
+	kSlotSideNeg = 1,
+	kSlotRoof    = 2,
+	kSlotChassis = 3,
+	kSlotHeadlightHousing   = 4,
+	kSlotHeadlightReflector = 5,
+};
 
 std::vector<Triangle> BuildSpotlightConeTriangles() {
 	constexpr int kSegs = 20;
@@ -33,14 +44,40 @@ std::vector<Triangle> BuildSpotlightConeTriangles() {
 		const Vec3d mid_out = Normalize(Vec3d(kLength * std::cos(mid_theta), kLength * std::sin(mid_theta), -kRadius));
 
 		// Inner reflector shell: geometric winding (edges[i], edges[next], 0) points INWARD (-out_normal)
-		Triangle inner(edges[i], edges[next], Vec3d(0.0), 0);
+		Triangle inner(edges[i], edges[next], Vec3d(0.0), kSlotHeadlightReflector);
 		inner.SetNormals(-out_normals[i], -out_normals[next], -mid_out);
 		out.push_back(inner.Transformed(xform));
 
 		// Outer housing shell: geometric winding (edges[next], edges[i], 0) points OUTWARD (+out_normal)
-		Triangle outer(edges[next], edges[i], Vec3d(0.0), 0);
+		Triangle outer(edges[next], edges[i], Vec3d(0.0), kSlotHeadlightHousing);
 		outer.SetNormals(out_normals[next], out_normals[i], mid_out);
 		out.push_back(outer.Transformed(xform));
+	}
+	return out;
+}
+
+// Smooth cylindrical 3D exhaust nozzle tucked on the rear-upper arch shoulder (stays within r=1.5)
+std::vector<Triangle> BuildExhaustPipeTriangles() {
+	constexpr int kSegs = 12;
+	constexpr double kRad = 0.13;
+	constexpr double kLen = 0.24;
+	std::vector<Triangle> out;
+	out.reserve(kSegs * 2);
+	for (int i = 0; i < kSegs; ++i) {
+		const double a0 = constants::kTwoPi * i / kSegs;
+		const double a1 = constants::kTwoPi * (i + 1) / kSegs;
+		const Vec3d n0(std::cos(a0), 0.0, std::sin(a0));
+		const Vec3d n1(std::cos(a1), 0.0, std::sin(a1));
+		const Vec3d b0(n0.x * kRad, 0.0,  n0.z * kRad);
+		const Vec3d b1(n1.x * kRad, 0.0,  n1.z * kRad);
+		const Vec3d t0(n0.x * kRad, kLen, n0.z * kRad);
+		const Vec3d t1(n1.x * kRad, kLen, n1.z * kRad);
+		Triangle q0(b0, t0, t1, kSlotChassis);
+		q0.SetNormals(n0, n0, n1);
+		Triangle q1(b0, t1, b1, kSlotChassis);
+		q1.SetNormals(n0, n1, n1);
+		out.push_back(q0);
+		out.push_back(q1);
 	}
 	return out;
 }
@@ -71,9 +108,15 @@ std::vector<Triangle> BuildPodBodyTriangles(double radius) {
 	}
 
 	std::vector<Triangle> tris;
-	tris.reserve(ring.size() * 4 + 40);
+	tris.reserve(ring.size() * 4 + 120);
 	const Vec3d front_center(0.0, 0.0,  radius);
 	const Vec3d back_center (0.0, 0.0, -radius);
+	const auto side_uv = [&](double x, double y) -> Vec2f {
+		return Vec2f(
+			static_cast<float>((x + radius) / (2.0 * radius)),
+			static_cast<float>((radius - y) / (2.0 * radius)));
+	};
+	const Vec2f uv_center = side_uv(0.0, 0.0);
 
 	for (size_t i = 0; i < ring.size(); ++i) {
 		const Vec2d& p0 = ring[i];
@@ -82,25 +125,31 @@ std::vector<Triangle> BuildPodBodyTriangles(double radius) {
 		const Vec3d f1(p1.x, p1.y,  radius);
 		const Vec3d b0(p0.x, p0.y, -radius);
 		const Vec3d b1(p1.x, p1.y, -radius);
+		const Vec2f uv0 = side_uv(p0.x, p0.y);
+		const Vec2f uv1 = side_uv(p1.x, p1.y);
 
-		// Front (+Z) and Back (-Z) caps (outward CCW)
-		tris.emplace_back(front_center, f0, f1, 0);
-		tris.emplace_back(back_center,  b1, b0, 0);
+		// Front (+Z) and Back (-Z) side cheeks with livery UVs (outward CCW)
+		tris.emplace_back(front_center, f0, f1, kSlotSidePos, uv_center, uv0, uv1);
+		tris.emplace_back(back_center,  b1, b0, kSlotSideNeg, uv_center, uv1, uv0);
 
 		// Extruded perimeter rim & semicircular roof quads (outward CCW).
 		// Ring indices 2..2+kArchSegs-1 are the curved semicircular arch segments: attach exact
-		// analytical radial cylinder normals (cos a, sin a, 0) for seamless Phong shading across
-		// the arch and C1-smooth joins with the lower vertical walls at (+/-r, 0).
-		Triangle q0(f0, b0, b1, 0);
-		Triangle q1(f0, b1, f1, 0);
+		// analytical radial cylinder normals (cos a, sin a, 0) + arc-length roof UVs.
 		if (i >= 2 && i < 2 + static_cast<size_t>(kArchSegs)) {
+			const float ru0 = 1.0f - static_cast<float>(i - 2) / static_cast<float>(kArchSegs);
+			const float ru1 = 1.0f - static_cast<float>(i - 1) / static_cast<float>(kArchSegs);
 			const Vec3d n0 = Normalize(Vec3d(p0.x, p0.y, 0.0));
 			const Vec3d n1 = Normalize(Vec3d(p1.x, p1.y, 0.0));
+			Triangle q0(f0, b0, b1, kSlotRoof, Vec2f(ru0, 1.0f), Vec2f(ru0, 0.0f), Vec2f(ru1, 0.0f));
+			Triangle q1(f0, b1, f1, kSlotRoof, Vec2f(ru0, 1.0f), Vec2f(ru1, 0.0f), Vec2f(ru1, 1.0f));
 			q0.SetNormals(n0, n0, n1);
 			q1.SetNormals(n0, n1, n1);
+			tris.push_back(q0);
+			tris.push_back(q1);
+		} else {
+			tris.emplace_back(f0, b0, b1, kSlotChassis);
+			tris.emplace_back(f0, b1, f1, kSlotChassis);
 		}
-		tris.push_back(q0);
-		tris.push_back(q1);
 	}
 
 	// Mount twin spotlight cones on the outer upper cheeks (bolted into z = +/-r, clear of the drill)
@@ -115,9 +164,16 @@ std::vector<Triangle> BuildPodBodyTriangles(double radius) {
 		tris.push_back(t.Transformed(right_light));
 	}
 	// Short side mounting struts behind the light bulb, connecting each cone apex to the hull cheek
-	const auto strut = MakeCubeTriangles(Vec3d(0.08, 0.07, 0.5 * (sz - radius) + 0.04), 0);
+	const auto strut = MakeCubeTriangles(Vec3d(0.08, 0.07, 0.5 * (sz - radius) + 0.04), kSlotChassis);
 	EmitTransformedTriangles(tris, strut, Translate(Vec3d(sx + 0.04, sy, -0.5 * (sz + radius))));
 	EmitTransformedTriangles(tris, strut, Translate(Vec3d(sx + 0.04, sy,  0.5 * (sz + radius))));
+
+	// Rear-upper shoulder 3D exhaust stack (tucked safely within r=1.5 ceiling arc)
+	const auto exhaust = BuildExhaustPipeTriangles();
+	const Mat4d exhaust_xform =
+		Translate(Vec3d(-radius * 0.64, radius * 0.56, 0.0)) *
+		Rotate(Vec3d(0.0, 0.0, 1.0), 48.0 * constants::kDegToRad);
+	EmitTransformedTriangles(tris, exhaust, exhaust_xform);
 	return tris;
 }
 
@@ -133,47 +189,12 @@ Pod::Pod(const PodStats& stats)
 }
 
 void Pod::RegisterMaterials(RenderScene& scene) {
-	Material body_mtl;
-	body_mtl.diffuse = Vec3f(0.3f, 0.2f, 0.8f);
-	body_mtl.ambient = body_mtl.diffuse * 0.5f;
-	body_mtl.alpha = 1.0f;
-	mtls_.body = scene.RegisterMaterial("pod_body", body_mtl);
+	ApplyPodLivery(scene, livery_, mtls_);
+}
 
-	Material blade_mtl;
-	blade_mtl.diffuse = Vec3f(1.0f, 1.0f, 0.0f);
-	blade_mtl.ambient = blade_mtl.diffuse * 0.5f;
-	blade_mtl.alpha = 1.0f;
-	mtls_.propeller_blade = scene.RegisterMaterial("pod_blade_basic", blade_mtl);
-
-	Material pole_mtl;
-	pole_mtl.diffuse = Vec3f(0.5f);
-	pole_mtl.ambient = pole_mtl.diffuse * 0.5f;
-	pole_mtl.alpha = 1.0f;
-	mtls_.propeller_pole = scene.RegisterMaterial("pod_propeller_pole", pole_mtl);
-
-	Material drill_blade_mtl;
-	drill_blade_mtl.diffuse = Vec3f(0.3f);
-	drill_blade_mtl.ambient = drill_blade_mtl.diffuse * 0.5f;
-	drill_blade_mtl.alpha = 1.0f;
-	mtls_.drill_blade = scene.RegisterMaterial("pod_drill_blade_basic", drill_blade_mtl);
-
-	Material drill_support_mtl;
-	drill_support_mtl.diffuse = Vec3f(0.5f);
-	drill_support_mtl.ambient = drill_support_mtl.diffuse * 0.5f;
-	drill_support_mtl.alpha = 1.0f;
-	mtls_.drill_support = scene.RegisterMaterial("pod_drill_blade_support", drill_support_mtl);
-
-	Material gear_mtl;
-	gear_mtl.diffuse = Vec3f(0.25f, 0.87f, 0.5f) * 0.7f;
-	gear_mtl.ambient = gear_mtl.diffuse * 0.5f;
-	gear_mtl.alpha = 1.0f;
-	mtls_.track_gear = scene.RegisterMaterial("pod_track_gear", gear_mtl);
-
-	Material tooth_mtl;
-	tooth_mtl.diffuse = Vec3f(0.5f);
-	tooth_mtl.ambient = tooth_mtl.diffuse * 0.5f;
-	tooth_mtl.alpha = 1.0f;
-	mtls_.track_tooth = scene.RegisterMaterial("pod_track_tooth", tooth_mtl);
+void Pod::SetLivery(RenderScene& scene, PodLivery livery) {
+	livery_ = livery;
+	ApplyPodLivery(scene, livery_, mtls_);
 }
 
 void Pod::ResetPose(const Vec3d& pos, const Vec3d& vel, double theta, double omega, bool facing_left) {
@@ -564,7 +585,21 @@ void Pod::EmitTriangles(std::vector<Triangle>& dst) const {
 	const PodPoseRef pose = CurrentPose();
 	const Mat4d body_xform = pose.mat_t * pose.mat_z * pose.mat_y;
 
-	EmitTransformedTriangles(dst, body_local_tris_, body_xform, mtls_.body);
+	const int32_t slot_map[6] = {
+		mtls_.body_side_pos,
+		mtls_.body_side_neg,
+		mtls_.body_roof,
+		mtls_.chassis,
+		mtls_.headlight_housing,
+		mtls_.headlight_reflector,
+	};
+	dst.reserve(dst.size() + body_local_tris_.size());
+	for (const Triangle& local_t : body_local_tris_) {
+		Triangle t = local_t.Transformed(body_xform);
+		const int32_t slot = local_t.material_id;
+		t.material_id = (slot >= 0 && slot < 6) ? slot_map[slot] : mtls_.chassis;
+		dst.push_back(t);
+	}
 	propeller_.EmitTriangles(dst, body_xform, mtls_);
 	drill_.EmitTriangles(dst, body_xform, mtls_);
 	tracks_.EmitTriangles(dst, pose, mtls_);

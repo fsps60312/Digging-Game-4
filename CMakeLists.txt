@@ -40,6 +40,7 @@ add_library(dg4_sim STATIC
 	src/world/pod/pod_propeller.cpp
 	src/world/pod/pod_drill.cpp
 	src/world/pod/pod_tracks.cpp
+	src/world/pod/pod_livery.cpp
 	src/world/pod/pod.cpp
 	src/world/world.cpp
 )

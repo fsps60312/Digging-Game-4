@@ -6,6 +6,7 @@
 #include "render/gl_loader.hpp"
 #include "render/raytracer_renderer.hpp"
 #include "tools/asset_viewer/studio_scene.hpp"
+#include "world/pod/pod_livery.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -205,6 +206,12 @@ int RunAssetViewerGui(const ViewerConfig& cfg, std::vector<AssetEntry>& entries)
 			opts.pod_facing_left = !opts.pod_facing_left;
 			DG4_LOG_INFO("VIEWER", "Pod facing = ", opts.pod_facing_left ? "LEFT (180 deg)" : "RIGHT (0 deg)");
 		}
+		if (in.WasPressed(Key::F8)) {
+			const auto next = static_cast<PodLivery>((static_cast<uint8_t>(studio.CurrentPodLivery()) + 1u) %
+				static_cast<uint8_t>(PodLivery::Count));
+			studio.SetPodLivery(scene, next);
+			DG4_LOG_INFO("VIEWER", "Pod livery = ", PodLiveryName(next));
+		}
 
 		const auto now = Clock::now();
 		const double dt = std::min(std::chrono::duration<double>(now - last_time).count(), 0.05);
@@ -250,10 +257,11 @@ int RunAssetViewerGui(const ViewerConfig& cfg, std::vector<AssetEntry>& entries)
 		if (report_dt >= 0.5) {
 			char title[256];
 			std::snprintf(title, sizeof(title),
-				"[#%d/%zu %s: %s] %.1f FPS | %d tris | %d BVH4 | Light:%s %s | ?=Help",
+				"[#%d/%zu %s: %s] %.1f FPS | %d tris | %d BVH4 | Light:%s %s | %s | ?=Help",
 				active.id, total, active.category.c_str(), active.name.c_str(),
 				frame_count / report_dt, rstats.triangle_count, rstats.bvh4_node_count,
-				kLightNames[opts.light_preset], auto_turntable ? "SPIN" : "HOLD");
+				kLightNames[opts.light_preset], auto_turntable ? "SPIN" : "HOLD",
+				(active.kind == AssetKind::Pod) ? PodLiveryName(studio.CurrentPodLivery()) : "F8=Livery");
 			window.SetTitle(title);
 			frame_count = 0;
 			last_report = now;

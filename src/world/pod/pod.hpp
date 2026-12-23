@@ -22,6 +22,8 @@ public:
 	explicit Pod(const PodStats& stats = PodStats{});
 
 	void RegisterMaterials(RenderScene& scene);
+	void SetLivery(RenderScene& scene, PodLivery livery);
+	PodLivery Livery() const { return livery_; }
 
 	// Resets body, tracks, propeller, drill, and digging state cleanly to an arbitrary initial pose.
 	void ResetPose(const Vec3d& pos, const Vec3d& vel = Vec3d(0.0),
@@ -97,6 +99,7 @@ private:
 	double fume_accum_ = 0.0;
 
 	std::vector<Triangle> body_local_tris_;
+	PodLivery livery_ = PodLivery::DeepEarthAmber;
 	PodMaterialIds mtls_;
 
 	bool has_last_body_contact_ = false;
