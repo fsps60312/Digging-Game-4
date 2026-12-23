@@ -43,7 +43,7 @@ public:
 
 	// Rendering extraction
 	void EmitTriangles(std::vector<Triangle>& dst) const;
-	void EmitLights(RenderScene& scene) const;
+	void EmitLights(RenderScene& scene, double fill_scale = 1.0) const;
 	void EmitHeadlights(RenderScene& scene) const;
 
 	// Inspection & telemetry (used by CameraController, HUD, and unit tests)

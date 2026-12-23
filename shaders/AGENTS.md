@@ -18,7 +18,15 @@ Every SSBO binding and struct layout MUST match `src/render/bvh_builder.hpp` and
 - `binding = 2`: `textures` — flattened `vec4[]` RGBA32F texels (`diffuse_texture = ivec3(w, h, offset)`, `z == -1` untextured).
 - `binding = 3`: `lights` — `int light_count` (16B aligned header) + `vec4 buf_light[]` (`xyz = pos, w = power`).
 - `binding = 4`: `bvh_nodes` — `BVH4Node[]`, **64 bytes** (1 L3 cache line, conservative FP16 bounds via `unpackHalf2x16`).
-- `binding = 5`: `triangle_attr` — `TriangleAttr[]`, **32 bytes** (`uv0, uv1, uv2, int material_id, float alpha_scale`).
+- `binding = 5`: `triangle_attr` — `TriangleAttr[]`, **80 bytes** (`uv0, uv1, uv2, int material_id, float alpha_scale, vec4 n0, vec4 n1, vec4 n2`, where `n0.w > 0.5` enables smooth per-vertex Phong normals).
+
+## Procedural Sky, Far Landscape & Analytic Ground/Soil Wall
+
+Driven by plain uniforms (`u_sky_enabled`, `u_sky_sun_*`, `u_sky_moon_*`, `u_sky_ambient`, `u_sky_zenith`, `u_sky_horizon`, `u_sky_cloud_color`, `u_sky_params`, `u_sky_geom`, `u_sky_soil_tex`) — zero SSBO ABI changes:
+
+- **Mirror invariant**: Keep the `Procedural Sky & Far Landscape` GLSL section mathematically identical to `src/render/sky_model.cpp` so `asset_viewer --world-png` CPU renders match the GPU.
+- **Analytic surfaces**: Rear ground plane (`y = surface_y`, `ground_far_z < z < slab_back_z`) and soil back wall (`z = slab_back_z - 0.02`, `y < surface_y`, sampling `Soil.png` from `buf_texture[]`), depth-tested against BVH4 hits and participating in shadow occlusion (`SkyAnalyticOccludes`). Sunlight/moonlight cut off below `surface_y`.
+- **Far landscape & sky dome**: 4 parallax hill/mountain layers at `z ∈ {-90, -210, -520, -1200}` using 2D foliage/ridged-rock relief, organic snow lines, valley mist, aerial haze, sun/moon disks, 2-layer starfield, and self-shadowed drifting dome clouds.
 
 ## Critical Intel Iris Xe & Windows TDR Gotchas (Do Not Regress)
 

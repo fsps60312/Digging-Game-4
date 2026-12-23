@@ -4,6 +4,7 @@
 #include "render/bvh_builder.hpp"
 #include "render/cpu_raytracer.hpp"
 #include "world/pod/pod_livery.hpp"
+#include "world/world.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -410,6 +411,125 @@ int RunRenderToPng(std::vector<AssetEntry>& entries, size_t target_idx, const Pn
 	std::cout << "Rendered 4-view sheet #" << active.id << " " << active.name
 	          << " (" << scene.Triangles().size() << " tris) -> " << opts.output_path
 	          << " (" << sheet_w << "x" << sheet_h << ")\n";
+	return 0;
+}
+
+int RunWorldRenderToPng(const WorldPngOptions& opts) {
+	RenderScene scene;
+	World world;
+	world.InitRenderResources(scene, opts.assets_dir);
+	world.SetDayCyclePaused(true);
+
+	const double surface_y = -4.0 * constants::kBlockHeight; // -24.0
+	Vec3d cam_pos(opts.cam_x, opts.cam_y, opts.cam_z);
+	Vec3d look_target(opts.cam_x, opts.cam_y + opts.look_y_offset, 0.0);
+
+	if (opts.underground) {
+		// Carve a small pocket & position the pod underground with headlights on
+		for (int gx = -1; gx <= 2; ++gx) {
+			world.Terrain().SetBlock(Vec2i(gx, -10), 0);
+		}
+		world.Terrain().SetBlock(Vec2i(1, -11), 0);
+		const Vec3d pod_pos(3.0, -9.5 * constants::kBlockHeight, 0.0);
+		world.PlayerPod().ResetPose(pod_pos);
+		cam_pos = Vec3d(3.0, pod_pos.y + 1.5, 34.0);
+		look_target = Vec3d(3.0, pod_pos.y - 1.0, 0.0);
+	} else {
+		// Place pod cleanly on the ground surface near MaintenancePlant
+		world.PlayerPod().ResetPose(Vec3d(opts.cam_x - 8.0, surface_y + 2.6, 0.0));
+		// Step a few ticks so OreProcessingZone chimneys emit 3D smoke puffs
+		const XYBounds sim_bounds{ opts.cam_x - 160.0, opts.cam_x + 160.0, -120.0, 80.0 };
+		PodControlInput idle{};
+		for (int i = 0; i < 45; ++i) {
+			world.Advance(1.0 / 30.0, idle, sim_bounds);
+		}
+	}
+
+	CpuRaytracer raytracer;
+	auto render_tod = [&](double hours, int w, int h, std::vector<uint8_t>& out_rgba) {
+		world.SetTimeOfDay(hours);
+		CameraState cam;
+		cam.position = cam_pos;
+		cam.direction = SafeNormalize(look_target - cam_pos, Vec3d(0.0, 0.0, -1.0));
+		cam.up = Vec3d(0.0, 1.0, 0.0);
+		cam.fov = Clamp(opts.fov_deg, 25.0, 105.0) * constants::kDegToRad;
+		world.ExtractRenderScene(scene, cam, w, h);
+
+		CpuRenderOptions ropts;
+		ropts.width = w;
+		ropts.height = h;
+		ropts.enable_sbvh = opts.enable_sbvh;
+		ropts.ssaa_2x = opts.ssaa_2x;
+		raytracer.Render(scene, ropts, out_rgba);
+	};
+
+	std::string err;
+	const int out_w = std::max(64, opts.width);
+	const int out_h = std::max(64, opts.height);
+
+	if (!opts.tod_sheet) {
+		std::vector<uint8_t> rgba;
+		render_tod(opts.time_of_day, out_w, out_h, rgba);
+		if (!WritePngFile(opts.output_path, out_w, out_h, rgba, &err)) {
+			std::cerr << "Failed to write PNG '" << opts.output_path << "': " << err << "\n";
+			return 1;
+		}
+		std::cout << "Rendered World Vista (t=" << std::fixed << std::setprecision(2) << opts.time_of_day
+		          << "h, " << scene.Triangles().size() << " tris) -> " << opts.output_path
+		          << " (" << out_w << "x" << out_h << ")\n";
+		return 0;
+	}
+
+	// 2x2 Time-of-Day contact sheet: Dawn, Noon, Sunset, Night
+	const int tw = std::max(32, out_w / 2);
+	const int th = std::max(32, out_h / 2);
+	const int sheet_w = tw * 2;
+	const int sheet_h = th * 2;
+	std::vector<uint8_t> sheet(static_cast<size_t>(sheet_w) * static_cast<size_t>(sheet_h) * 4u, 255u);
+
+	struct TodTile { double hours; int qx; int qy; };
+	const TodTile tiles[4] = {
+		{  6.4, 0, 0 }, // top-left: Dawn
+		{ 12.0, 1, 0 }, // top-right: Noon
+		{ 17.6, 0, 1 }, // bottom-left: Sunset
+		{ 23.5, 1, 1 }, // bottom-right: Night
+	};
+
+	for (const TodTile& tt : tiles) {
+		std::vector<uint8_t> tile;
+		render_tod(tt.hours, tw, th, tile);
+		for (int y = 0; y < th; ++y) {
+			const int dst_y = tt.qy * th + y;
+			for (int x = 0; x < tw; ++x) {
+				const int dst_x = tt.qx * tw + x;
+				const size_t si = (static_cast<size_t>(y) * static_cast<size_t>(tw) + static_cast<size_t>(x)) * 4u;
+				const size_t di = (static_cast<size_t>(dst_y) * static_cast<size_t>(sheet_w) + static_cast<size_t>(dst_x)) * 4u;
+				sheet[di + 0] = tile[si + 0];
+				sheet[di + 1] = tile[si + 1];
+				sheet[di + 2] = tile[si + 2];
+				sheet[di + 3] = 255u;
+			}
+		}
+	}
+	for (int x = 0; x < sheet_w; ++x) {
+		for (int dy = -1; dy <= 0; ++dy) {
+			const size_t di = (static_cast<size_t>(th + dy) * static_cast<size_t>(sheet_w) + static_cast<size_t>(x)) * 4u;
+			sheet[di + 0] = 24; sheet[di + 1] = 32; sheet[di + 2] = 44; sheet[di + 3] = 255;
+		}
+	}
+	for (int y = 0; y < sheet_h; ++y) {
+		for (int dx = -1; dx <= 0; ++dx) {
+			const size_t di = (static_cast<size_t>(y) * static_cast<size_t>(sheet_w) + static_cast<size_t>(tw + dx)) * 4u;
+			sheet[di + 0] = 24; sheet[di + 1] = 32; sheet[di + 2] = 44; sheet[di + 3] = 255;
+		}
+	}
+
+	if (!WritePngFile(opts.output_path, sheet_w, sheet_h, sheet, &err)) {
+		std::cerr << "Failed to write PNG '" << opts.output_path << "': " << err << "\n";
+		return 1;
+	}
+	std::cout << "Rendered 4-TOD World Vista sheet (Dawn/Noon/Sunset/Night, " << scene.Triangles().size()
+	          << " tris) -> " << opts.output_path << " (" << sheet_w << "x" << sheet_h << ")\n";
 	return 0;
 }
 

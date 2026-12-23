@@ -616,9 +616,9 @@ void Pod::EmitHeadlights(RenderScene& scene) const {
 	scene.AddLight({ TransformPoint(body_xform, Vec3d(sx, sy,  sz)), 100.0 });
 }
 
-void Pod::EmitLights(RenderScene& scene) const {
-	scene.AddLight({ body_rb_.position + Vec3d( constants::kBlockWidth * 10.0, constants::kBlockHeight * 8.0, 50.0), 3000.0 });
-	scene.AddLight({ body_rb_.position + Vec3d(-constants::kBlockWidth *  8.0, constants::kBlockHeight * 6.0, 20.0), 2000.0 });
+void Pod::EmitLights(RenderScene& scene, double fill_scale) const {
+	scene.AddLight({ body_rb_.position + Vec3d( constants::kBlockWidth * 10.0, constants::kBlockHeight * 8.0, 50.0), 3000.0 * fill_scale });
+	scene.AddLight({ body_rb_.position + Vec3d(-constants::kBlockWidth *  8.0, constants::kBlockHeight * 6.0, 20.0), 2000.0 * fill_scale });
 	EmitHeadlights(scene);
 }
 

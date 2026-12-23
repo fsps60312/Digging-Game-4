@@ -20,7 +20,9 @@ int main(int argc, char** argv) {
 	bool list_only = false;
 	bool show_help_cli = false;
 	bool render_png = false;
+	bool render_world_png = false;
 	PngExportOptions png_opts;
+	WorldPngOptions world_opts;
 	ViewerConfig cfg;
 	std::string cli_assets;
 	std::string cli_shaders;
@@ -57,10 +59,28 @@ int main(int argc, char** argv) {
 		} else if (arg == "--render-png" && i + 1 < argc) {
 			render_png = true;
 			png_opts.output_path = argv[++i];
+		} else if (arg == "--world-png" && i + 1 < argc) {
+			render_world_png = true;
+			world_opts.output_path = argv[++i];
+		} else if (arg == "--tod-sheet") {
+			world_opts.tod_sheet = true;
+		} else if (arg == "--time" && i + 1 < argc) {
+			world_opts.time_of_day = std::atof(argv[++i]);
+		} else if (arg == "--cam-x" && i + 1 < argc) {
+			world_opts.cam_x = std::atof(argv[++i]);
+		} else if (arg == "--cam-y" && i + 1 < argc) {
+			world_opts.cam_y = std::atof(argv[++i]);
+		} else if (arg == "--cam-z" && i + 1 < argc) {
+			world_opts.cam_z = std::atof(argv[++i]);
+		} else if (arg == "--look-y-offset" && i + 1 < argc) {
+			world_opts.look_y_offset = std::atof(argv[++i]);
+		} else if (arg == "--underground") {
+			world_opts.underground = true;
 		} else if (arg == "--views") {
 			png_opts.quad_views = true;
 		} else if (arg == "--ssaa") {
 			png_opts.ssaa_2x = true;
+			world_opts.ssaa_2x = true;
 		} else if (arg == "--bg-black") {
 			png_opts.sky_gradient = false;
 		} else if (arg == "--no-floor") {
@@ -77,6 +97,7 @@ int main(int argc, char** argv) {
 			png_opts.dist_scale = std::atof(argv[++i]);
 		} else if (arg == "--fov" && i + 1 < argc) {
 			png_opts.fov_deg = std::atof(argv[++i]);
+			world_opts.fov_deg = png_opts.fov_deg;
 		} else if (arg == "--light" && i + 1 < argc) {
 			png_opts.display.light_preset = std::clamp(std::atoi(argv[++i]), 0, 2);
 		} else if (arg == "--livery" && i + 1 < argc) {
@@ -107,6 +128,10 @@ int main(int argc, char** argv) {
 		          << "  --obj <path.obj>      Load an arbitrary Wavefront OBJ file directly\n"
 		          << "  --headless            Verify asset loading + BVH4 build without GUI\n"
 		          << "  --render-png <file>   Render ray-traced PNG headlessly (no GPU/X11 needed)\n"
+		          << "  --world-png <file>    Render full World vista (sky, landscape, stations, caves)\n"
+		          << "  --tod-sheet           With --world-png: 2x2 Dawn/Noon/Sunset/Night sheet\n"
+		          << "  --time H              With --world-png: time of day in hours [0..24)\n"
+		          << "  --cam-x/y/z V --look-y-offset V --underground\n"
 		          << "  --views               Export 2x2 multi-angle sheet (front/hero/side/rear)\n"
 		          << "  --yaw D --pitch D --dist-scale F --fov D --light 0..2 --livery 0..2\n"
 		          << "  --no-floor --gizmo --no-mtl --ssaa --bg-black\n"
@@ -127,6 +152,13 @@ int main(int argc, char** argv) {
 		for (size_t i = 0; i < entries.size(); ++i) targets.push_back(i);
 	}
 
+	if (render_world_png) {
+		world_opts.assets_dir = paths.assets_dir;
+		world_opts.width = cfg.width;
+		world_opts.height = cfg.height;
+		world_opts.enable_sbvh = cfg.enable_sbvh;
+		return RunWorldRenderToPng(world_opts);
+	}
 	if (render_png) {
 		png_opts.width = cfg.width;
 		png_opts.height = cfg.height;

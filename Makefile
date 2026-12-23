@@ -15,7 +15,8 @@ RENDER_CPU_SRCS := \
 	src/render/bvh_builder.cpp \
 	src/render/cpu_raytracer.cpp \
 	src/render/hud_overlay.cpp \
-	src/render/render_scene.cpp
+	src/render/render_scene.cpp \
+	src/render/sky_model.cpp
 
 SIM_SRCS := \
 	src/physics/collision2d.cpp \

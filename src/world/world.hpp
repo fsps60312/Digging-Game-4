@@ -48,6 +48,17 @@ public:
 	const WorldEvents& LastFrameEvents() const { return last_frame_events_; }
 	Rng& Random() { return rng_; }
 
+	// Day / night & procedural sky controls
+	double TimeOfDay() const { return time_of_day_; }
+	void SetTimeOfDay(double hours);
+	void AdvanceTimeOfDay(double delta_hours);
+	double DayCycleSpeed() const { return day_cycle_speed_; }
+	void SetDayCycleSpeed(double hours_per_sec) { day_cycle_speed_ = hours_per_sec; }
+	bool IsDayCyclePaused() const { return day_cycle_paused_; }
+	void SetDayCyclePaused(bool paused) { day_cycle_paused_ = paused; }
+	bool SkyEnabled() const { return sky_enabled_; }
+	void SetSkyEnabled(bool enabled) { sky_enabled_ = enabled; }
+
 private:
 	WorldGrid terrain_;
 	Pod pod_;
@@ -56,6 +67,14 @@ private:
 	std::vector<StaticProp> props_;
 	std::vector<Vec3d> chimney_emitters_;
 	double chimney_fume_accum_ = 0.0;
+
+	bool sky_enabled_ = true;
+	bool day_cycle_paused_ = false;
+	double time_of_day_ = 15.0;             // hours [0, 24); starts in warm afternoon light
+	double day_cycle_speed_ = 24.0 / 240.0; // full 24h cycle every 4 minutes
+	double cloud_time_ = 0.0;
+	float landscape_seed_ = 0.0f;
+	Vec3i soil_texture_{ -1, -1, -1 };
 
 	Rng rng_;
 	WorldEvents step_events_;

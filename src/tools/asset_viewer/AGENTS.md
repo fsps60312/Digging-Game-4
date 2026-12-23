@@ -33,4 +33,5 @@ Standalone executable target `asset_viewer` (links `dg4_sim` + `dg4_render_gl` a
   - `./build/make/asset_viewer --list`
   - `./build/make/asset_viewer --headless` (verifies loading, finite coordinates, and BVH2/BVH4 build across all assets)
   - `./build/make/asset_viewer --asset pod --render-png out.png --views --ssaa` (renders a genuine CPU BVH4 ray-traced 2×2 multi-angle PNG contact sheet; supports `--yaw`, `--pitch`, `--dist-scale`, `--fov`, `--light 0..2`, `--livery 0..2`, `--no-floor`, `--gizmo`, `--no-mtl`, `--bg-black`, `--width`, `--height`)
+  - `./build/make/asset_viewer --world-png world.png [--tod-sheet] [--time 0..24] [--cam-x/y/z V] [--look-y-offset V] [--underground]` (renders the full World vista including procedural sky, parallax hills/mountains, rear ground plane, soil back wall, all 5 stations, and pod)
   - Press `F12` in interactive GUI mode to save a ray-traced snapshot `<slug>_snapshot.png`.

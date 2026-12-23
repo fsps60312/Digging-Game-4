@@ -175,6 +175,25 @@ RenderStats RaytracerRenderer::Render(RenderScene& scene, uint32_t frame_random_
 	gl::Uniform1i(compute_shader_.Uniform("tri_num"), static_cast<int>(scene.Triangles().size()));
 	gl::Uniform1ui(compute_shader_.Uniform("initial_random_seed"), frame_random_seed);
 
+	// Procedural sky / far landscape / day-night uniforms (no SSBO ABI change)
+	const SkyState& sky = scene.Sky();
+	gl::Uniform1i(compute_shader_.Uniform("u_sky_enabled"), sky.enabled ? 1 : 0);
+	gl::Uniform3f(compute_shader_.Uniform("u_sky_sun_dir"), sky.sun_dir.x, sky.sun_dir.y, sky.sun_dir.z);
+	gl::Uniform3f(compute_shader_.Uniform("u_sky_sun_color"), sky.sun_color.x, sky.sun_color.y, sky.sun_color.z);
+	gl::Uniform3f(compute_shader_.Uniform("u_sky_sun_tint"), sky.sun_tint.x, sky.sun_tint.y, sky.sun_tint.z);
+	gl::Uniform3f(compute_shader_.Uniform("u_sky_moon_dir"), sky.moon_dir.x, sky.moon_dir.y, sky.moon_dir.z);
+	gl::Uniform3f(compute_shader_.Uniform("u_sky_moon_color"), sky.moon_color.x, sky.moon_color.y, sky.moon_color.z);
+	gl::Uniform3f(compute_shader_.Uniform("u_sky_ambient"), sky.ambient.x, sky.ambient.y, sky.ambient.z);
+	gl::Uniform3f(compute_shader_.Uniform("u_sky_zenith"), sky.zenith.x, sky.zenith.y, sky.zenith.z);
+	gl::Uniform3f(compute_shader_.Uniform("u_sky_horizon"), sky.horizon.x, sky.horizon.y, sky.horizon.z);
+	gl::Uniform3f(compute_shader_.Uniform("u_sky_cloud_color"), sky.cloud_color.x, sky.cloud_color.y, sky.cloud_color.z);
+	gl::Uniform4f(compute_shader_.Uniform("u_sky_params"), sky.night, sky.cloud_time, sky.seed, 0.0f);
+	gl::Uniform4f(compute_shader_.Uniform("u_sky_geom"), sky.surface_y, sky.slab_back_z, sky.ground_far_z, 0.0f);
+	gl::Uniform3f(compute_shader_.Uniform("u_sky_soil_tex"),
+		static_cast<float>(sky.soil_texture.x),
+		static_cast<float>(sky.soil_texture.y),
+		static_cast<float>(sky.soil_texture.z));
+
 	gl::BindImageTexture(0, compute_texture_, 0, GL_FALSE, 0, gl::kWriteOnly, gl::kRgba16f);
 	const GLuint gx = static_cast<GLuint>((width_ + constants::kWorkGroupSizeX - 1) / constants::kWorkGroupSizeX);
 	const GLuint gy = static_cast<GLuint>((height_ + constants::kWorkGroupSizeY - 1) / constants::kWorkGroupSizeY);

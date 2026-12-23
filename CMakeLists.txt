@@ -28,6 +28,7 @@ add_library(dg4_render_cpu STATIC
 	src/render/cpu_raytracer.cpp
 	src/render/hud_overlay.cpp
 	src/render/render_scene.cpp
+	src/render/sky_model.cpp
 )
 target_link_libraries(dg4_render_cpu PUBLIC dg4_core)
 

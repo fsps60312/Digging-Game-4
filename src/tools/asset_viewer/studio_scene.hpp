@@ -73,8 +73,26 @@ struct PngExportOptions {
 	StudioDisplayOptions display;
 };
 
+struct WorldPngOptions {
+	std::string output_path;
+	std::string assets_dir = "assets";
+	int width = 960;
+	int height = 540;
+	bool enable_sbvh = true;
+	bool ssaa_2x = false;
+	bool tod_sheet = false; // 2x2 contact sheet: Dawn, Noon, Sunset, Night
+	double time_of_day = 15.0;
+	double cam_x = 3.0;
+	double cam_y = -15.0;
+	double cam_z = 42.0;
+	double look_y_offset = -2.0;
+	double fov_deg = 60.0;
+	bool underground = false; // preset: drop pod & camera into underground caves
+};
+
 int RunHeadlessVerify(std::vector<AssetEntry>& entries, const std::vector<size_t>& targets, bool enable_sbvh);
 int RunRenderToPng(std::vector<AssetEntry>& entries, size_t target_idx, const PngExportOptions& opts);
+int RunWorldRenderToPng(const WorldPngOptions& opts);
 
 } // namespace viewer
 } // namespace dg4

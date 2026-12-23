@@ -10,6 +10,7 @@ int main() {
 	TestPngAndObjLoaders();
 	TestBvh4Parity();
 	TestHudOverlay();
+	TestSkyAndLandscape();
 	TestPodHeadlightsAndSmoothNormals();
 	TestDiggingGame2WorldGeneration();
 	TestPhysicsLandingFlightDiggingAnd3DParticles();

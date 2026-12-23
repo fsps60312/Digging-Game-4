@@ -25,6 +25,7 @@ void TestFullPerimeterCollision2D();
 void TestPngAndObjLoaders();
 void TestBvh4Parity();
 void TestHudOverlay();
+void TestSkyAndLandscape();
 void TestPodHeadlightsAndSmoothNormals();
 void TestDiggingGame2WorldGeneration();
 void TestPhysicsLandingFlightDiggingAnd3DParticles();

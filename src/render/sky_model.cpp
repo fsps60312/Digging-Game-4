@@ -1,0 +1,520 @@
+#include "render/sky_model.hpp"
+
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+
+// NOTE: Every function in the anonymous namespace below is mirrored line-for-line in
+// shaders/raytrace.comp ("Procedural Sky & Far Landscape" section). Keep both in sync so the
+// headless CPU PNG renders (asset_viewer --world-png) match what the game shows on the GPU.
+
+namespace dg4 {
+namespace sky {
+namespace {
+
+// ---------- GLSL-style helpers ----------
+inline float Fract(float x) { return x - std::floor(x); }
+inline float Mix(float a, float b, float t) { return a + (b - a) * t; }
+inline Vec3f Mix(const Vec3f& a, const Vec3f& b, float t) { return a + (b - a) * t; }
+inline float Saturate(float x) { return std::clamp(x, 0.0f, 1.0f); }
+inline float SmoothStep(float e0, float e1, float x) {
+	const float t = Saturate((x - e0) / (e1 - e0));
+	return t * t * (3.0f - 2.0f * t);
+}
+
+// ---------- Integer hash + value noise (bit-identical uint math in GLSL) ----------
+inline uint32_t Pcg(uint32_t v) {
+	const uint32_t state = v * 747796405u + 2891336453u;
+	const uint32_t word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+	return (word >> 22u) ^ word;
+}
+inline float Hash1(int32_t i) {
+	return static_cast<float>(Pcg(static_cast<uint32_t>(i))) * (1.0f / 4294967296.0f);
+}
+inline float Hash2(int32_t x, int32_t y) {
+	return static_cast<float>(Pcg(static_cast<uint32_t>(x) ^ Pcg(static_cast<uint32_t>(y) + 0x9E3779B9u))) *
+		(1.0f / 4294967296.0f);
+}
+inline float Hash3(int32_t x, int32_t y, int32_t z) {
+	return static_cast<float>(Pcg(static_cast<uint32_t>(x) ^ Pcg(static_cast<uint32_t>(y) ^ Pcg(static_cast<uint32_t>(z))))) *
+		(1.0f / 4294967296.0f);
+}
+
+float Noise1(float x) {
+	const float i = std::floor(x);
+	const float f = x - i;
+	const float u = f * f * (3.0f - 2.0f * f);
+	const int32_t ii = static_cast<int32_t>(i);
+	return Mix(Hash1(ii), Hash1(ii + 1), u);
+}
+
+float Noise2(float x, float y) {
+	const float ix = std::floor(x), iy = std::floor(y);
+	const float fx = x - ix, fy = y - iy;
+	const float ux = fx * fx * (3.0f - 2.0f * fx);
+	const float uy = fy * fy * (3.0f - 2.0f * fy);
+	const int32_t xi = static_cast<int32_t>(ix), yi = static_cast<int32_t>(iy);
+	const float a = Hash2(xi, yi), b = Hash2(xi + 1, yi);
+	const float c = Hash2(xi, yi + 1), d = Hash2(xi + 1, yi + 1);
+	return Mix(Mix(a, b, ux), Mix(c, d, ux), uy);
+}
+
+float Fbm1(float x, int octaves) {
+	float sum = 0.0f, amp = 0.5f, norm = 0.0f;
+	for (int o = 0; o < octaves; ++o) {
+		sum += amp * Noise1(x);
+		norm += amp;
+		x = x * 2.03f + 17.1f;
+		amp *= 0.5f;
+	}
+	return sum / norm;
+}
+
+float Ridge1(float x, int octaves) {
+	float sum = 0.0f, amp = 0.5f, norm = 0.0f;
+	for (int o = 0; o < octaves; ++o) {
+		const float r = 1.0f - std::abs(Noise1(x) * 2.0f - 1.0f);
+		sum += amp * r * r;
+		norm += amp;
+		x = x * 2.07f + 31.7f;
+		amp *= 0.5f;
+	}
+	return sum / norm;
+}
+
+float Fbm2(float x, float y, int octaves) {
+	float sum = 0.0f, amp = 0.5f, norm = 0.0f;
+	for (int o = 0; o < octaves; ++o) {
+		sum += amp * Noise2(x, y);
+		norm += amp;
+		x = x * 2.02f + 13.7f;
+		y = y * 2.02f + 7.3f;
+		amp *= 0.5f;
+	}
+	return sum / norm;
+}
+
+float Ridge2(float x, float y, int octaves) {
+	float sum = 0.0f, amp = 0.5f, norm = 0.0f;
+	for (int o = 0; o < octaves; ++o) {
+		const float r = 1.0f - std::abs(Noise2(x, y) * 2.0f - 1.0f);
+		sum += amp * r * r;
+		norm += amp;
+		const float nx = x * 1.95f - y * 0.45f + 11.3f;
+		const float ny = x * 0.45f + y * 1.95f + 5.7f;
+		x = nx;
+		y = ny;
+		amp *= 0.5f;
+	}
+	return sum / norm;
+}
+
+// ---------- Far landscape layers ----------
+constexpr int kLayerCount = 4;
+constexpr float kLayerZ[kLayerCount] = { -90.0f, -210.0f, -520.0f, -1200.0f };
+
+// Gentle organic shrub/canopy bump along hill silhouettes ONLY (never extruded as vertical columns).
+float CanopyEdge(float x, float freq, float amp, float seed) {
+	const float n1 = Noise1(x * freq + seed);
+	const float n2 = Noise1(x * freq * 2.13f + seed * 1.7f + 19.0f);
+	return amp * (0.65f * n1 + 0.35f * n2);
+}
+
+// Smooth macro terrain height (used for gentle hill/mountain slope shading without vertical stripes).
+float LayerMacroHeight(const SkyState& s, int layer, float x) {
+	const float sd = s.seed;
+	switch (layer) {
+	case 0:  // near rolling grassy foothills
+		return s.surface_y + 2.0f + 14.0f * Fbm1(x * 0.014f + sd * 1.3f + 11.0f, 3);
+	case 1:  // mid forested ridges
+		return s.surface_y + 10.0f + 36.0f * Fbm1(x * 0.0072f + sd * 1.7f + 23.0f, 4);
+	case 2:  // far rocky mountains
+		return s.surface_y + 22.0f + 148.0f * Ridge1(x * 0.0031f + sd * 2.1f + 5.0f, 4);
+	default: // distant snow-capped alpine range
+		return s.surface_y + 62.0f + 290.0f * Ridge1(x * 0.00145f + sd * 2.9f + 41.0f, 4);
+	}
+}
+
+// Full silhouette height (macro + fine edge detail).
+float LayerHeight(const SkyState& s, int layer, float x) {
+	const float sd = s.seed;
+	const float macro = LayerMacroHeight(s, layer, x);
+	switch (layer) {
+	case 0:  return macro + CanopyEdge(x, 0.16f, 2.6f, sd + 3.0f);
+	case 1:  return macro + CanopyEdge(x, 0.095f, 4.2f, sd + 9.0f);
+	case 2:  return macro + 12.0f * (Ridge1(x * 0.018f + sd * 2.1f + 17.0f, 2) - 0.5f);
+	default: return macro + 24.0f * (Ridge1(x * 0.0085f + sd * 2.9f + 53.0f, 2) - 0.5f);
+	}
+}
+
+Vec3f ShadeLayer(const SkyState& s, int layer, const Vec3f& p, float h, float dist) {
+	const float rel = p.y - s.surface_y;
+	const float below_crest = std::max(h - p.y, 0.0f);
+
+	// 2D detail relief + true 3D-looking slope normals (eliminates vertical-curtain artifacts)
+	Vec3f albedo;
+	Vec3f n;
+	float rim = 0.0f;
+
+	if (layer < 2) {
+		// Rolling hills & forested foothills: 2D dappled foliage & sun-warmed meadow patches
+		const float e = (layer == 0) ? 4.5f : 10.0f;
+		const float dh = (LayerMacroHeight(s, layer, p.x + e) - LayerMacroHeight(s, layer, p.x - e)) / (2.0f * e);
+		const float sc = (layer == 0) ? 0.12f : 0.055f;
+		const float f0 = Fbm2(p.x * sc + s.seed, p.y * sc * 1.4f, 3);
+		const float fx = Fbm2((p.x + 1.5f) * sc + s.seed, p.y * sc * 1.4f, 3);
+		const float fy = Fbm2(p.x * sc + s.seed, (p.y + 1.5f) * sc * 1.4f, 3);
+		const float gx = (fx - f0) * 1.8f;
+		const float gy = (fy - f0) * 1.8f;
+
+		// Blend macro hill slope gently near the crest + 2D foliage bumps across the body
+		const float crest_w = std::exp(-below_crest * ((layer == 0) ? 0.09f : 0.045f));
+		n = SafeNormalize(Vec3f(-dh * (0.45f + 0.55f * crest_w) - gx, 0.95f - gy, 1.35f), Vec3f(0.0f, 1.0f, 0.0f));
+
+		if (layer == 0) {
+			// Seamless grass-meadow base blending up into lush wooded hillside
+			const Vec3f meadow = Mix(Vec3f(0.24f, 0.40f, 0.14f), Vec3f(0.35f, 0.46f, 0.17f), f0);
+			const Vec3f woods  = Mix(Vec3f(0.14f, 0.29f, 0.13f), Vec3f(0.24f, 0.39f, 0.17f), f0);
+			albedo = Mix(meadow, woods, SmoothStep(1.5f, 9.5f, rel));
+			rim = SmoothStep(3.0f, 0.0f, below_crest) * 0.22f;
+		} else {
+			// Mid pine/deciduous ridge with deeper blue-green forest tones
+			const Vec3f low_forest  = Vec3f(0.14f, 0.27f, 0.18f);
+			const Vec3f high_forest = Vec3f(0.22f, 0.36f, 0.21f);
+			albedo = Mix(low_forest, high_forest, SmoothStep(0.32f, 0.72f, f0));
+			rim = SmoothStep(6.0f, 0.0f, below_crest) * 0.20f;
+		}
+	} else {
+		// Far rocky & distant alpine mountains: 2D diagonal ridge facets + gullies + natural snow
+		const float e = (layer == 2) ? 14.0f : 32.0f;
+		const float dh = (LayerMacroHeight(s, layer, p.x + e) - LayerMacroHeight(s, layer, p.x - e)) / (2.0f * e);
+
+		// Diagonal mountain rib coordinate: ridges fan smoothly outward as you descend from peaks
+		const float sc = (layer == 2) ? 0.017f : 0.0085f;
+		const float eps = (layer == 2) ? 4.0f : 9.0f;
+		const float r0 = Ridge2(p.x * sc + s.seed * 1.3f, p.y * sc * 0.85f, 3);
+		const float rx = Ridge2((p.x + eps) * sc + s.seed * 1.3f, p.y * sc * 0.85f, 3);
+		const float ry = Ridge2(p.x * sc + s.seed * 1.3f, (p.y + eps) * sc * 0.85f, 3);
+		const float gx = (rx - r0) * 6.5f;
+		const float gy = (ry - r0) * 5.0f;
+
+		// Macro peak facet flips naturally left/right of peaks, modulated by 2D gullies
+		const float crest_w = std::exp(-below_crest * ((layer == 2) ? 0.010f : 0.0055f));
+		n = SafeNormalize(Vec3f(-dh * (0.35f + 0.95f * crest_w) - gx, 0.65f + gy * 0.5f, 0.95f), Vec3f(0.0f, 1.0f, 0.0f));
+
+		const float rock_var = Fbm2(p.x * sc * 2.2f + 4.1f, p.y * sc * 2.2f + 2.7f, 3);
+		if (layer == 2) {
+			const Vec3f timber = Vec3f(0.20f, 0.31f, 0.21f);
+			const Vec3f granite = Mix(Vec3f(0.32f, 0.31f, 0.34f), Vec3f(0.49f, 0.45f, 0.42f), rock_var);
+			Vec3f rock = Mix(timber, granite, SmoothStep(26.0f, 78.0f + rock_var * 24.0f, rel));
+			// Natural organic snow: clings to high crests, gullies (r0), and upward ledges
+			const float snow_elev = rel + (r0 - 0.5f) * 46.0f + (rock_var - 0.5f) * 26.0f + n.y * 18.0f;
+			const float snow_mask = SmoothStep(122.0f, 142.0f, snow_elev) * SmoothStep(65.0f, 95.0f, rel);
+			albedo = Mix(rock, Vec3f(0.93f, 0.95f, 0.99f), snow_mask);
+			rim = SmoothStep(14.0f, 0.0f, below_crest) * 0.28f;
+		} else {
+			const Vec3f alpine_rock = Mix(Vec3f(0.33f, 0.36f, 0.44f), Vec3f(0.50f, 0.52f, 0.59f), rock_var);
+			const float snow_elev = rel + (r0 - 0.5f) * 85.0f + (rock_var - 0.5f) * 45.0f + n.y * 32.0f;
+			const float snow_mask = SmoothStep(195.0f, 232.0f, snow_elev) * SmoothStep(120.0f, 165.0f, rel);
+			albedo = Mix(alpine_rock, Vec3f(0.95f, 0.97f, 1.0f), snow_mask);
+			rim = SmoothStep(24.0f, 0.0f, below_crest) * 0.32f;
+		}
+	}
+
+	const float sun_l = std::max(Dot(n, s.sun_dir), 0.0f);
+	const float moon_l = std::max(Dot(n, s.moon_dir), 0.0f);
+	// Subtle sky-tinted shadow bounce so shaded mountain faces look cool alpine blue instead of muddy grey
+	const Vec3f shadow_fill = Mix(s.ambient, s.zenith * 0.85f + s.horizon * 0.35f, 0.35f);
+	Vec3f col = albedo * (shadow_fill * 0.68f + s.sun_color * (sun_l * 1.12f) + s.moon_color * (moon_l * 1.35f));
+
+	// Warm sunlit / cool moonlit crest rim light for crisp silhouette separation
+	const Vec3f rim_col = s.sun_tint * (0.45f * SmoothStep(-0.08f, 0.15f, s.sun_dir.y)) +
+		Vec3f(0.30f, 0.42f, 0.68f) * (0.45f * s.night);
+	col += rim_col * rim;
+
+	// Soft valley mist hugging the base of each layer so layers separate cleanly without harsh black bases
+	const float mist_h = (layer == 0) ? 10.0f : ((layer == 1) ? 22.0f : ((layer == 2) ? 55.0f : 110.0f));
+	const float valley_mist = (1.0f - SmoothStep(0.0f, mist_h, rel)) * ((layer == 0) ? 0.22f : 0.36f);
+	col = Mix(col, s.horizon, valley_mist);
+
+	// Distance aerial perspective
+	return ApplyAerialHaze(s, col, dist);
+}
+
+// ---------- Sky dome (gradient + sun + stars + moon + self-shadowed cumulus clouds) ----------
+Vec3f SkyDomeColor(const SkyState& s, const Vec3f& d) {
+	const float up = std::max(d.y, 0.0f);
+	// Smooth Rayleigh-style zenith-to-horizon gradient with subtle horizon glow band
+	Vec3f col = Mix(s.horizon, s.zenith, SmoothStep(0.0f, 1.0f, std::pow(up, 0.46f)));
+	col = Mix(col, s.horizon * 1.08f, std::exp(-up * 9.0f) * 0.25f);
+
+	// Sun glow + Mie scattering halo + crisp disk
+	const float sd = std::max(Dot(d, s.sun_dir), 0.0f);
+	const float sun_vis = SmoothStep(-0.12f, 0.05f, s.sun_dir.y);
+	col += s.sun_tint * (sun_vis * (0.26f * std::pow(sd, 3.5f) + 0.50f * std::pow(sd, 32.0f)));
+	col += s.sun_tint * (sun_vis * 5.5f * SmoothStep(0.99945f, 0.99972f, sd));
+
+	// Rich multi-scale starfield + luminous moon at night/twilight
+	if (s.night > 0.01f && d.y > 0.0f) {
+		const float elev_fade = SmoothStep(0.01f, 0.14f, d.y);
+		// Layer A: brighter hero stars (visible cleanly even at 1 spp)
+		{
+			const float sc = 115.0f;
+			const float qx = d.x * sc, qy = d.y * sc, qz = d.z * sc;
+			const int32_t cx = static_cast<int32_t>(std::floor(qx));
+			const int32_t cy = static_cast<int32_t>(std::floor(qy));
+			const int32_t cz = static_cast<int32_t>(std::floor(qz));
+			const float h = Hash3(cx, cy, cz);
+			if (h > 0.978f) {
+				const float jx = static_cast<float>(cx) + 0.5f + (Hash3(cx + 7, cy, cz) - 0.5f) * 0.65f;
+				const float jy = static_cast<float>(cy) + 0.5f + (Hash3(cx, cy + 13, cz) - 0.5f) * 0.65f;
+				const float jz = static_cast<float>(cz) + 0.5f + (Hash3(cx, cy, cz + 29) - 0.5f) * 0.65f;
+				const float dist = Length(Vec3f(qx - jx, qy - jy, qz - jz));
+				const float mag = (h - 0.978f) / 0.022f;
+				const float star = SmoothStep(0.28f, 0.03f, dist) * (0.45f + 0.95f * mag) * s.night * elev_fade;
+				const float tint_h = Hash3(cx + 41, cy + 19, cz + 3);
+				const Vec3f star_col = (tint_h < 0.35f) ? Vec3f(0.78f, 0.88f, 1.0f)
+					: ((tint_h < 0.72f) ? Vec3f(0.96f, 0.97f, 1.0f) : Vec3f(1.0f, 0.90f, 0.74f));
+				col += star_col * (star * 1.45f);
+			}
+		}
+		// Layer B: finer background stars
+		{
+			const float sc = 210.0f;
+			const float qx = d.x * sc, qy = d.y * sc, qz = d.z * sc;
+			const int32_t cx = static_cast<int32_t>(std::floor(qx));
+			const int32_t cy = static_cast<int32_t>(std::floor(qy));
+			const int32_t cz = static_cast<int32_t>(std::floor(qz));
+			const float h = Hash3(cx + 101, cy + 211, cz + 307);
+			if (h > 0.986f) {
+				const float jx = static_cast<float>(cx) + 0.5f + (Hash3(cx + 17, cy, cz) - 0.5f) * 0.6f;
+				const float jy = static_cast<float>(cy) + 0.5f + (Hash3(cx, cy + 23, cz) - 0.5f) * 0.6f;
+				const float jz = static_cast<float>(cz) + 0.5f + (Hash3(cx, cy, cz + 37) - 0.5f) * 0.6f;
+				const float dist = Length(Vec3f(qx - jx, qy - jy, qz - jz));
+				const float mag = (h - 0.986f) / 0.014f;
+				const float star = SmoothStep(0.30f, 0.04f, dist) * mag * s.night * elev_fade;
+				col += Vec3f(0.80f, 0.87f, 1.0f) * (star * 0.85f);
+			}
+		}
+
+		// Moon disk + crater mottle + atmospheric halo
+		const float md = std::max(Dot(d, s.moon_dir), 0.0f);
+		const float moon_vis = SmoothStep(-0.04f, 0.04f, s.moon_dir.y) * s.night;
+		const float mottle = 0.68f + 0.32f * Fbm2(d.x * 260.0f + 2.0f, d.y * 260.0f + 5.0f, 3);
+		const float disk = SmoothStep(0.99942f, 0.99962f, md);
+		col = Mix(col, Vec3f(0.96f, 0.94f, 0.86f) * (0.98f * mottle), disk * moon_vis);
+		col += Vec3f(0.50f, 0.64f, 0.92f) * (moon_vis * (0.14f * std::pow(md, 260.0f) + 0.06f * std::pow(md, 20.0f)));
+	}
+
+	// Self-shadowed drifting cumulus cloud deck projected onto the curved sky dome (always behind alpine peaks)
+	if (d.y > 0.015f) {
+		const float inv_h = 1.0f / (d.y + 0.16f);
+		const float cu = d.x * inv_h * 0.72f + s.cloud_time * 0.008f + s.seed * 0.37f;
+		const float cv = d.z * inv_h * 0.72f + s.seed * 0.21f;
+		const float n = Fbm2(cu, cv, 5);
+		// Slight offset toward the sun for directional sunlit tops & cool shadowed bellies
+		const float n_sun = Fbm2(cu + s.sun_dir.x * 0.09f, cv + s.sun_dir.z * 0.09f, 4);
+		const float density = SmoothStep(0.49f, 0.72f, n);
+		const float horizon_fade = SmoothStep(0.015f, 0.16f, d.y);
+		const float cov = density * horizon_fade * 0.92f;
+		if (cov > 0.001f) {
+			const float lit = Saturate(0.55f + (n - n_sun) * 3.4f);
+			// Warm silver lining when clouds pass near the sun
+			const float silver = std::pow(sd, 10.0f) * sun_vis * (1.0f - density * 0.55f);
+			const Vec3f shadow_tint = Mix(s.zenith * 0.70f + s.horizon * 0.30f, s.cloud_color * 0.58f, 0.55f);
+			Vec3f ccol = Mix(shadow_tint, s.cloud_color * 1.06f, lit);
+			ccol += s.sun_tint * (silver * 0.55f);
+			ccol = Mix(s.horizon, ccol, SmoothStep(0.02f, 0.24f, d.y));
+			col = Mix(col, ccol, cov);
+		}
+	}
+	return col;
+}
+
+} // namespace
+
+// =====================================================================================
+
+void UpdateTimeOfDay(SkyState& s, float hours) {
+	hours = std::fmod(hours, 24.0f);
+	if (hours < 0.0f) hours += 24.0f;
+	s.time_of_day = hours;
+
+	struct Key {
+		float h;
+		Vec3f zenith, horizon, sun_direct, sun_tint, ambient, cloud;
+	};
+	const Key kNight{ 0.0f,
+		{ 0.014f, 0.026f, 0.072f }, { 0.048f, 0.076f, 0.148f }, { 0.0f, 0.0f, 0.0f },
+		{ 0.0f, 0.0f, 0.0f }, { 0.20f, 0.24f, 0.38f }, { 0.09f, 0.12f, 0.20f } };
+	static const Key keys[] = {
+		kNight,
+		{ 4.6f,  kNight.zenith, kNight.horizon, kNight.sun_direct, kNight.sun_tint, kNight.ambient, kNight.cloud },
+		// Crisp rose-lavender dawn (distinct from amber sunset)
+		{ 5.5f,  { 0.08f, 0.10f, 0.26f }, { 0.55f, 0.36f, 0.44f }, { 0.0f, 0.0f, 0.0f },
+		         { 0.65f, 0.35f, 0.32f }, { 0.32f, 0.30f, 0.42f }, { 0.58f, 0.42f, 0.48f } },
+		{ 6.4f,  { 0.20f, 0.36f, 0.68f }, { 0.98f, 0.72f, 0.62f }, { 0.80f, 0.56f, 0.38f },
+		         { 1.0f, 0.72f, 0.50f }, { 0.50f, 0.48f, 0.56f }, { 1.0f, 0.84f, 0.78f } },
+		{ 8.5f,  { 0.20f, 0.47f, 0.86f }, { 0.70f, 0.85f, 0.97f }, { 0.94f, 0.89f, 0.78f },
+		         { 1.0f, 0.92f, 0.76f }, { 0.64f, 0.68f, 0.78f }, { 0.98f, 0.98f, 1.0f } },
+		{ 12.0f, { 0.15f, 0.42f, 0.88f }, { 0.64f, 0.82f, 0.98f }, { 1.0f, 0.97f, 0.92f },
+		         { 1.0f, 0.96f, 0.86f }, { 0.68f, 0.72f, 0.82f }, { 1.0f, 1.0f, 1.0f } },
+		{ 15.5f, { 0.18f, 0.41f, 0.82f }, { 0.78f, 0.82f, 0.88f }, { 0.96f, 0.86f, 0.68f },
+		         { 1.0f, 0.86f, 0.60f }, { 0.64f, 0.64f, 0.70f }, { 1.0f, 0.96f, 0.89f } },
+		// Dramatic fiery amber-coral sunset with violet-indigo zenith
+		{ 17.6f, { 0.20f, 0.20f, 0.48f }, { 1.0f, 0.48f, 0.20f }, { 0.82f, 0.40f, 0.16f },
+		         { 1.0f, 0.50f, 0.18f }, { 0.48f, 0.38f, 0.42f }, { 1.0f, 0.60f, 0.36f } },
+		{ 18.5f, { 0.08f, 0.08f, 0.25f }, { 0.52f, 0.22f, 0.28f }, { 0.0f, 0.0f, 0.0f },
+		         { 0.45f, 0.16f, 0.12f }, { 0.30f, 0.26f, 0.38f }, { 0.42f, 0.22f, 0.28f } },
+		{ 19.6f, kNight.zenith, kNight.horizon, kNight.sun_direct, kNight.sun_tint, kNight.ambient, kNight.cloud },
+		{ 24.0f, kNight.zenith, kNight.horizon, kNight.sun_direct, kNight.sun_tint, kNight.ambient, kNight.cloud },
+	};
+	constexpr size_t kKeyCount = sizeof(keys) / sizeof(keys[0]);
+	size_t k = 0;
+	while (k + 2 < kKeyCount && hours >= keys[k + 1].h) ++k;
+	const Key& a = keys[k];
+	const Key& b = keys[k + 1];
+	const float t = SmoothStep(0.0f, 1.0f, Saturate((hours - a.h) / std::max(b.h - a.h, 1e-4f)));
+
+	s.zenith = Mix(a.zenith, b.zenith, t);
+	s.horizon = Mix(a.horizon, b.horizon, t);
+	s.sun_tint = Mix(a.sun_tint, b.sun_tint, t);
+	s.ambient = Mix(a.ambient, b.ambient, t);
+	s.cloud_color = Mix(a.cloud, b.cloud, t);
+
+	// Sun arcs left (east, -X) -> overhead -> right (west, +X), tilted toward the camera (+Z) so
+	// station facades are front-lit and their shadows fall back onto the rear ground plane.
+	constexpr float kPi = 3.14159265358979f;
+	const float th = (hours - 6.0f) / 12.0f * kPi;
+	s.sun_dir = SafeNormalize(Vec3f(-std::cos(th), std::sin(th), 0.32f), Vec3f(0.0f, 1.0f, 0.0f));
+	s.sun_color = Mix(a.sun_direct, b.sun_direct, t) * SmoothStep(-0.02f, 0.08f, s.sun_dir.y);
+
+	// Moon rises at 18:00, sets at 06:00, framed gracefully in the upper sky behind the landscape.
+	const float mh = std::fmod(hours + 12.0f, 24.0f);
+	const float tm = (mh - 6.0f) / 12.0f * kPi;
+	s.moon_dir = SafeNormalize(Vec3f(-0.55f * std::cos(tm), 0.21f * std::sin(tm), -0.95f), Vec3f(0.0f, 0.20f, -1.0f));
+	s.moon_color = Vec3f(0.11f, 0.15f, 0.26f) * SmoothStep(-0.02f, 0.05f, s.moon_dir.y);
+
+	s.night = (hours < 12.0f) ? (1.0f - SmoothStep(4.9f, 6.1f, hours)) : SmoothStep(18.2f, 19.6f, hours);
+}
+
+float Daylight(const SkyState& s) {
+	if (!s.enabled) return 1.0f;
+	return Saturate(std::max({ s.sun_color.x, s.sun_color.y, s.sun_color.z }));
+}
+
+float SurfaceFactor(const SkyState& s, float y) {
+	return SmoothStep(s.surface_y - 9.0f, s.surface_y + 0.5f, y);
+}
+
+Vec3f AmbientScale(const SkyState& s, float y) {
+	if (!s.enabled) return Vec3f(1.0f);
+	return Mix(Vec3f(1.0f), s.ambient, SurfaceFactor(s, y));
+}
+
+bool SunReaches(const SkyState& s, float y) {
+	return s.enabled && y >= s.surface_y - 0.35f;
+}
+
+bool IntersectAnalytic(const SkyState& s, const Vec3f& o, const Vec3f& d, float max_t, float& out_t, int& out_kind) {
+	out_kind = kHitNone;
+	out_t = max_t;
+	if (!s.enabled) return false;
+	// Rear ground plane (seen from above)
+	if (d.y < -1e-6f && o.y > s.surface_y) {
+		const float tg = (s.surface_y - o.y) / d.y;
+		if (tg > 1e-4f && tg < out_t) {
+			const float pz = o.z + d.z * tg;
+			if (pz < s.slab_back_z && pz > s.ground_far_z) {
+				out_t = tg;
+				out_kind = kHitGround;
+			}
+		}
+	}
+	// Soil back wall (seen from the front, through caves / dug tunnels / block gaps)
+	const float wall_z = s.slab_back_z - 0.02f;
+	if (d.z < -1e-6f && o.z > wall_z) {
+		const float tw = (wall_z - o.z) / d.z;
+		if (tw > 1e-4f && tw < out_t) {
+			const float py = o.y + d.y * tw;
+			if (py < s.surface_y) {
+				out_t = tw;
+				out_kind = kHitWall;
+			}
+		}
+	}
+	return out_kind != kHitNone;
+}
+
+bool AnalyticOccludes(const SkyState& s, const Vec3f& o, const Vec3f& d, float dist) {
+	if (!s.enabled) return false;
+	if (std::abs(d.y) > 1e-6f) {
+		const float tg = (s.surface_y - o.y) / d.y;
+		if (tg > 1e-3f && tg < dist) {
+			const float pz = o.z + d.z * tg;
+			if (pz < s.slab_back_z && pz > s.ground_far_z) return true;
+		}
+	}
+	const float wall_z = s.slab_back_z - 0.02f;
+	if (std::abs(d.z) > 1e-6f) {
+		const float tw = (wall_z - o.z) / d.z;
+		if (tw > 1e-3f && tw < dist && o.y + d.y * tw < s.surface_y) return true;
+	}
+	return false;
+}
+
+Vec3f AnalyticNormal(int kind) {
+	return (kind == kHitGround) ? Vec3f(0.0f, 1.0f, 0.0f) : Vec3f(0.0f, 0.0f, 1.0f);
+}
+
+Vec3f AnalyticAlbedo(const SkyState& s, int kind, const Vec3f& p, const std::vector<Vec4f>& atlas) {
+	if (kind == kHitGround) {
+		const float n1 = Fbm2(p.x * 0.055f, p.z * 0.055f, 3);
+		const float n2 = Noise2(p.x * 0.45f, p.z * 0.45f);
+		Vec3f g = Mix(Vec3f(0.22f, 0.38f, 0.13f), Vec3f(0.36f, 0.46f, 0.17f), n1);
+		g = Mix(g, Vec3f(0.43f, 0.35f, 0.22f), SmoothStep(0.64f, 0.78f, Fbm2(p.x * 0.022f + 5.0f, p.z * 0.022f, 3)));
+		g *= 0.88f + 0.24f * n2;
+		// Trodden soil edge right behind the block slab
+		g = Mix(g, Vec3f(0.40f, 0.28f, 0.17f) * (0.9f + 0.2f * n2), SmoothStep(s.slab_back_z - 1.8f, s.slab_back_z - 0.2f, p.z));
+		// Blend far meadow edge smoothly toward the foothill base color
+		const float far_blend = SmoothStep(s.ground_far_z + 24.0f, s.ground_far_z, p.z);
+		g = Mix(g, Vec3f(0.21f, 0.36f, 0.14f), far_blend * 0.85f);
+		return g;
+	}
+	// Soil back wall: real Soil.png tiled on the 6x6 block grid, darkened so caves read as recessed
+	Vec3f soil(0.36f, 0.24f, 0.14f);
+	const Vec3i info = s.soil_texture;
+	if (info.z >= 0 && info.x > 0 && info.y > 0) {
+		const float u = Fract(p.x / 6.0f);
+		const float v = 1.0f - Fract(p.y / 6.0f);
+		const int x = std::clamp(static_cast<int>(std::round(u * static_cast<float>(info.x - 1))), 0, info.x - 1);
+		const int y = std::clamp(static_cast<int>(std::round(v * static_cast<float>(info.y - 1))), 0, info.y - 1);
+		const size_t idx = static_cast<size_t>(info.z) + static_cast<size_t>(y) * static_cast<size_t>(info.x) + static_cast<size_t>(x);
+		if (idx < atlas.size()) soil = Vec3f(atlas[idx].x, atlas[idx].y, atlas[idx].z);
+	}
+	const float depth_dim = Mix(1.0f, 0.78f, Saturate((s.surface_y - p.y) / 900.0f));
+	return soil * (0.55f * depth_dim);
+}
+
+Vec3f ApplyAerialHaze(const SkyState& s, const Vec3f& col, float dist) {
+	const float fog = 1.0f - std::exp(-dist * 0.00095f);
+	return Mix(col, s.horizon, fog);
+}
+
+Vec3f Backdrop(const SkyState& s, const Vec3f& o, const Vec3f& d) {
+	if (d.z < -1e-4f) {
+		for (int layer = 0; layer < kLayerCount; ++layer) {
+			const float t = (kLayerZ[layer] - o.z) / d.z;
+			if (t <= 0.0f) continue;
+			const Vec3f p = o + d * t;
+			const float h = LayerHeight(s, layer, p.x);
+			if (p.y < h) {
+				return ShadeLayer(s, layer, p, h, t);
+			}
+		}
+	}
+	return (d.y >= 0.0f || d.z < -1e-4f) ? SkyDomeColor(s, d) : s.horizon * 0.6f;
+}
+
+} // namespace sky
+} // namespace dg4

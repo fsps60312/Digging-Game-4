@@ -56,6 +56,21 @@ uniform vec3  up;
 uniform float fov;
 uniform uint  initial_random_seed;
 
+// Procedural sky / far landscape / day-night uniforms (mirrored in src/render/sky_model.cpp)
+uniform int   u_sky_enabled;
+uniform vec3  u_sky_sun_dir;
+uniform vec3  u_sky_sun_color;
+uniform vec3  u_sky_sun_tint;
+uniform vec3  u_sky_moon_dir;
+uniform vec3  u_sky_moon_color;
+uniform vec3  u_sky_ambient;
+uniform vec3  u_sky_zenith;
+uniform vec3  u_sky_horizon;
+uniform vec3  u_sky_cloud_color;
+uniform vec4  u_sky_params;    // (night, cloud_time, seed, 0)
+uniform vec4  u_sky_geom;      // (surface_y, slab_back_z, ground_far_z, 0)
+uniform vec3  u_sky_soil_tex;  // (width, height, offset); z < 0 => fallback color
+
 struct Ray {
 	int   pre_obj, obj;
 	float t, i;
@@ -313,6 +328,457 @@ vec3 GetTextureColor(in ivec3 info, in vec2 uv) {
 	return buf_texture[id + y * width + x].rgb;
 }
 
+// =====================================================================================
+// Procedural Sky & Far Landscape (mirrored line-for-line in src/render/sky_model.cpp)
+// =====================================================================================
+
+uint SkyPcg(in uint v) {
+	uint state = v * 747796405u + 2891336453u;
+	uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+	return (word >> 22u) ^ word;
+}
+float SkyHash1(in int i) {
+	return float(SkyPcg(uint(i))) * (1.0f / 4294967296.0f);
+}
+float SkyHash2(in int x, in int y) {
+	return float(SkyPcg(uint(x) ^ SkyPcg(uint(y) + 0x9E3779B9u))) * (1.0f / 4294967296.0f);
+}
+float SkyHash3(in int x, in int y, in int z) {
+	return float(SkyPcg(uint(x) ^ SkyPcg(uint(y) ^ SkyPcg(uint(z))))) * (1.0f / 4294967296.0f);
+}
+
+float SkyNoise1(in float x) {
+	float i = floor(x);
+	float f = x - i;
+	float u = f * f * (3.0f - 2.0f * f);
+	int ii = int(i);
+	return mix(SkyHash1(ii), SkyHash1(ii + 1), u);
+}
+
+float SkyNoise2(in float x, in float y) {
+	float ix = floor(x), iy = floor(y);
+	float fx = x - ix, fy = y - iy;
+	float ux = fx * fx * (3.0f - 2.0f * fx);
+	float uy = fy * fy * (3.0f - 2.0f * fy);
+	int xi = int(ix), yi = int(iy);
+	float a = SkyHash2(xi, yi), b = SkyHash2(xi + 1, yi);
+	float c = SkyHash2(xi, yi + 1), d = SkyHash2(xi + 1, yi + 1);
+	return mix(mix(a, b, ux), mix(c, d, ux), uy);
+}
+
+float SkyFbm1(in float x, in int octaves) {
+	float sum = 0.0f, amp = 0.5f, norm = 0.0f;
+	for (int o = 0; o < octaves; ++o) {
+		sum += amp * SkyNoise1(x);
+		norm += amp;
+		x = x * 2.03f + 17.1f;
+		amp *= 0.5f;
+	}
+	return sum / norm;
+}
+
+float SkyRidge1(in float x, in int octaves) {
+	float sum = 0.0f, amp = 0.5f, norm = 0.0f;
+	for (int o = 0; o < octaves; ++o) {
+		float r = 1.0f - abs(SkyNoise1(x) * 2.0f - 1.0f);
+		sum += amp * r * r;
+		norm += amp;
+		x = x * 2.07f + 31.7f;
+		amp *= 0.5f;
+	}
+	return sum / norm;
+}
+
+float SkyFbm2(in float x, in float y, in int octaves) {
+	float sum = 0.0f, amp = 0.5f, norm = 0.0f;
+	for (int o = 0; o < octaves; ++o) {
+		sum += amp * SkyNoise2(x, y);
+		norm += amp;
+		x = x * 2.02f + 13.7f;
+		y = y * 2.02f + 7.3f;
+		amp *= 0.5f;
+	}
+	return sum / norm;
+}
+
+float SkyRidge2(in float x, in float y, in int octaves) {
+	float sum = 0.0f, amp = 0.5f, norm = 0.0f;
+	for (int o = 0; o < octaves; ++o) {
+		float r = 1.0f - abs(SkyNoise2(x, y) * 2.0f - 1.0f);
+		sum += amp * r * r;
+		norm += amp;
+		float nx = x * 1.95f - y * 0.45f + 11.3f;
+		float ny = x * 0.45f + y * 1.95f + 5.7f;
+		x = nx;
+		y = ny;
+		amp *= 0.5f;
+	}
+	return sum / norm;
+}
+
+float SkySurfaceFactor(in float y) {
+	return smoothstep(u_sky_geom.x - 9.0f, u_sky_geom.x + 0.5f, y);
+}
+
+vec3 SkyAmbientScale(in float y) {
+	if (u_sky_enabled == 0) return vec3(1.0f);
+	return mix(vec3(1.0f), u_sky_ambient, SkySurfaceFactor(y));
+}
+
+bool SkySunReaches(in float y) {
+	return (u_sky_enabled != 0) && (y >= u_sky_geom.x - 0.35f);
+}
+
+bool SkyIntersectAnalytic(in vec3 o, in vec3 d, in float max_t, out float out_t, out int out_kind) {
+	out_kind = 0;
+	out_t = max_t;
+	if (u_sky_enabled == 0) return false;
+	const float surface_y = u_sky_geom.x;
+	const float slab_back_z = u_sky_geom.y;
+	const float ground_far_z = u_sky_geom.z;
+
+	if (d.y < -1e-6f && o.y > surface_y) {
+		float tg = (surface_y - o.y) / d.y;
+		if (tg > 1e-4f && tg < out_t) {
+			float pz = o.z + d.z * tg;
+			if (pz < slab_back_z && pz > ground_far_z) {
+				out_t = tg;
+				out_kind = 1;
+			}
+		}
+	}
+	const float wall_z = slab_back_z - 0.02f;
+	if (d.z < -1e-6f && o.z > wall_z) {
+		float tw = (wall_z - o.z) / d.z;
+		if (tw > 1e-4f && tw < out_t) {
+			float py = o.y + d.y * tw;
+			if (py < surface_y) {
+				out_t = tw;
+				out_kind = 2;
+			}
+		}
+	}
+	return out_kind != 0;
+}
+
+bool SkyAnalyticOccludes(in vec3 o, in vec3 d, in float dist) {
+	if (u_sky_enabled == 0) return false;
+	const float surface_y = u_sky_geom.x;
+	const float slab_back_z = u_sky_geom.y;
+	const float ground_far_z = u_sky_geom.z;
+	if (abs(d.y) > 1e-6f) {
+		float tg = (surface_y - o.y) / d.y;
+		if (tg > 1e-3f && tg < dist) {
+			float pz = o.z + d.z * tg;
+			if (pz < slab_back_z && pz > ground_far_z) return true;
+		}
+	}
+	const float wall_z = slab_back_z - 0.02f;
+	if (abs(d.z) > 1e-6f) {
+		float tw = (wall_z - o.z) / d.z;
+		if (tw > 1e-3f && tw < dist && o.y + d.y * tw < surface_y) return true;
+	}
+	return false;
+}
+
+vec3 SkyAnalyticAlbedo(in int kind, in vec3 p) {
+	const float surface_y = u_sky_geom.x;
+	const float slab_back_z = u_sky_geom.y;
+	const float ground_far_z = u_sky_geom.z;
+	if (kind == 1) {
+		float n1 = SkyFbm2(p.x * 0.055f, p.z * 0.055f, 3);
+		float n2 = SkyNoise2(p.x * 0.45f, p.z * 0.45f);
+		vec3 g = mix(vec3(0.22f, 0.38f, 0.13f), vec3(0.36f, 0.46f, 0.17f), n1);
+		g = mix(g, vec3(0.43f, 0.35f, 0.22f), smoothstep(0.64f, 0.78f, SkyFbm2(p.x * 0.022f + 5.0f, p.z * 0.022f, 3)));
+		g *= 0.88f + 0.24f * n2;
+		g = mix(g, vec3(0.40f, 0.28f, 0.17f) * (0.9f + 0.2f * n2), smoothstep(slab_back_z - 1.8f, slab_back_z - 0.2f, p.z));
+		float far_blend = smoothstep(ground_far_z + 24.0f, ground_far_z, p.z);
+		g = mix(g, vec3(0.21f, 0.36f, 0.14f), far_blend * 0.85f);
+		return g;
+	}
+	vec3 soil = vec3(0.36f, 0.24f, 0.14f);
+	ivec3 info = ivec3(round(u_sky_soil_tex));
+	if (info.z >= 0 && info.x > 0 && info.y > 0) {
+		vec2 uv = vec2(fract(p.x / 6.0f), 1.0f - fract(p.y / 6.0f));
+		soil = GetTextureColor(info, uv);
+	}
+	float depth_dim = mix(1.0f, 0.78f, clamp((surface_y - p.y) / 900.0f, 0.0f, 1.0f));
+	return soil * (0.55f * depth_dim);
+}
+
+vec3 SkyApplyAerialHaze(in vec3 col, in float dist) {
+	float fog = 1.0f - exp(-dist * 0.00095f);
+	return mix(col, u_sky_horizon, fog);
+}
+
+float SkyCanopyEdge(in float x, in float freq, in float amp, in float seed) {
+	float n1 = SkyNoise1(x * freq + seed);
+	float n2 = SkyNoise1(x * freq * 2.13f + seed * 1.7f + 19.0f);
+	return amp * (0.65f * n1 + 0.35f * n2);
+}
+
+float SkyLayerMacroHeight(in int layer, in float x) {
+	const float surface_y = u_sky_geom.x;
+	const float sd = u_sky_params.z;
+	if (layer == 0) return surface_y + 2.0f + 14.0f * SkyFbm1(x * 0.014f + sd * 1.3f + 11.0f, 3);
+	if (layer == 1) return surface_y + 10.0f + 36.0f * SkyFbm1(x * 0.0072f + sd * 1.7f + 23.0f, 4);
+	if (layer == 2) return surface_y + 22.0f + 148.0f * SkyRidge1(x * 0.0031f + sd * 2.1f + 5.0f, 4);
+	return surface_y + 62.0f + 290.0f * SkyRidge1(x * 0.00145f + sd * 2.9f + 41.0f, 4);
+}
+
+float SkyLayerHeight(in int layer, in float x) {
+	const float sd = u_sky_params.z;
+	float macro = SkyLayerMacroHeight(layer, x);
+	if (layer == 0) return macro + SkyCanopyEdge(x, 0.16f, 2.6f, sd + 3.0f);
+	if (layer == 1) return macro + SkyCanopyEdge(x, 0.095f, 4.2f, sd + 9.0f);
+	if (layer == 2) return macro + 12.0f * (SkyRidge1(x * 0.018f + sd * 2.1f + 17.0f, 2) - 0.5f);
+	return macro + 24.0f * (SkyRidge1(x * 0.0085f + sd * 2.9f + 53.0f, 2) - 0.5f);
+}
+
+vec3 SkyShadeLayer(in int layer, in vec3 p, in float h, in float dist) {
+	const float rel = p.y - u_sky_geom.x;
+	const float below_crest = max(h - p.y, 0.0f);
+	const float sd = u_sky_params.z;
+	vec3 albedo;
+	vec3 n;
+	float rim = 0.0f;
+
+	if (layer < 2) {
+		float e = (layer == 0) ? 4.5f : 10.0f;
+		float dh = (SkyLayerMacroHeight(layer, p.x + e) - SkyLayerMacroHeight(layer, p.x - e)) / (2.0f * e);
+		float sc = (layer == 0) ? 0.12f : 0.055f;
+		float f0 = SkyFbm2(p.x * sc + sd, p.y * sc * 1.4f, 3);
+		float fx = SkyFbm2((p.x + 1.5f) * sc + sd, p.y * sc * 1.4f, 3);
+		float fy = SkyFbm2(p.x * sc + sd, (p.y + 1.5f) * sc * 1.4f, 3);
+		float gx = (fx - f0) * 1.8f;
+		float gy = (fy - f0) * 1.8f;
+		float crest_w = exp(-below_crest * ((layer == 0) ? 0.09f : 0.045f));
+		n = normalize(vec3(-dh * (0.45f + 0.55f * crest_w) - gx, 0.95f - gy, 1.35f));
+
+		if (layer == 0) {
+			vec3 meadow = mix(vec3(0.24f, 0.40f, 0.14f), vec3(0.35f, 0.46f, 0.17f), f0);
+			vec3 woods  = mix(vec3(0.14f, 0.29f, 0.13f), vec3(0.24f, 0.39f, 0.17f), f0);
+			albedo = mix(meadow, woods, smoothstep(1.5f, 9.5f, rel));
+			rim = smoothstep(3.0f, 0.0f, below_crest) * 0.22f;
+		} else {
+			vec3 low_forest  = vec3(0.14f, 0.27f, 0.18f);
+			vec3 high_forest = vec3(0.22f, 0.36f, 0.21f);
+			albedo = mix(low_forest, high_forest, smoothstep(0.32f, 0.72f, f0));
+			rim = smoothstep(6.0f, 0.0f, below_crest) * 0.20f;
+		}
+	} else {
+		float e = (layer == 2) ? 14.0f : 32.0f;
+		float dh = (SkyLayerMacroHeight(layer, p.x + e) - SkyLayerMacroHeight(layer, p.x - e)) / (2.0f * e);
+		float sc = (layer == 2) ? 0.017f : 0.0085f;
+		float eps = (layer == 2) ? 4.0f : 9.0f;
+		float r0 = SkyRidge2(p.x * sc + sd * 1.3f, p.y * sc * 0.85f, 3);
+		float rx = SkyRidge2((p.x + eps) * sc + sd * 1.3f, p.y * sc * 0.85f, 3);
+		float ry = SkyRidge2(p.x * sc + sd * 1.3f, (p.y + eps) * sc * 0.85f, 3);
+		float gx = (rx - r0) * 6.5f;
+		float gy = (ry - r0) * 5.0f;
+		float crest_w = exp(-below_crest * ((layer == 2) ? 0.010f : 0.0055f));
+		n = normalize(vec3(-dh * (0.35f + 0.95f * crest_w) - gx, 0.65f + gy * 0.5f, 0.95f));
+
+		float rock_var = SkyFbm2(p.x * sc * 2.2f + 4.1f, p.y * sc * 2.2f + 2.7f, 3);
+		if (layer == 2) {
+			vec3 timber = vec3(0.20f, 0.31f, 0.21f);
+			vec3 granite = mix(vec3(0.32f, 0.31f, 0.34f), vec3(0.49f, 0.45f, 0.42f), rock_var);
+			vec3 rock = mix(timber, granite, smoothstep(26.0f, 78.0f + rock_var * 24.0f, rel));
+			float snow_elev = rel + (r0 - 0.5f) * 46.0f + (rock_var - 0.5f) * 26.0f + n.y * 18.0f;
+			float snow_mask = smoothstep(122.0f, 142.0f, snow_elev) * smoothstep(65.0f, 95.0f, rel);
+			albedo = mix(rock, vec3(0.93f, 0.95f, 0.99f), snow_mask);
+			rim = smoothstep(14.0f, 0.0f, below_crest) * 0.28f;
+		} else {
+			vec3 alpine_rock = mix(vec3(0.33f, 0.36f, 0.44f), vec3(0.50f, 0.52f, 0.59f), rock_var);
+			float snow_elev = rel + (r0 - 0.5f) * 85.0f + (rock_var - 0.5f) * 45.0f + n.y * 32.0f;
+			float snow_mask = smoothstep(195.0f, 232.0f, snow_elev) * smoothstep(120.0f, 165.0f, rel);
+			albedo = mix(alpine_rock, vec3(0.95f, 0.97f, 1.0f), snow_mask);
+			rim = smoothstep(24.0f, 0.0f, below_crest) * 0.32f;
+		}
+	}
+
+	float sun_l = max(dot(n, u_sky_sun_dir), 0.0f);
+	float moon_l = max(dot(n, u_sky_moon_dir), 0.0f);
+	vec3 shadow_fill = mix(u_sky_ambient, u_sky_zenith * 0.85f + u_sky_horizon * 0.35f, 0.35f);
+	vec3 col = albedo * (shadow_fill * 0.68f + u_sky_sun_color * (sun_l * 1.12f) + u_sky_moon_color * (moon_l * 1.35f));
+
+	vec3 rim_col = u_sky_sun_tint * (0.45f * smoothstep(-0.08f, 0.15f, u_sky_sun_dir.y)) +
+		vec3(0.30f, 0.42f, 0.68f) * (0.45f * u_sky_params.x);
+	col += rim_col * rim;
+
+	float mist_h = (layer == 0) ? 10.0f : ((layer == 1) ? 22.0f : ((layer == 2) ? 55.0f : 110.0f));
+	float valley_mist = (1.0f - smoothstep(0.0f, mist_h, rel)) * ((layer == 0) ? 0.22f : 0.36f);
+	col = mix(col, u_sky_horizon, valley_mist);
+	return SkyApplyAerialHaze(col, dist);
+}
+
+vec3 SkyDomeColor(in vec3 d) {
+	float up_y = max(d.y, 0.0f);
+	vec3 col = mix(u_sky_horizon, u_sky_zenith, smoothstep(0.0f, 1.0f, pow(up_y, 0.46f)));
+	col = mix(col, u_sky_horizon * 1.08f, exp(-up_y * 9.0f) * 0.25f);
+
+	float sd = max(dot(d, u_sky_sun_dir), 0.0f);
+	float sun_vis = smoothstep(-0.12f, 0.05f, u_sky_sun_dir.y);
+	col += u_sky_sun_tint * (sun_vis * (0.26f * pow(sd, 3.5f) + 0.50f * pow(sd, 32.0f)));
+	col += u_sky_sun_tint * (sun_vis * 5.5f * smoothstep(0.99945f, 0.99972f, sd));
+
+	const float night = u_sky_params.x;
+	if (night > 0.01f && d.y > 0.0f) {
+		float elev_fade = smoothstep(0.01f, 0.14f, d.y);
+		// Layer A: brighter hero stars
+		{
+			vec3 q = d * 115.0f;
+			ivec3 c = ivec3(floor(q));
+			float h = SkyHash3(c.x, c.y, c.z);
+			if (h > 0.978f) {
+				vec3 j = vec3(c) + 0.5f + (vec3(
+					SkyHash3(c.x + 7, c.y, c.z),
+					SkyHash3(c.x, c.y + 13, c.z),
+					SkyHash3(c.x, c.y, c.z + 29)) - 0.5f) * 0.65f;
+				float dist = length(q - j);
+				float mag = (h - 0.978f) / 0.022f;
+				float star = smoothstep(0.28f, 0.03f, dist) * (0.45f + 0.95f * mag) * night * elev_fade;
+				float tint_h = SkyHash3(c.x + 41, c.y + 19, c.z + 3);
+				vec3 star_col = (tint_h < 0.35f) ? vec3(0.78f, 0.88f, 1.0f)
+					: ((tint_h < 0.72f) ? vec3(0.96f, 0.97f, 1.0f) : vec3(1.0f, 0.90f, 0.74f));
+				col += star_col * (star * 1.45f);
+			}
+		}
+		// Layer B: finer background stars
+		{
+			vec3 q = d * 210.0f;
+			ivec3 c = ivec3(floor(q));
+			float h = SkyHash3(c.x + 101, c.y + 211, c.z + 307);
+			if (h > 0.986f) {
+				vec3 j = vec3(c) + 0.5f + (vec3(
+					SkyHash3(c.x + 17, c.y, c.z),
+					SkyHash3(c.x, c.y + 23, c.z),
+					SkyHash3(c.x, c.y, c.z + 37)) - 0.5f) * 0.6f;
+				float dist = length(q - j);
+				float mag = (h - 0.986f) / 0.014f;
+				float star = smoothstep(0.30f, 0.04f, dist) * mag * night * elev_fade;
+				col += vec3(0.80f, 0.87f, 1.0f) * (star * 0.85f);
+			}
+		}
+		float md = max(dot(d, u_sky_moon_dir), 0.0f);
+		float moon_vis = smoothstep(-0.04f, 0.04f, u_sky_moon_dir.y) * night;
+		float mottle = 0.68f + 0.32f * SkyFbm2(d.x * 260.0f + 2.0f, d.y * 260.0f + 5.0f, 3);
+		float disk = smoothstep(0.99942f, 0.99962f, md);
+		col = mix(col, vec3(0.96f, 0.94f, 0.86f) * (0.98f * mottle), disk * moon_vis);
+		col += vec3(0.50f, 0.64f, 0.92f) * (moon_vis * (0.14f * pow(md, 260.0f) + 0.06f * pow(md, 20.0f)));
+	}
+
+	if (d.y > 0.015f) {
+		float inv_h = 1.0f / (d.y + 0.16f);
+		float cu = d.x * inv_h * 0.72f + u_sky_params.y * 0.008f + u_sky_params.z * 0.37f;
+		float cv = d.z * inv_h * 0.72f + u_sky_params.z * 0.21f;
+		float n = SkyFbm2(cu, cv, 5);
+		float n_sun = SkyFbm2(cu + u_sky_sun_dir.x * 0.09f, cv + u_sky_sun_dir.z * 0.09f, 4);
+		float density = smoothstep(0.49f, 0.72f, n);
+		float horizon_fade = smoothstep(0.015f, 0.16f, d.y);
+		float cov = density * horizon_fade * 0.92f;
+		if (cov > 0.001f) {
+			float lit = clamp(0.55f + (n - n_sun) * 3.4f, 0.0f, 1.0f);
+			float silver = pow(sd, 10.0f) * sun_vis * (1.0f - density * 0.55f);
+			vec3 shadow_tint = mix(u_sky_zenith * 0.70f + u_sky_horizon * 0.30f, u_sky_cloud_color * 0.58f, 0.55f);
+			vec3 ccol = mix(shadow_tint, u_sky_cloud_color * 1.06f, lit);
+			ccol += u_sky_sun_tint * (silver * 0.55f);
+			ccol = mix(u_sky_horizon, ccol, smoothstep(0.02f, 0.24f, d.y));
+			col = mix(col, ccol, cov);
+		}
+	}
+	return col;
+}
+
+vec3 SkyBackdrop(in vec3 o, in vec3 d) {
+	const float kLayerZ[4] = float[4](-90.0f, -210.0f, -520.0f, -1200.0f);
+	if (d.z < -1e-4f) {
+		for (int layer = 0; layer < 4; ++layer) {
+			float t = (kLayerZ[layer] - o.z) / d.z;
+			if (t <= 0.0f) continue;
+			vec3 p = o + d * t;
+			float h = SkyLayerHeight(layer, p.x);
+			if (p.y < h) {
+				return SkyShadeLayer(layer, p, h, t);
+			}
+		}
+	}
+	return (d.y >= 0.0f || d.z < -1e-4f) ? SkyDomeColor(d) : u_sky_horizon * 0.6f;
+}
+
+vec3 ShadeDirectional(in vec3 pos, in vec3 dir, in vec3 n, in int skip_obj,
+	in vec3 diffuse_color, in vec3 specular_color, in float ks_exp, in bool cast_shadows) {
+	if (!SkySunReaches(pos.y)) return vec3(0.0f);
+	vec3 ret = vec3(0.0f);
+
+	// Sun
+	if (max(u_sky_sun_color.r, max(u_sky_sun_color.g, u_sky_sun_color.b)) > 0.001f) {
+		float ndl = dot(n, u_sky_sun_dir);
+		if (ndl > 0.0f) {
+			vec3 h = normalize(-dir + u_sky_sun_dir);
+			float spec = pow(clamp(dot(n, h), 0.0f, 1.0f), ks_exp);
+			vec3 contrib = (diffuse_color * min(ndl, 1.0f) + specular_color * spec) * u_sky_sun_color;
+			if (!cast_shadows) {
+				ret += contrib;
+			} else {
+				Ray r_sun = Ray(-1, skip_obj, 500.0f, 0.0f, pos + 1e-3f * u_sky_sun_dir, u_sky_sun_dir, vec3(0.0f), vec2(0.0f));
+				if (!HitTest(r_sun)) ret += contrib;
+			}
+		}
+	}
+	// Moon
+	if (max(u_sky_moon_color.r, max(u_sky_moon_color.g, u_sky_moon_color.b)) > 0.001f) {
+		float ndl = dot(n, u_sky_moon_dir);
+		if (ndl > 0.0f) {
+			vec3 h = normalize(-dir + u_sky_moon_dir);
+			float spec = pow(clamp(dot(n, h), 0.0f, 1.0f), ks_exp);
+			vec3 contrib = (diffuse_color * min(ndl, 1.0f) + specular_color * spec) * u_sky_moon_color;
+			if (!cast_shadows) {
+				ret += contrib;
+			} else {
+				Ray r_moon = Ray(-1, skip_obj, 500.0f, 0.0f, pos + 1e-3f * u_sky_moon_dir, u_sky_moon_dir, vec3(0.0f), vec2(0.0f));
+				if (!HitTest(r_moon)) ret += contrib;
+			}
+		}
+	}
+	return ret;
+}
+
+vec3 ShadeAnalyticSurface(in vec3 pos, in vec3 dir, in int kind) {
+	vec3 n = (kind == 1) ? vec3(0.0f, 1.0f, 0.0f) : vec3(0.0f, 0.0f, 1.0f);
+	vec3 albedo = SkyAnalyticAlbedo(kind, pos);
+	vec3 spec = vec3(0.05f);
+	float ks_exp = 8.0f;
+
+	vec3 ret = albedo * 0.55f * SkyAmbientScale(pos.y);
+	ret += ShadeDirectional(pos, dir, n, -1, albedo, spec, ks_exp, true);
+
+	for (int i = 0; i < light_count; i++) {
+		const vec3  light_pos   = buf_light[i].xyz;
+		const float light_power = buf_light[i].w;
+		const vec3  to_light = light_pos - pos;
+		const float n_dot_to_light = dot(n, to_light);
+		if (n_dot_to_light <= 0.0f) continue;
+
+		const float dist_sq = dot(to_light, to_light);
+		const float dist = sqrt(dist_sq);
+		const vec3  light_dir = to_light / dist;
+
+		const vec3  h = normalize(-dir + light_dir);
+		const float diffuse_factor  = min(n_dot_to_light / dist, 1.0f);
+		const float specular_factor = pow(clamp(dot(n, h), 0.0f, 1.0f), ks_exp);
+		const float attenuation = light_power / max(dist_sq, 1e-4f);
+		const vec3  contrib = (albedo * diffuse_factor + spec * specular_factor) * attenuation;
+		if (max(contrib.r, max(contrib.g, contrib.b)) < 0.01f) continue;
+
+		Ray ray_light = Ray(-1, -1, dist, 0.0f, pos + 1e-3f * light_dir, light_dir, vec3(0.0f), vec2(0.0f));
+		if (!HitTest(ray_light) && !SkyAnalyticOccludes(ray_light.pos, light_dir, dist)) {
+			ret += contrib;
+		}
+	}
+	return ret;
+}
+
 void GetColors(in TriangleAttr attr, in vec2 uv,
 	out vec3 ambient_color, out vec3 diffuse_color, out vec3 specular_color, out float ks_exp) {
 	const Material mtl = buf_material[attr.material_id];
@@ -333,7 +799,8 @@ vec3 PhongLighting(in Ray ray, in TriangleAttr attr, in bool cast_shadows) {
 	float ks_exp;
 	GetColors(attr, ray.uv, ambient_color, diffuse_color, specular_color, ks_exp);
 
-	vec3 ret = ambient_color;
+	vec3 ret = ambient_color * SkyAmbientScale(ray.pos.y);
+	ret += ShadeDirectional(ray.pos, ray.dir, ray.n, ray.obj, diffuse_color, specular_color, ks_exp, cast_shadows);
 	for (int i = 0; i < light_count; i++) {
 		const vec3  light_pos   = buf_light[i].xyz;
 		const float light_power = buf_light[i].w;
@@ -357,7 +824,7 @@ vec3 PhongLighting(in Ray ray, in TriangleAttr attr, in bool cast_shadows) {
 			ret += contrib;
 		} else {
 			Ray ray_light = Ray(-1, ray.obj, dist, 0.0f, ray.pos + 1e-4f * light_dir, light_dir, vec3(0.0f), vec2(0.0f));
-			if (!HitTest(ray_light)) {
+			if (!HitTest(ray_light) && !SkyAnalyticOccludes(ray_light.pos, light_dir, dist)) {
 				ret += contrib;
 			}
 		}
@@ -370,8 +837,20 @@ vec3 RayTracing(in Ray r) {
 	// Hard cap translucency layers to guarantee bounded worst-case GPU frame time (prevents Windows TDR
 	// when flying through dense overlapping 3D translucent fume columns).
 	for (int layer = 0; layer < 8 && r.i > 0.1f; ++layer) {
+		const vec3 orig = r.pos;
 		Intersect(r, false);
-		if (r.obj == -1) return rgb;
+		float at;
+		int akind;
+		if (SkyIntersectAnalytic(orig, r.dir, r.t, at, akind)) {
+			vec3 hit_pos = orig + r.dir * at;
+			vec3 acol = ShadeAnalyticSurface(hit_pos, r.dir, akind);
+			if (akind == 1) acol = SkyApplyAerialHaze(acol, at);
+			return rgb + acol * r.i;
+		}
+		if (r.obj == -1) {
+			if (u_sky_enabled != 0) rgb += SkyBackdrop(orig, r.dir) * r.i;
+			return rgb;
+		}
 		const TriangleAttr attr = buf_tri_attr[r.obj];
 		const float alpha = clamp(buf_material[attr.material_id].alpha * attr.alpha_scale, 0.0f, 1.0f);
 		const float weight = r.i * alpha;
@@ -385,10 +864,20 @@ vec3 RayTracing(in Ray r) {
 	// If transmittance remains after 8 translucent layers, resolve the solid surface behind the smoke
 	// so dense overlapping fume tails remain translucent instead of turning black.
 	if (r.i > 0.1f) {
+		const vec3 orig = r.pos;
 		Intersect(r, true);
-		if (r.obj != -1) {
+		float at;
+		int akind;
+		if (SkyIntersectAnalytic(orig, r.dir, r.t, at, akind)) {
+			vec3 hit_pos = orig + r.dir * at;
+			vec3 acol = ShadeAnalyticSurface(hit_pos, r.dir, akind);
+			if (akind == 1) acol = SkyApplyAerialHaze(acol, at);
+			rgb += acol * r.i;
+		} else if (r.obj != -1) {
 			const TriangleAttr attr = buf_tri_attr[r.obj];
 			rgb += PhongLighting(r, attr, true) * r.i;
+		} else if (u_sky_enabled != 0) {
+			rgb += SkyBackdrop(orig, r.dir) * r.i;
 		}
 	}
 	return rgb;

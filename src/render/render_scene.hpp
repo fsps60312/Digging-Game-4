@@ -3,6 +3,7 @@
 #include "assets/mesh_primitives.hpp"
 #include "core/constants.hpp"
 #include "core/math.hpp"
+#include "render/sky_model.hpp"
 
 #include <cstdint>
 #include <string>
@@ -88,6 +89,10 @@ public:
 	CameraState& Camera() { return camera_; }
 	const CameraState& Camera() const { return camera_; }
 
+	// Procedural sky / far landscape / day-night state (persists across BeginFrame; disabled by default)
+	SkyState& Sky() { return sky_; }
+	const SkyState& Sky() const { return sky_; }
+
 	const std::vector<Material>& Materials() const { return materials_; }
 	const std::vector<Vec4f>& TexturePixels() const { return texture_pixels_; }
 	uint64_t TextureVersion() const { return texture_version_; }
@@ -110,6 +115,7 @@ private:
 	std::vector<Triangle> triangles_;
 	std::vector<PointLight> lights_;
 	CameraState camera_;
+	SkyState sky_;
 };
 
 } // namespace dg4

@@ -16,9 +16,9 @@ Part of `dg4_sim`. Must have **zero OpenGL or `platform/window` dependencies** s
 
 ## Lifecycle Contract
 
-1. `InitRenderResources(RenderScene&, asset_dir)`: Registers persistent materials/textures once and loads static props.
-2. `Advance(frame_dt, PodControlInput, cull_bounds)`: Clamps `frame_dt <= 0.05s`, executes synchronized 4-phase adaptive substeps (`dt in [1e-6, safe_dt]`), drains `step_events_` to spawn 3D `Gravel`/`Fume`, and exposes `LastFrameEvents()`.
-3. `ExtractRenderScene(RenderScene&, CameraState, w, h)`: Calls `scene.BeginFrame()`, emits visible terrain chunks, props, pod, 3D gravel, 3D fume, and dynamic point lights.
+1. `InitRenderResources(RenderScene&, asset_dir)`: Registers persistent materials/textures once (capturing the `Soil.png` atlas handle for the analytic back wall) and loads static props.
+2. `Advance(frame_dt, PodControlInput, cull_bounds)`: Clamps `frame_dt <= 0.05s`, executes synchronized 4-phase adaptive substeps (`dt in [1e-6, safe_dt]`), drains `step_events_` to spawn 3D `Gravel`/`Fume`, advances `cloud_time_` and the animated day/night clock (`time_of_day_`, `[0, 24)` hours; scrub with `[`/`]`, pause with `P`), and exposes `LastFrameEvents()`.
+3. `ExtractRenderScene(RenderScene&, CameraState, w, h)`: Calls `scene.BeginFrame()`, populates `scene.Sky()` via `sky::UpdateTimeOfDay`, emits visible terrain chunks, props, pod, 3D gravel, 3D fume, and dynamic point lights (scaling surface fill lights down so sun/moon + headlights dominate).
 
 ## Extension Guidelines
 

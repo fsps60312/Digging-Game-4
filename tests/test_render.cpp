@@ -5,6 +5,7 @@
 #include "render/bvh_builder.hpp"
 #include "render/cpu_raytracer.hpp"
 #include "render/hud_overlay.hpp"
+#include "render/sky_model.hpp"
 
 #include <iostream>
 #include <string>
@@ -154,6 +155,87 @@ void TestHudOverlay() {
 	// Center pixel should hit the lit red cube (R > B)
 	const size_t ci = (24u * 64u + 32u) * 4u;
 	EXPECT_TRUE(rgba[ci + 0] > rgba[ci + 2] + 40);
+}
+
+void TestSkyAndLandscape() {
+	std::cout << "[TEST] Procedural Sky, Far Landscape, Ground Plane & Soil Back Wall...\n";
+
+	SkyState dawn, noon, sunset, night;
+	dawn.enabled = noon.enabled = sunset.enabled = night.enabled = true;
+	sky::UpdateTimeOfDay(dawn, 6.4f);
+	sky::UpdateTimeOfDay(noon, 12.0f);
+	sky::UpdateTimeOfDay(sunset, 17.6f);
+	sky::UpdateTimeOfDay(night, 23.5f);
+
+	// Sun arc & day/night state invariants
+	EXPECT_TRUE(dawn.sun_dir.x < 0.0f);
+	EXPECT_TRUE(noon.sun_dir.y > 0.8f);
+	EXPECT_TRUE(noon.night < 0.05f);
+	EXPECT_TRUE(sunset.sun_dir.x > 0.0f);
+	EXPECT_TRUE(Length(sunset.horizon - dawn.horizon) > 0.1f); // distinct dawn vs sunset palettes
+	EXPECT_TRUE(Length(night.sun_color) < 1e-4f);
+	EXPECT_TRUE(night.night > 0.9f);
+	EXPECT_TRUE(night.moon_dir.y > 0.0f);
+
+	// Backdrop brightness & determinism
+	const Vec3f eye(0.0f, -10.0f, 30.0f);
+	const Vec3f up_ray = SafeNormalize(Vec3f(0.1f, 0.45f, -0.9f));
+	const Vec3f noon_sky_a = sky::Backdrop(noon, eye, up_ray);
+	const Vec3f noon_sky_b = sky::Backdrop(noon, eye, up_ray);
+	const Vec3f night_sky = sky::Backdrop(night, eye, up_ray);
+	EXPECT_NEAR(noon_sky_a.x, noon_sky_b.x, 1e-6);
+	EXPECT_NEAR(noon_sky_a.y, noon_sky_b.y, 1e-6);
+	EXPECT_NEAR(noon_sky_a.z, noon_sky_b.z, 1e-6);
+	const float noon_lum = noon_sky_a.x + noon_sky_a.y + noon_sky_a.z;
+	const float night_lum = night_sky.x + night_sky.y + night_sky.z;
+	EXPECT_TRUE(noon_lum > night_lum + 0.5f);
+
+	// Analytic ground plane & soil back wall + underground sunlight cutoff
+	float t_hit = 0.0f;
+	int kind = sky::kHitNone;
+	EXPECT_TRUE(sky::IntersectAnalytic(noon, Vec3f(0.0f, -10.0f, -10.0f), Vec3f(0.0f, -1.0f, 0.0f), 1000.0f, t_hit, kind));
+	EXPECT_TRUE(kind == sky::kHitGround);
+	EXPECT_NEAR(t_hit, 14.0, 1e-3);
+
+	EXPECT_TRUE(sky::IntersectAnalytic(noon, Vec3f(0.0f, -40.0f, 20.0f), Vec3f(0.0f, 0.0f, -1.0f), 1000.0f, t_hit, kind));
+	EXPECT_TRUE(kind == sky::kHitWall);
+	EXPECT_TRUE(sky::AnalyticOccludes(noon, Vec3f(0.0f, -40.0f, 20.0f), Vec3f(0.0f, 0.0f, -1.0f), 100.0f));
+	EXPECT_TRUE(!sky::AnalyticOccludes(noon, Vec3f(0.0f, -40.0f, 20.0f), Vec3f(0.0f, 0.0f, -1.0f), 5.0f));
+
+	EXPECT_TRUE(sky::SunReaches(noon, noon.surface_y));
+	EXPECT_TRUE(!sky::SunReaches(noon, noon.surface_y - 2.0f));
+
+	// CpuRaytracer integration: noon sky brighter than midnight sky, and cave wall renders brown soil
+	RenderScene scene;
+	scene.BeginFrame();
+	scene.Camera().position = Vec3d(0.0, -10.0, 40.0);
+	scene.Camera().direction = SafeNormalize(Vec3d(0.0, 0.15, -1.0));
+	scene.Sky().enabled = true;
+	CpuRenderOptions ropts;
+	ropts.width = 48;
+	ropts.height = 36;
+	CpuRaytracer rt;
+
+	std::vector<uint8_t> rgba_noon, rgba_night, rgba_wall;
+	sky::UpdateTimeOfDay(scene.Sky(), 12.0f);
+	rt.Render(scene, ropts, rgba_noon);
+	sky::UpdateTimeOfDay(scene.Sky(), 23.5f);
+	rt.Render(scene, ropts, rgba_night);
+	const size_t top_px = (2u * 48u + 24u) * 4u;
+	const int noon_px_sum = rgba_noon[top_px] + rgba_noon[top_px + 1] + rgba_noon[top_px + 2];
+	const int night_px_sum = rgba_night[top_px] + rgba_night[top_px + 1] + rgba_night[top_px + 2];
+	EXPECT_TRUE(noon_px_sum > night_px_sum + 180);
+
+	// Looking straight into -Z below surface_y must hit the brown soil back wall (R > B, non-black)
+	scene.Camera().position = Vec3d(0.0, -45.0, 20.0);
+	scene.Camera().direction = Vec3d(0.0, 0.0, -1.0);
+	sky::UpdateTimeOfDay(scene.Sky(), 12.0f);
+	rt.Render(scene, ropts, rgba_wall);
+	const size_t mid_px = (18u * 48u + 24u) * 4u;
+	EXPECT_TRUE(rgba_wall[mid_px + 0] > rgba_wall[mid_px + 2] + 10);
+	EXPECT_TRUE(rgba_wall[mid_px + 0] > 20);
+
+	std::cout << "  Verified dawn/noon/sunset/night palettes, ground/soil-wall hits & CPU RT sky parity\n";
 }
 
 } // namespace dg4_test

@@ -5,18 +5,34 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 
 namespace dg4 {
 
 World::World(uint64_t rng_seed)
 	: terrain_(Vec3d(0.0, 0.0, -constants::kBlockDepth * 0.5)),
 	  pod_(PodStats{}),
+	  landscape_seed_(static_cast<float>(rng_seed & 0xFFFFu) * 0.01f),
 	  rng_(rng_seed) {
 	terrain_.SetDefaultDiggingGame2Generator(rng_seed);
 }
 
+void World::SetTimeOfDay(double hours) {
+	time_of_day_ = std::fmod(hours, 24.0);
+	if (time_of_day_ < 0.0) time_of_day_ += 24.0;
+}
+
+void World::AdvanceTimeOfDay(double delta_hours) {
+	SetTimeOfDay(time_of_day_ + delta_hours);
+}
+
 void World::InitRenderResources(RenderScene& scene, const std::string& asset_dir) {
 	terrain_.RegisterDefaultBlocks(&scene, asset_dir + "/textures/blocks");
+	soil_texture_ = Vec3i(-1, -1, -1);
+	const int32_t soil_mtl = terrain_.GetBlockDef(static_cast<uint16_t>(BlockType::Soil)).front_material_id;
+	if (soil_mtl >= 0 && static_cast<size_t>(soil_mtl) < scene.Materials().size()) {
+		soil_texture_ = scene.Materials()[static_cast<size_t>(soil_mtl)].diffuse_texture;
+	}
 	pod_.RegisterMaterials(scene);
 	gravels_.RegisterMaterials(scene);
 	fumes_.RegisterMaterials(scene);
@@ -154,6 +170,12 @@ StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, 
 		}
 	}
 
+	// Advance animated day/night cycle and drifting cloud deck
+	cloud_time_ += stats.simulated_seconds;
+	if (!day_cycle_paused_) {
+		AdvanceTimeOfDay(day_cycle_speed_ * stats.simulated_seconds);
+	}
+
 	if (stats.substeps == 0) stats.min_dt = 0.0;
 	return stats;
 }
@@ -161,6 +183,16 @@ StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, 
 void World::ExtractRenderScene(RenderScene& scene, const CameraState& camera, int viewport_w, int viewport_h) {
 	scene.BeginFrame();
 	scene.Camera() = camera;
+
+	SkyState& sky = scene.Sky();
+	sky.enabled = sky_enabled_;
+	sky.surface_y = static_cast<float>(-4.0 * constants::kBlockHeight);
+	sky.slab_back_z = static_cast<float>(-constants::kBlockDepth * 0.5);
+	sky.ground_far_z = -90.0f;
+	sky.seed = landscape_seed_;
+	sky.cloud_time = static_cast<float>(cloud_time_);
+	sky.soil_texture = soil_texture_;
+	sky::UpdateTimeOfDay(sky, static_cast<float>(time_of_day_));
 
 	const XYBounds visible = WorldGrid::ComputeVisibleXYBounds(camera, viewport_w, viewport_h);
 	auto& tris = scene.Triangles();
@@ -178,7 +210,10 @@ void World::ExtractRenderScene(RenderScene& scene, const CameraState& camera, in
 	gravels_.EmitTriangles(tris);
 	fumes_.EmitTriangles(tris);
 
-	pod_.EmitLights(scene);
+	// On the surface, sun/moon + headlights dominate; underground, keep full fill lights
+	const float sf = sky::SurfaceFactor(sky, static_cast<float>(pod_.Body().position.y));
+	const double fill_scale = sky.enabled ? (1.0 - 0.92 * static_cast<double>(sf)) : 1.0;
+	pod_.EmitLights(scene, fill_scale);
 }
 
 } // namespace dg4

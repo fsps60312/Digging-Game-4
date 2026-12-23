@@ -25,6 +25,9 @@ std::string BuildGameHelpOverlay() {
 		"Z / X              Decrease / increase FoV\n"
 		"F1                 Reset camera to default\n"
 		"---\n"
+		"[ / ]              Rewind / fast-forward time of day\n"
+		"P                  Pause / resume day-night cycle\n"
+		"---\n"
 		"? (or /)           Toggle this help overlay\n"
 		"Esc                Close help / Quit game\n"
 		"* Press ? or Esc to close";
@@ -109,6 +112,15 @@ int GameApp::Run(const AppConfig& config) {
 
 		const PodControlInput pod_ctrl = MapPodControls(window_.Input());
 		camera_.ApplyManualInput(window_.Input(), dt);
+		if (window_.Input().WasPressed(Key::P)) {
+			world_.SetDayCyclePaused(!world_.IsDayCyclePaused());
+		}
+		if (window_.Input().IsDown(Key::LeftBracket)) {
+			world_.AdvanceTimeOfDay(-3.0 * std::min(dt, 0.05));
+		}
+		if (window_.Input().IsDown(Key::RightBracket)) {
+			world_.AdvanceTimeOfDay(3.0 * std::min(dt, 0.05));
+		}
 
 		const XYBounds visible = WorldGrid::ComputeVisibleXYBounds(
 			camera_.State(), window_.Width(), window_.Height());
@@ -156,10 +168,15 @@ int GameApp::Run(const AppConfig& config) {
 		const double report_dt = std::chrono::duration<double>(now - last_report).count();
 		if (report_dt >= 1.0) {
 			const double ms = (report_dt * 1000.0) / frame_count;
-			char title_buf[192];
+			const int tod_mins = static_cast<int>(world_.TimeOfDay() * 60.0) % (24 * 60);
+			const int tod_h = tod_mins / 60;
+			const int tod_m = tod_mins % 60;
+			char title_buf[224];
 			std::snprintf(title_buf, sizeof(title_buf),
-				"Digging Game 4 | %.2f ms (%.1f FPS) | %d tris | %d BVH4 | %d substeps | ?=Help",
-				ms, frame_count / report_dt, rstats.triangle_count, rstats.bvh4_node_count, step_stats.substeps);
+				"Digging Game 4 | %.2f ms (%.1f FPS) | %02d:%02d%s | %d tris | %d BVH4 | ?=Help",
+				ms, frame_count / report_dt, tod_h, tod_m,
+				world_.IsDayCyclePaused() ? " [PAUSED]" : "",
+				rstats.triangle_count, rstats.bvh4_node_count);
 			window_.SetTitle(title_buf);
 
 			const auto& pos = world_.PlayerPod().Body().position;
