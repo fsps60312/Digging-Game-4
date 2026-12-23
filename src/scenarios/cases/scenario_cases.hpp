@@ -20,6 +20,10 @@ PhysicsScenario MakeGearCornerStepScenario();
 PhysicsScenario MakeSpinningRicochetScenario();
 PhysicsScenario MakeHypersonicImpactScenario();
 PhysicsScenario MakeHighSpeedGapJumpScenario();
+PhysicsScenario MakeHighSpeedDropScenario();
+PhysicsScenario MakeHighSpeedCornerDropScenario();
+PhysicsScenario MakeDiagonalCeilingImpactScenario();
+PhysicsScenario MakeUpwardCornerWedgeScenario();
 
 } // namespace scenarios
 } // namespace dg4

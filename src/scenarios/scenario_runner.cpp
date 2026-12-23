@@ -38,6 +38,10 @@ std::vector<PhysicsScenario> BuildScenarios() {
 	add(scenarios::MakeSpinningRicochetScenario());
 	add(scenarios::MakeHypersonicImpactScenario());
 	add(scenarios::MakeHighSpeedGapJumpScenario());
+	add(scenarios::MakeHighSpeedDropScenario());
+	add(scenarios::MakeHighSpeedCornerDropScenario());
+	add(scenarios::MakeDiagonalCeilingImpactScenario());
+	add(scenarios::MakeUpwardCornerWedgeScenario());
 
 	return list;
 }

@@ -84,6 +84,10 @@ add_library(dg4_scenarios STATIC
 	src/scenarios/cases/11_spinning_ricochet.cpp
 	src/scenarios/cases/12_hypersonic_impact.cpp
 	src/scenarios/cases/13_high_speed_gap_jump.cpp
+	src/scenarios/cases/14_high_speed_drop.cpp
+	src/scenarios/cases/15_high_speed_corner_drop.cpp
+	src/scenarios/cases/16_diagonal_ceiling_impact.cpp
+	src/scenarios/cases/17_upward_corner_wedge.cpp
 )
 target_link_libraries(dg4_scenarios PUBLIC dg4_sim)
 
