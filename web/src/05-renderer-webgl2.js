@@ -1,0 +1,831 @@
+// ============================================================================
+// WebGL 2 Fragment-Shader Ray-Tracing Renderer (Automatic Fallback & Baseline)
+// ============================================================================
+const GL_VS_SRC = `#version 300 es
+precision highp float;
+void main() {
+  vec2 pos = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+  gl_Position = vec4(pos, 0.0, 1.0);
+}
+`;
+
+const GL_FS_SRC = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D; // CRITICAL: prevent mobile Adreno/Mali/Apple lowp texelFetch corruption!
+
+uniform sampler2D u_bvh;
+uniform sampler2D u_tri_geom;
+uniform sampler2D u_tri_attr;
+uniform sampler2D u_materials;
+uniform sampler2D u_tex_blocks;   // 200x200 (4x4 grid of 50x50 block PNGs)
+uniform sampler2D u_tex_pod_pos;  // 256x256 pod side (+Z) livery
+uniform sampler2D u_tex_pod_neg;  // 256x256 pod side (-Z) livery
+uniform sampler2D u_tex_pod_roof; // 256x256 pod arch roof livery
+
+uniform vec2  u_dims;
+uniform vec3  u_eye;
+uniform vec3  u_view;
+uniform vec3  u_up;
+uniform float u_fov;
+uniform int   u_light_count;
+uniform vec4  u_lights[8];
+
+uniform int   u_sky_enabled;
+uniform vec3  u_sky_sun_dir;
+uniform vec3  u_sky_sun_color;
+uniform vec3  u_sky_sun_tint;
+uniform vec3  u_sky_moon_dir;
+uniform vec3  u_sky_moon_color;
+uniform vec3  u_sky_ambient;
+uniform vec3  u_sky_zenith;
+uniform vec3  u_sky_horizon;
+uniform vec3  u_sky_cloud_color;
+uniform vec4  u_sky_params; // (night, cloud_time, seed, 0)
+uniform vec4  u_sky_geom;   // (surface_y, slab_back_z, ground_far_z, 0)
+
+out vec4 fragColor;
+
+const float MISS_T = 1.0e30;
+const float MISS_T_THRESH = 1.0e29;
+
+vec4 Fetch(sampler2D tex, int idx) {
+  return texelFetch(tex, ivec2(idx & 1023, idx >> 10), 0);
+}
+
+vec3 SafeInvDir(vec3 d) {
+  return vec3(
+    abs(d.x) < 1e-8 ? (d.x >= 0.0 ? 1e8 : -1e8) : 1.0 / d.x,
+    abs(d.y) < 1e-8 ? (d.y >= 0.0 ? 1e8 : -1e8) : 1.0 / d.y,
+    abs(d.z) < 1e-8 ? (d.z >= 0.0 ? 1e8 : -1e8) : 1.0 / d.z
+  );
+}
+
+// ============================================================================
+// Procedural Sky & Far Landscape (mirrored with src/render/sky_model.cpp)
+// ============================================================================
+uint SkyPcg(uint v) {
+  uint state = v * 747796405u + 2891336453u;
+  uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+  return (word >> 22u) ^ word;
+}
+float SkyHash1(int i) { return float(SkyPcg(uint(i))) * (1.0 / 4294967296.0); }
+float SkyHash2(int x, int y) { return float(SkyPcg(uint(x) ^ SkyPcg(uint(y) + 0x9E3779B9u))) * (1.0 / 4294967296.0); }
+float SkyHash3(int x, int y, int z) { return float(SkyPcg(uint(x) ^ SkyPcg(uint(y) ^ SkyPcg(uint(z))))) * (1.0 / 4294967296.0); }
+
+float SkyNoise1(float x) {
+  float i = floor(x), f = x - i;
+  float u = f * f * (3.0 - 2.0 * f);
+  int ii = int(i);
+  return mix(SkyHash1(ii), SkyHash1(ii + 1), u);
+}
+float SkyNoise2(float x, float y) {
+  float ix = floor(x), iy = floor(y), fx = x - ix, fy = y - iy;
+  float ux = fx * fx * (3.0 - 2.0 * fx);
+  float uy = fy * fy * (3.0 - 2.0 * fy);
+  int xi = int(ix), yi = int(iy);
+  return mix(mix(SkyHash2(xi, yi), SkyHash2(xi + 1, yi), ux),
+             mix(SkyHash2(xi, yi + 1), SkyHash2(xi + 1, yi + 1), ux), uy);
+}
+float SkyFbm1(float x, int oct) {
+  float s = 0.0, a = 0.5, norm = 0.0;
+  for (int o = 0; o < 5; o++) {
+    if (o >= oct) break;
+    s += a * SkyNoise1(x); norm += a; x = x * 2.03 + 17.1; a *= 0.5;
+  }
+  return s / norm;
+}
+float SkyRidge1(float x, int oct) {
+  float s = 0.0, a = 0.5, norm = 0.0;
+  for (int o = 0; o < 5; o++) {
+    if (o >= oct) break;
+    float r = 1.0 - abs(SkyNoise1(x) * 2.0 - 1.0);
+    s += a * r * r; norm += a; x = x * 2.07 + 31.7; a *= 0.5;
+  }
+  return s / norm;
+}
+float SkyFbm2(float x, float y, int oct) {
+  float s = 0.0, a = 0.5, norm = 0.0;
+  for (int o = 0; o < 5; o++) {
+    if (o >= oct) break;
+    s += a * SkyNoise2(x, y); norm += a;
+    x = x * 2.02 + 13.7; y = y * 2.02 + 7.3; a *= 0.5;
+  }
+  return s / norm;
+}
+float SkyRidge2(float x, float y, int oct) {
+  float s = 0.0, a = 0.5, norm = 0.0;
+  for (int o = 0; o < 4; o++) {
+    if (o >= oct) break;
+    float r = 1.0 - abs(SkyNoise2(x, y) * 2.0 - 1.0);
+    s += a * r * r; norm += a;
+    float nx = x * 1.95 - y * 0.45 + 11.3;
+    float ny = x * 0.45 + y * 1.95 + 5.7;
+    x = nx; y = ny; a *= 0.5;
+  }
+  return s / norm;
+}
+
+float SkySurfaceFactor(float y) { return smoothstep(u_sky_geom.x - 9.0, u_sky_geom.x + 0.5, y); }
+vec3 SkyAmbientScale(float y) {
+  if (u_sky_enabled == 0) return vec3(1.0);
+  return mix(vec3(1.0), u_sky_ambient, SkySurfaceFactor(y));
+}
+bool SkySunReaches(float y) { return (u_sky_enabled != 0) && (y >= u_sky_geom.x - 0.35); }
+
+bool SkyIntersectAnalytic(vec3 o, vec3 d, float max_t, out float out_t, out int out_kind) {
+  out_kind = 0; out_t = max_t;
+  if (u_sky_enabled == 0) return false;
+  float sy = u_sky_geom.x, bz = u_sky_geom.y, fz = u_sky_geom.z;
+  if (d.y < -1e-6 && o.y > sy) {
+    float tg = (sy - o.y) / d.y;
+    if (tg > 1e-4 && tg < out_t) {
+      float pz = o.z + d.z * tg;
+      if (pz < bz && pz > fz) { out_t = tg; out_kind = 1; }
+    }
+  }
+  float wz = bz - 0.02;
+  if (d.z < -1e-6 && o.z > wz) {
+    float tw = (wz - o.z) / d.z;
+    if (tw > 1e-4 && tw < out_t && o.y + d.y * tw < sy) { out_t = tw; out_kind = 2; }
+  }
+  return out_kind != 0;
+}
+
+bool SkyAnalyticOccludes(vec3 o, vec3 d, float dist) {
+  if (u_sky_enabled == 0) return false;
+  float sy = u_sky_geom.x, bz = u_sky_geom.y, fz = u_sky_geom.z;
+  if (abs(d.y) > 1e-6) {
+    float tg = (sy - o.y) / d.y;
+    if (tg > 1e-3 && tg < dist) {
+      float pz = o.z + d.z * tg;
+      if (pz < bz && pz > fz) return true;
+    }
+  }
+  float wz = bz - 0.02;
+  if (abs(d.z) > 1e-6) {
+    float tw = (wz - o.z) / d.z;
+    if (tw > 1e-3 && tw < dist && o.y + d.y * tw < sy) return true;
+  }
+  return false;
+}
+
+vec3 SampleBlockTile(int tileId, vec2 uv) {
+  int tx = tileId & 3;
+  int ty = tileId >> 2;
+  vec2 inner = clamp(uv, vec2(0.01), vec2(0.99));
+  return texture(u_tex_blocks, (vec2(float(tx), float(ty)) + inner) * 0.25).rgb;
+}
+
+vec3 SkyAnalyticAlbedo(int kind, vec3 p) {
+  float sy = u_sky_geom.x, bz = u_sky_geom.y, fz = u_sky_geom.z;
+  if (kind == 1) {
+    float n1 = SkyFbm2(p.x * 0.055, p.z * 0.055, 3);
+    float n2 = SkyNoise2(p.x * 0.45, p.z * 0.45);
+    vec3 g = mix(vec3(0.22, 0.38, 0.13), vec3(0.36, 0.46, 0.17), n1);
+    g = mix(g, vec3(0.43, 0.35, 0.22), smoothstep(0.64, 0.78, SkyFbm2(p.x * 0.022 + 5.0, p.z * 0.022, 3)));
+    g *= 0.88 + 0.24 * n2;
+    g = mix(g, vec3(0.40, 0.28, 0.17) * (0.9 + 0.2 * n2), smoothstep(bz - 1.8, bz - 0.2, p.z));
+    float fb = smoothstep(fz + 24.0, fz, p.z);
+    return mix(g, vec3(0.21, 0.36, 0.14), fb * 0.85);
+  }
+  vec2 uv = vec2(fract(p.x / 6.0), 1.0 - fract(p.y / 6.0));
+  vec3 soil = SampleBlockTile(0, uv);
+  float dd = mix(1.0, 0.78, clamp((sy - p.y) / 900.0, 0.0, 1.0));
+  return soil * (0.55 * dd);
+}
+
+vec3 SkyApplyAerialHaze(vec3 col, float dist) {
+  return mix(col, u_sky_horizon, 1.0 - exp(-dist * 0.00095));
+}
+
+float SkyLayerMacroHeight(int layer, float x) {
+  float sy = u_sky_geom.x, sd = u_sky_params.z;
+  if (layer == 0) return sy + 2.0 + 14.0 * SkyFbm1(x * 0.014 + sd * 1.3 + 11.0, 3);
+  if (layer == 1) return sy + 10.0 + 36.0 * SkyFbm1(x * 0.0072 + sd * 1.7 + 23.0, 4);
+  if (layer == 2) return sy + 22.0 + 148.0 * SkyRidge1(x * 0.0031 + sd * 2.1 + 5.0, 4);
+  return sy + 62.0 + 290.0 * SkyRidge1(x * 0.00145 + sd * 2.9 + 41.0, 4);
+}
+float SkyLayerHeight(int layer, float x) {
+  float sd = u_sky_params.z;
+  float m = SkyLayerMacroHeight(layer, x);
+  if (layer == 0) return m + 2.6 * (0.65 * SkyNoise1(x * 0.16 + sd + 3.0) + 0.35 * SkyNoise1(x * 0.3408 + sd * 1.7 + 22.0));
+  if (layer == 1) return m + 4.2 * (0.65 * SkyNoise1(x * 0.095 + sd + 9.0) + 0.35 * SkyNoise1(x * 0.20235 + sd * 1.7 + 28.0));
+  if (layer == 2) return m + 12.0 * (SkyRidge1(x * 0.018 + sd * 2.1 + 17.0, 2) - 0.5);
+  return m + 24.0 * (SkyRidge1(x * 0.0085 + sd * 2.9 + 53.0, 2) - 0.5);
+}
+
+vec3 SkyShadeLayer(int layer, vec3 p, float h, float dist) {
+  float rel = p.y - u_sky_geom.x;
+  float bc = max(h - p.y, 0.0);
+  float sd = u_sky_params.z;
+  vec3 albedo, n;
+  float rim = 0.0;
+  if (layer < 2) {
+    float e = layer == 0 ? 4.5 : 10.0;
+    float dh = (SkyLayerMacroHeight(layer, p.x + e) - SkyLayerMacroHeight(layer, p.x - e)) / (2.0 * e);
+    float sc = layer == 0 ? 0.12 : 0.055;
+    float f0 = SkyFbm2(p.x * sc + sd, p.y * sc * 1.4, 3);
+    float fx = SkyFbm2((p.x + 1.5) * sc + sd, p.y * sc * 1.4, 3);
+    float fy = SkyFbm2(p.x * sc + sd, (p.y + 1.5) * sc * 1.4, 3);
+    float cw = exp(-bc * (layer == 0 ? 0.09 : 0.045));
+    n = normalize(vec3(-dh * (0.45 + 0.55 * cw) - (fx - f0) * 1.8, 0.95 - (fy - f0) * 1.8, 1.35));
+    if (layer == 0) {
+      albedo = mix(mix(vec3(0.24, 0.40, 0.14), vec3(0.35, 0.46, 0.17), f0),
+                   mix(vec3(0.14, 0.29, 0.13), vec3(0.24, 0.39, 0.17), f0),
+                   smoothstep(1.5, 9.5, rel));
+      rim = smoothstep(3.0, 0.0, bc) * 0.22;
+    } else {
+      albedo = mix(vec3(0.14, 0.27, 0.18), vec3(0.22, 0.36, 0.21), smoothstep(0.32, 0.72, f0));
+      rim = smoothstep(6.0, 0.0, bc) * 0.20;
+    }
+  } else {
+    float e = layer == 2 ? 14.0 : 32.0;
+    float dh = (SkyLayerMacroHeight(layer, p.x + e) - SkyLayerMacroHeight(layer, p.x - e)) / (2.0 * e);
+    float sc = layer == 2 ? 0.017 : 0.0085;
+    float eps = layer == 2 ? 4.0 : 9.0;
+    float r0 = SkyRidge2(p.x * sc + sd * 1.3, p.y * sc * 0.85, 3);
+    float rx = SkyRidge2((p.x + eps) * sc + sd * 1.3, p.y * sc * 0.85, 3);
+    float ry = SkyRidge2(p.x * sc + sd * 1.3, (p.y + eps) * sc * 0.85, 3);
+    float cw = exp(-bc * (layer == 2 ? 0.010 : 0.0055));
+    n = normalize(vec3(-dh * (0.35 + 0.95 * cw) - (rx - r0) * 6.5, 0.65 + (ry - r0) * 2.5, 0.95));
+    float rv = SkyFbm2(p.x * sc * 2.2 + 4.1, p.y * sc * 2.2 + 2.7, 3);
+    if (layer == 2) {
+      vec3 rock = mix(vec3(0.20, 0.31, 0.21), mix(vec3(0.32, 0.31, 0.34), vec3(0.49, 0.45, 0.42), rv), smoothstep(26.0, 78.0 + rv * 24.0, rel));
+      float se = rel + (r0 - 0.5) * 46.0 + (rv - 0.5) * 26.0 + n.y * 18.0;
+      albedo = mix(rock, vec3(0.93, 0.95, 0.99), smoothstep(122.0, 142.0, se) * smoothstep(65.0, 95.0, rel));
+      rim = smoothstep(14.0, 0.0, bc) * 0.28;
+    } else {
+      vec3 rock = mix(vec3(0.33, 0.36, 0.44), vec3(0.50, 0.52, 0.59), rv);
+      float se = rel + (r0 - 0.5) * 85.0 + (rv - 0.5) * 45.0 + n.y * 32.0;
+      albedo = mix(rock, vec3(0.95, 0.97, 1.0), smoothstep(195.0, 232.0, se) * smoothstep(120.0, 165.0, rel));
+      rim = smoothstep(24.0, 0.0, bc) * 0.32;
+    }
+  }
+  float sunL = max(dot(n, u_sky_sun_dir), 0.0);
+  float moonL = max(dot(n, u_sky_moon_dir), 0.0);
+  vec3 fill = mix(u_sky_ambient, u_sky_zenith * 0.85 + u_sky_horizon * 0.35, 0.35);
+  vec3 col = albedo * (fill * 0.68 + u_sky_sun_color * (sunL * 1.12) + u_sky_moon_color * (moonL * 1.35));
+  vec3 rc = u_sky_sun_tint * (0.45 * smoothstep(-0.08, 0.15, u_sky_sun_dir.y)) + vec3(0.30, 0.42, 0.68) * (0.45 * u_sky_params.x);
+  col += rc * rim;
+  float mh = layer == 0 ? 10.0 : (layer == 1 ? 22.0 : (layer == 2 ? 55.0 : 110.0));
+  float vm = (1.0 - smoothstep(0.0, mh, rel)) * (layer == 0 ? 0.22 : 0.36);
+  return SkyApplyAerialHaze(mix(col, u_sky_horizon, vm), dist);
+}
+
+vec3 SkyDomeColor(vec3 d) {
+  float upY = max(d.y, 0.0);
+  vec3 col = mix(u_sky_horizon, u_sky_zenith, smoothstep(0.0, 1.0, pow(upY, 0.46)));
+  col = mix(col, u_sky_horizon * 1.08, exp(-upY * 9.0) * 0.25);
+  float sd = max(dot(d, u_sky_sun_dir), 0.0);
+  float sv = smoothstep(-0.12, 0.05, u_sky_sun_dir.y);
+  col += u_sky_sun_tint * (sv * (0.26 * pow(sd, 3.5) + 0.50 * pow(sd, 32.0)));
+  col += u_sky_sun_tint * (sv * 5.5 * smoothstep(0.99945, 0.99972, sd));
+  float night = u_sky_params.x;
+  if (night > 0.01 && d.y > 0.0) {
+    float ef = smoothstep(0.01, 0.14, d.y);
+    {
+      vec3 q = d * 115.0; ivec3 c = ivec3(floor(q));
+      float h = SkyHash3(c.x, c.y, c.z);
+      if (h > 0.978) {
+        vec3 j = vec3(c) + 0.5 + (vec3(SkyHash3(c.x + 7, c.y, c.z), SkyHash3(c.x, c.y + 13, c.z), SkyHash3(c.x, c.y, c.z + 29)) - 0.5) * 0.65;
+        float st = smoothstep(0.28, 0.03, length(q - j)) * (0.45 + 0.95 * (h - 0.978) / 0.022) * night * ef;
+        float th = SkyHash3(c.x + 41, c.y + 19, c.z + 3);
+        vec3 sc = th < 0.35 ? vec3(0.78, 0.88, 1.0) : (th < 0.72 ? vec3(0.96, 0.97, 1.0) : vec3(1.0, 0.90, 0.74));
+        col += sc * (st * 1.45);
+      }
+    }
+    {
+      vec3 q = d * 210.0; ivec3 c = ivec3(floor(q));
+      float h = SkyHash3(c.x + 101, c.y + 211, c.z + 307);
+      if (h > 0.986) {
+        vec3 j = vec3(c) + 0.5 + (vec3(SkyHash3(c.x + 17, c.y, c.z), SkyHash3(c.x, c.y + 23, c.z), SkyHash3(c.x, c.y, c.z + 37)) - 0.5) * 0.6;
+        float st = smoothstep(0.30, 0.04, length(q - j)) * ((h - 0.986) / 0.014) * night * ef;
+        col += vec3(0.80, 0.87, 1.0) * (st * 0.85);
+      }
+    }
+    float md = max(dot(d, u_sky_moon_dir), 0.0);
+    float mv = smoothstep(-0.04, 0.04, u_sky_moon_dir.y) * night;
+    float mot = 0.68 + 0.32 * SkyFbm2(d.x * 260.0 + 2.0, d.y * 260.0 + 5.0, 3);
+    col = mix(col, vec3(0.96, 0.94, 0.86) * (0.98 * mot), smoothstep(0.99942, 0.99962, md) * mv);
+    col += vec3(0.50, 0.64, 0.92) * (mv * (0.14 * pow(md, 260.0) + 0.06 * pow(md, 20.0)));
+  }
+  if (d.y > 0.015) {
+    float ih = 1.0 / (d.y + 0.16);
+    float cu = d.x * ih * 0.72 + u_sky_params.y * 0.008 + u_sky_params.z * 0.37;
+    float cv = d.z * ih * 0.72 + u_sky_params.z * 0.21;
+    float n = SkyFbm2(cu, cv, 5);
+    float ns = SkyFbm2(cu + u_sky_sun_dir.x * 0.09, cv + u_sky_sun_dir.z * 0.09, 4);
+    float dens = smoothstep(0.49, 0.72, n);
+    float cov = dens * smoothstep(0.015, 0.16, d.y) * 0.92;
+    if (cov > 0.001) {
+      float lit = clamp(0.55 + (n - ns) * 3.4, 0.0, 1.0);
+      float silver = pow(sd, 10.0) * sv * (1.0 - dens * 0.55);
+      vec3 sh = mix(u_sky_zenith * 0.70 + u_sky_horizon * 0.30, u_sky_cloud_color * 0.58, 0.55);
+      vec3 cc = mix(sh, u_sky_cloud_color * 1.06, lit) + u_sky_sun_tint * (silver * 0.55);
+      col = mix(col, mix(u_sky_horizon, cc, smoothstep(0.02, 0.24, d.y)), cov);
+    }
+  }
+  return col;
+}
+
+vec3 SkyBackdrop(vec3 o, vec3 d) {
+  if (d.z < -1e-4) {
+    for (int layer = 0; layer < 4; layer++) {
+      float lz = layer == 0 ? -90.0 : (layer == 1 ? -210.0 : (layer == 2 ? -520.0 : -1200.0));
+      float t = (lz - o.z) / d.z;
+      if (t <= 0.0) continue;
+      vec3 p = o + d * t;
+      float h = SkyLayerHeight(layer, p.x);
+      if (p.y < h) return SkyShadeLayer(layer, p, h, t);
+    }
+  }
+  return (d.y >= 0.0 || d.z < -1e-4) ? SkyDomeColor(d) : u_sky_horizon * 0.6;
+}
+
+// ============================================================================
+// BVH2 Ray Traversal (preserves if/else branches for mobile/Iris Xe speed)
+// ============================================================================
+float AABBIntersect(vec3 ro, vec3 invD, vec3 bmin, vec3 bmax, float curT) {
+  vec3 t1 = (bmin - ro) * invD;
+  vec3 t2 = (bmax - ro) * invD;
+  vec3 tmin = min(t1, t2);
+  vec3 tmax = max(t1, t2);
+  float tEnter = max(max(tmin.x, tmin.y), max(tmin.z, 0.0));
+  float tExit  = min(min(tmax.x, tmax.y), min(tmax.z, curT));
+  return (tEnter <= tExit) ? tEnter : MISS_T;
+}
+
+void TriIntersect(vec3 ro, vec3 rd, int id, int skipObj, bool skipSmoke, inout int hitObj, inout float hitT, inout vec2 hitUV) {
+  if (id == skipObj) return;
+  int gb = id * 3;
+  vec3 e1 = Fetch(u_tri_geom, gb + 1).xyz;
+  vec3 e2 = Fetch(u_tri_geom, gb + 2).xyz;
+  vec3 pvec = cross(rd, e2);
+  float det = dot(e1, pvec);
+  if (det <= 1e-8) return;
+  float invDet = 1.0 / det;
+  vec3 v0 = Fetch(u_tri_geom, gb).xyz;
+  vec3 o = ro - v0;
+  float s1 = dot(o, pvec) * invDet;
+  if (s1 < 0.0 || s1 > 1.0) return;
+  vec3 qvec = cross(o, e1);
+  float s2 = dot(rd, qvec) * invDet;
+  if (s2 < 0.0 || s1 + s2 > 1.0) return;
+  float t = dot(e2, qvec) * invDet;
+  if (t > 0.0 && t < hitT) {
+    if (skipSmoke && Fetch(u_tri_attr, id * 5 + 1).w < 0.25) return;
+    hitObj = id;
+    hitT = t;
+    hitUV = vec2(s1, s2);
+  }
+}
+
+void IntersectScene(vec3 ro, vec3 rd, int skipObj, bool skipSmoke, out int hitObj, out float hitT, out vec2 hitUV, out vec3 hitN) {
+  hitObj = -1; hitT = MISS_T; hitUV = vec2(0.0); hitN = vec3(0.0, 1.0, 0.0);
+  vec3 invD = SafeInvDir(rd);
+  int stackN[32];
+  float stackT[32];
+  int sp = 0;
+  int cur = 0;
+
+  for (int iter = 0; iter < 512; iter++) {
+    vec4 n0 = Fetch(u_bvh, cur * 2);
+    vec4 n1 = Fetch(u_bvh, cur * 2 + 1);
+    int leftFirst = int(n0.w + 0.5);
+    int triCount = int(n1.w + 0.5);
+    if (triCount > 0) {
+      for (int i = 0; i < 8; i++) {
+        if (i >= triCount) break;
+        TriIntersect(ro, rd, leftFirst + i, skipObj, skipSmoke, hitObj, hitT, hitUV);
+      }
+    } else {
+      int lc = leftFirst, rc = leftFirst + 1;
+      vec4 l0 = Fetch(u_bvh, lc * 2), l1 = Fetch(u_bvh, lc * 2 + 1);
+      vec4 r0 = Fetch(u_bvh, rc * 2), r1 = Fetch(u_bvh, rc * 2 + 1);
+      float tl = AABBIntersect(ro, invD, l0.xyz, l1.xyz, hitT);
+      float tr = AABBIntersect(ro, invD, r0.xyz, r1.xyz, hitT);
+      if (tl < MISS_T_THRESH && tr < MISS_T_THRESH) {
+        if (tl < tr) {
+          if (sp < 32) { stackN[sp] = rc; stackT[sp] = tr; sp++; }
+          cur = lc; continue;
+        } else {
+          if (sp < 32) { stackN[sp] = lc; stackT[sp] = tl; sp++; }
+          cur = rc; continue;
+        }
+      } else if (tl < MISS_T_THRESH) {
+        cur = lc; continue;
+      } else if (tr < MISS_T_THRESH) {
+        cur = rc; continue;
+      }
+    }
+    bool popped = false;
+    while (sp > 0) {
+      sp--;
+      if (stackT[sp] < hitT) { cur = stackN[sp]; popped = true; break; }
+    }
+    if (!popped) break;
+  }
+
+  if (hitObj != -1) {
+    int gb = hitObj * 3;
+    vec3 e1 = Fetch(u_tri_geom, gb + 1).xyz;
+    vec3 e2 = Fetch(u_tri_geom, gb + 2).xyz;
+    vec3 gn = normalize(cross(e1, e2));
+    int ab = hitObj * 5;
+    vec4 sn0 = Fetch(u_tri_attr, ab + 2);
+    if (sn0.w > 0.5) {
+      vec3 sn1 = Fetch(u_tri_attr, ab + 3).xyz;
+      vec3 sn2 = Fetch(u_tri_attr, ab + 4).xyz;
+      float w0 = 1.0 - hitUV.x - hitUV.y;
+      vec3 sn = sn0.xyz * w0 + sn1 * hitUV.x + sn2 * hitUV.y;
+      float sl = length(sn);
+      hitN = (sl > 1e-6) ? (sn / sl) : gn;
+    } else {
+      hitN = gn;
+    }
+  }
+}
+
+bool HitTest(vec3 ro, vec3 rd, float maxT, int skipObj) {
+  vec3 invD = SafeInvDir(rd);
+  int stackN[32];
+  int sp = 0;
+  int cur = 0;
+  float bestT = maxT;
+  int dummyObj = -1;
+  vec2 dummyUV = vec2(0.0);
+
+  for (int iter = 0; iter < 512; iter++) {
+    vec4 n0 = Fetch(u_bvh, cur * 2);
+    vec4 n1 = Fetch(u_bvh, cur * 2 + 1);
+    int leftFirst = int(n0.w + 0.5);
+    int triCount = int(n1.w + 0.5);
+    if (triCount > 0) {
+      for (int i = 0; i < 8; i++) {
+        if (i >= triCount) break;
+        TriIntersect(ro, rd, leftFirst + i, skipObj, true, dummyObj, bestT, dummyUV);
+        if (bestT < maxT) return true;
+      }
+    } else {
+      int lc = leftFirst, rc = leftFirst + 1;
+      vec4 l0 = Fetch(u_bvh, lc * 2), l1 = Fetch(u_bvh, lc * 2 + 1);
+      vec4 r0 = Fetch(u_bvh, rc * 2), r1 = Fetch(u_bvh, rc * 2 + 1);
+      float tl = AABBIntersect(ro, invD, l0.xyz, l1.xyz, maxT);
+      float tr = AABBIntersect(ro, invD, r0.xyz, r1.xyz, maxT);
+      if (tl < MISS_T_THRESH && tr < MISS_T_THRESH) {
+        if (sp < 32) { stackN[sp] = rc; sp++; }
+        cur = lc; continue;
+      } else if (tl < MISS_T_THRESH) {
+        cur = lc; continue;
+      } else if (tr < MISS_T_THRESH) {
+        cur = rc; continue;
+      }
+    }
+    if (sp == 0) return false;
+    sp--;
+    cur = stackN[sp];
+  }
+  return false;
+}
+
+vec3 ShadeDirectional(vec3 pos, vec3 dir, vec3 n, int skipObj, vec3 diff, vec3 spec, float ksExp, bool shadows) {
+  if (!SkySunReaches(pos.y)) return vec3(0.0);
+  vec3 ret = vec3(0.0);
+  if (max(u_sky_sun_color.r, max(u_sky_sun_color.g, u_sky_sun_color.b)) > 0.001) {
+    float ndl = dot(n, u_sky_sun_dir);
+    if (ndl > 0.0) {
+      vec3 h = normalize(-dir + u_sky_sun_dir);
+      vec3 c = (diff * min(ndl, 1.0) + spec * pow(clamp(dot(n, h), 0.0, 1.0), ksExp)) * u_sky_sun_color;
+      if (!shadows || !HitTest(pos + 1e-3 * u_sky_sun_dir, u_sky_sun_dir, 500.0, skipObj)) ret += c;
+    }
+  }
+  if (max(u_sky_moon_color.r, max(u_sky_moon_color.g, u_sky_moon_color.b)) > 0.001) {
+    float ndl = dot(n, u_sky_moon_dir);
+    if (ndl > 0.0) {
+      vec3 h = normalize(-dir + u_sky_moon_dir);
+      vec3 c = (diff * min(ndl, 1.0) + spec * pow(clamp(dot(n, h), 0.0, 1.0), ksExp)) * u_sky_moon_color;
+      if (!shadows || !HitTest(pos + 1e-3 * u_sky_moon_dir, u_sky_moon_dir, 500.0, skipObj)) ret += c;
+    }
+  }
+  return ret;
+}
+
+vec3 ShadeAnalytic(vec3 pos, vec3 dir, int kind) {
+  vec3 n = (kind == 1) ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+  vec3 alb = SkyAnalyticAlbedo(kind, pos);
+  vec3 sp = vec3(0.05);
+  float ke = 8.0;
+  vec3 ret = alb * 0.55 * SkyAmbientScale(pos.y) + ShadeDirectional(pos, dir, n, -1, alb, sp, ke, true);
+  for (int i = 0; i < 8; i++) {
+    if (i >= u_light_count) break;
+    vec3 toL = u_lights[i].xyz - pos;
+    float ndtl = dot(n, toL);
+    if (ndtl <= 0.0) continue;
+    float d2 = dot(toL, toL), dist = sqrt(d2);
+    vec3 ld = toL / dist;
+    vec3 h = normalize(-dir + ld);
+    vec3 c = (alb * min(ndtl / dist, 1.0) + sp * pow(clamp(dot(n, h), 0.0, 1.0), ke)) * (u_lights[i].w / max(d2, 1e-4));
+    if (max(c.r, max(c.g, c.b)) < 0.01) continue;
+    vec3 so = pos + 1e-3 * ld;
+    if (!HitTest(so, ld, dist, -1) && !SkyAnalyticOccludes(so, ld, dist)) ret += c;
+  }
+  return ret;
+}
+
+vec3 SampleMaterialTex(int texId, vec2 uv) {
+  if (texId < 16) return SampleBlockTile(texId, uv);
+  if (texId == 16) return texture(u_tex_pod_pos, clamp(uv, 0.0, 1.0)).rgb;
+  if (texId == 17) return texture(u_tex_pod_neg, clamp(uv, 0.0, 1.0)).rgb;
+  return texture(u_tex_pod_roof, clamp(uv, 0.0, 1.0)).rgb;
+}
+
+vec3 ShadePhong(vec3 pos, vec3 dir, vec3 n, int objId, vec2 bary, bool shadows, out float outAlpha) {
+  int ab = objId * 5;
+  vec4 a0 = Fetch(u_tri_attr, ab);
+  vec4 a1 = Fetch(u_tri_attr, ab + 1);
+  int mid = int(a1.z + 0.5);
+  vec4 m0 = Fetch(u_materials, mid * 3);
+  vec4 m1 = Fetch(u_materials, mid * 3 + 1);
+  vec4 m2 = Fetch(u_materials, mid * 3 + 2);
+  outAlpha = clamp(m0.w * a1.w, 0.0, 1.0);
+
+  vec3 amb = m0.xyz, diff = m1.xyz, spec = m2.xyz;
+  float ke = m2.w;
+  int texId = int(floor(m1.w + 0.5));
+  if (texId >= 0) {
+    vec2 tuv = a0.zw * bary.x + a1.xy * bary.y + a0.xy * (1.0 - bary.x - bary.y);
+    diff = SampleMaterialTex(texId, tuv);
+    amb = diff * 0.5;
+  }
+
+  vec3 ret = amb * SkyAmbientScale(pos.y) + ShadeDirectional(pos, dir, n, objId, diff, spec, ke, shadows);
+  for (int i = 0; i < 8; i++) {
+    if (i >= u_light_count) break;
+    vec3 toL = u_lights[i].xyz - pos;
+    float ndtl = dot(n, toL);
+    if (ndtl <= 0.0) continue;
+    float d2 = dot(toL, toL), dist = sqrt(d2);
+    vec3 ld = toL / dist;
+    vec3 h = normalize(-dir + ld);
+    vec3 c = (diff * min(ndtl / dist, 1.0) + spec * pow(clamp(dot(n, h), 0.0, 1.0), ke)) * (u_lights[i].w / max(d2, 1e-4));
+    if (max(c.r, max(c.g, c.b)) < 0.01) continue;
+    if (!shadows) { ret += c; }
+    else {
+      vec3 so = pos + 1e-3 * ld;
+      if (!HitTest(so, ld, dist, objId) && !SkyAnalyticOccludes(so, ld, dist)) ret += c;
+    }
+  }
+  return ret;
+}
+
+void main() {
+  vec3 dx = normalize(cross(u_view, u_up));
+  vec3 dy = normalize(cross(u_view, dx));
+  vec3 center = u_eye + u_view * (u_dims.x * 0.5) / tan(u_fov * 0.5);
+  float px = gl_FragCoord.x - u_dims.x * 0.5;
+  float py = gl_FragCoord.y - u_dims.y * 0.5;
+  vec3 rd = normalize(center + px * dx + py * dy - u_eye);
+  vec3 ro = u_eye;
+
+  vec3 rgb = vec3(0.0);
+  float intensity = 1.0;
+  int prevObj = -1;
+
+  for (int layer = 0; layer < 8; layer++) {
+    if (intensity <= 0.1) break;
+    int hitObj; float hitT; vec2 hitUV; vec3 hitN;
+    IntersectScene(ro, rd, prevObj, false, hitObj, hitT, hitUV, hitN);
+    float at; int akind;
+    if (SkyIntersectAnalytic(ro, rd, hitT, at, akind)) {
+      vec3 hp = ro + rd * at;
+      vec3 ac = ShadeAnalytic(hp, rd, akind);
+      if (akind == 1) ac = SkyApplyAerialHaze(ac, at);
+      rgb += ac * intensity;
+      intensity = 0.0;
+      break;
+    }
+    if (hitObj == -1) {
+      if (u_sky_enabled != 0) rgb += SkyBackdrop(ro, rd) * intensity;
+      intensity = 0.0;
+      break;
+    }
+    int mid = int(Fetch(u_tri_attr, hitObj * 5 + 1).z + 0.5);
+    float alpha = clamp(Fetch(u_materials, mid * 3).w * Fetch(u_tri_attr, hitObj * 5 + 1).w, 0.0, 1.0);
+    float weight = intensity * alpha;
+    bool shadows = (alpha >= 0.25) && (weight >= 0.05);
+    vec3 hp = ro + rd * hitT;
+    float dummyA;
+    rgb += ShadePhong(hp, rd, hitN, hitObj, hitUV, shadows, dummyA) * weight;
+    intensity *= (1.0 - alpha);
+    prevObj = hitObj;
+    ro = hp + 1e-3 * rd;
+  }
+
+  if (intensity > 0.1) {
+    int hitObj; float hitT; vec2 hitUV; vec3 hitN;
+    IntersectScene(ro, rd, prevObj, true, hitObj, hitT, hitUV, hitN);
+    float at; int akind;
+    if (SkyIntersectAnalytic(ro, rd, hitT, at, akind)) {
+      vec3 hp = ro + rd * at;
+      vec3 ac = ShadeAnalytic(hp, rd, akind);
+      if (akind == 1) ac = SkyApplyAerialHaze(ac, at);
+      rgb += ac * intensity;
+    } else if (hitObj != -1) {
+      float dummyA;
+      rgb += ShadePhong(ro + rd * hitT, rd, hitN, hitObj, hitUV, true, dummyA) * intensity;
+    } else if (u_sky_enabled != 0) {
+      rgb += SkyBackdrop(ro, rd) * intensity;
+    }
+  }
+
+  fragColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
+}
+`;
+
+class WebGL2Renderer {
+  constructor(canvas, world) {
+    this.name = "WebGL2";
+    this.isWebGPU = false;
+    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "high-performance" });
+    if (!gl) throw new Error("WebGL 2 is not supported by this browser.");
+    this.gl = gl;
+    this.TEX_W = 1024;
+    this.program = this.createProgram(GL_VS_SRC, GL_FS_SRC);
+    this.vao = gl.createVertexArray();
+    this.texBVH = this.createDataTex();
+    this.texGeom = this.createDataTex();
+    this.texAttr = this.createDataTex();
+    this.texMtl = this.createDataTex();
+    this.texBlocks = this.createColorTex();
+    this.texPodPos = this.createColorTex();
+    this.texPodNeg = this.createColorTex();
+    this.texPodRoof = this.createColorTex();
+    this.uploadedAtlasVer = -1;
+    this.uploadedLiveryVer = -1;
+    this.mtlBuf = new Float32Array(0);
+    this.scratch = new Float32Array(0);
+    this.lightFlat = new Float32Array(32);
+
+    const loc = (n) => gl.getUniformLocation(this.program, n);
+    this.u = {
+      bvh: loc("u_bvh"), geom: loc("u_tri_geom"), attr: loc("u_tri_attr"), mtl: loc("u_materials"),
+      blocks: loc("u_tex_blocks"), podPos: loc("u_tex_pod_pos"), podNeg: loc("u_tex_pod_neg"), podRoof: loc("u_tex_pod_roof"),
+      dims: loc("u_dims"), eye: loc("u_eye"), view: loc("u_view"), up: loc("u_up"), fov: loc("u_fov"),
+      lightCount: loc("u_light_count"), lights: loc("u_lights"),
+      skyEnabled: loc("u_sky_enabled"), sunDir: loc("u_sky_sun_dir"), sunColor: loc("u_sky_sun_color"),
+      sunTint: loc("u_sky_sun_tint"), moonDir: loc("u_sky_moon_dir"), moonColor: loc("u_sky_moon_color"),
+      ambient: loc("u_sky_ambient"), zenith: loc("u_sky_zenith"), horizon: loc("u_sky_horizon"),
+      cloudColor: loc("u_sky_cloud_color"), skyParams: loc("u_sky_params"), skyGeom: loc("u_sky_geom")
+    };
+    this.syncTextures(world);
+  }
+  compile(type, src) {
+    const gl = this.gl;
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      throw new Error("GLSL compile error:\n" + gl.getShaderInfoLog(s));
+    }
+    return s;
+  }
+  createProgram(vs, fs) {
+    const gl = this.gl;
+    const p = gl.createProgram();
+    gl.attachShader(p, this.compile(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, this.compile(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      throw new Error("GLSL link error:\n" + gl.getProgramInfoLog(p));
+    }
+    return p;
+  }
+  createDataTex() {
+    const gl = this.gl, t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+  createColorTex() {
+    const gl = this.gl, t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128,128,128,255]));
+    return t;
+  }
+  uploadRGBA32F(tex, arr, texelCount) {
+    const gl = this.gl, w = this.TEX_W;
+    const h = Math.max(1, Math.ceil(texelCount / w));
+    const needed = w * h * 4;
+    if (this.scratch.length < needed) this.scratch = new Float32Array(needed);
+    this.scratch.set(arr.subarray(0, texelCount * 4), 0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, this.scratch.subarray(0, needed));
+  }
+  syncTextures(world) {
+    const gl = this.gl;
+    if (world.atlas.version !== this.uploadedAtlasVer && world.atlas.canvas) {
+      gl.bindTexture(gl.TEXTURE_2D, this.texBlocks);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, world.atlas.canvas);
+      this.uploadedAtlasVer = world.atlas.version;
+    }
+    if (world.pod.liveryVersion !== this.uploadedLiveryVer) {
+      const liv = world.pod.liveryTextures;
+      const up = (tex, buf) => {
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, liv.size, liv.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      };
+      up(this.texPodPos, liv.sidePos);
+      up(this.texPodNeg, liv.sideNeg);
+      up(this.texPodRoof, liv.roof);
+      this.uploadedLiveryVer = world.pod.liveryVersion;
+    }
+  }
+  render(world) {
+    const gl = this.gl;
+    const bvh = world.bvh;
+    this.syncTextures(world);
+
+    this.uploadRGBA32F(this.texBVH,  bvh.bvhData,     Math.max(1, bvh.nodeCount) * 2);
+    this.uploadRGBA32F(this.texGeom, bvh.triGeomData, Math.max(1, bvh.triCount) * 3);
+    this.uploadRGBA32F(this.texAttr, bvh.triAttrData, Math.max(1, bvh.triCount) * 5);
+
+    const mtls = world.materials.materials;
+    const mTexels = Math.max(1, mtls.length) * 3;
+    if (this.mtlBuf.length < mTexels * 4) this.mtlBuf = new Float32Array(mTexels * 4);
+    for (let i = 0; i < mtls.length; i++) {
+      const m = mtls[i], o = i * 12;
+      this.mtlBuf[o]   = m.ambient[0];  this.mtlBuf[o+1] = m.ambient[1];  this.mtlBuf[o+2] = m.ambient[2];  this.mtlBuf[o+3] = m.alpha;
+      this.mtlBuf[o+4] = m.diffuse[0];  this.mtlBuf[o+5] = m.diffuse[1];  this.mtlBuf[o+6] = m.diffuse[2];  this.mtlBuf[o+7] = m.tex_id;
+      this.mtlBuf[o+8] = m.specular[0]; this.mtlBuf[o+9] = m.specular[1]; this.mtlBuf[o+10]= m.specular[2]; this.mtlBuf[o+11]= m.specular_exp;
+    }
+    this.uploadRGBA32F(this.texMtl, this.mtlBuf, mTexels);
+
+    gl.viewport(0, 0, world.width, world.height);
+    gl.useProgram(this.program);
+
+    const bind = (unit, tex, loc) => {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.uniform1i(loc, unit);
+    };
+    bind(0, this.texBVH,     this.u.bvh);
+    bind(1, this.texGeom,    this.u.geom);
+    bind(2, this.texAttr,    this.u.attr);
+    bind(3, this.texMtl,     this.u.mtl);
+    bind(4, this.texBlocks,  this.u.blocks);
+    bind(5, this.texPodPos,  this.u.podPos);
+    bind(6, this.texPodNeg,  this.u.podNeg);
+    bind(7, this.texPodRoof, this.u.podRoof);
+
+    const cam = world.camera;
+    gl.uniform2f(this.u.dims, world.width, world.height);
+    gl.uniform3f(this.u.eye,  cam.position[0],  cam.position[1],  cam.position[2]);
+    gl.uniform3f(this.u.view, cam.direction[0], cam.direction[1], cam.direction[2]);
+    gl.uniform3f(this.u.up,   cam.up[0],        cam.up[1],        cam.up[2]);
+    gl.uniform1f(this.u.fov,  cam.fov);
+
+    const ls = world.lights;
+    const lc = Math.min(8, ls.length);
+    gl.uniform1i(this.u.lightCount, lc);
+    for (let i = 0; i < lc; i++) {
+      this.lightFlat[i*4]   = ls[i][0];
+      this.lightFlat[i*4+1] = ls[i][1];
+      this.lightFlat[i*4+2] = ls[i][2];
+      this.lightFlat[i*4+3] = ls[i][3];
+    }
+    gl.uniform4fv(this.u.lights, this.lightFlat);
+
+    const sky = world.sky;
+    gl.uniform1i(this.u.skyEnabled, sky.enabled ? 1 : 0);
+    gl.uniform3f(this.u.sunDir,     sky.sun_dir[0],     sky.sun_dir[1],     sky.sun_dir[2]);
+    gl.uniform3f(this.u.sunColor,   sky.sun_color[0],   sky.sun_color[1],   sky.sun_color[2]);
+    gl.uniform3f(this.u.sunTint,    sky.sun_tint[0],    sky.sun_tint[1],    sky.sun_tint[2]);
+    gl.uniform3f(this.u.moonDir,    sky.moon_dir[0],    sky.moon_dir[1],    sky.moon_dir[2]);
+    gl.uniform3f(this.u.moonColor,  sky.moon_color[0],  sky.moon_color[1],  sky.moon_color[2]);
+    gl.uniform3f(this.u.ambient,    sky.ambient[0],     sky.ambient[1],     sky.ambient[2]);
+    gl.uniform3f(this.u.zenith,     sky.zenith[0],      sky.zenith[1],      sky.zenith[2]);
+    gl.uniform3f(this.u.horizon,    sky.horizon[0],     sky.horizon[1],     sky.horizon[2]);
+    gl.uniform3f(this.u.cloudColor, sky.cloud_color[0], sky.cloud_color[1], sky.cloud_color[2]);
+    gl.uniform4f(this.u.skyParams,  sky.night, sky.cloud_time, sky.seed, 0.0);
+    gl.uniform4f(this.u.skyGeom,    sky.surface_y, sky.slab_back_z, sky.ground_far_z, 0.0);
+
+    gl.bindVertexArray(this.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  destroy() {
+    try {
+      const ext = this.gl.getExtension("WEBGL_lose_context");
+      if (ext) ext.loseContext();
+    } catch (_) {}
+  }
+}

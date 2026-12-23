@@ -12,6 +12,15 @@ Zero-external-dependency native **C++23 / OpenGL 4.3** 2.5D ray-traced mining ga
   - `dg4_platform`: Win32/WGL & X11/GLX native OpenGL 4.3 Core window + input
   - `dg4_render_gl`: minimal OpenGL 4.3 Core loader, shader loader, compute ray tracer + fullscreen blit
 
+## Live Web Preview & Blogspot Post
+
+Play directly in your browser (WebGPU primary + automatic WebGL 2 fallback, desktop & mobile):
+**https://fsps60312.github.io/Digging-Game-4/web/**
+
+- **Standalone page**: [`web/index.html`](web/index.html) (local preview: `python3 -m http.server 8000`, open `http://localhost:8000/web/`)
+- **Blogspot snippet**: [`web/blogspot-post.html`](web/blogspot-post.html) (paste into Blogger **HTML view**; streams the 16 block PNGs & 5 3D station models from GitHub Pages with automatic `raw.githubusercontent.com` fallback)
+- **Rebuild & verify**: `node web/build.js && node web/test_verify.js`
+
 ## Building
 
 ### Windows (CMake / Visual Studio)
@@ -38,4 +47,8 @@ make test
 - **`T` / `G` / `F` / `H` / `R` / `Y`** — Camera offset
 - **`Z` / `X`** — Adjust FoV
 - **`F1`** — Reset camera
-- **`Esc`** — Quit
+- **`[` / `]`** — Rewind / fast-forward time of day
+- **`P`** — Pause / resume day-night cycle
+- **`F8`** — Cycle Pod livery (web / asset viewer)
+- **`?` / `/`** — Toggle help overlay
+- **`Esc`** — Close help / Quit

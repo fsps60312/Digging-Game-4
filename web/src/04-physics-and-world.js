@@ -1,0 +1,1433 @@
+// ============================================================================
+// Full-Perimeter 2D Collision Solvers (port of src/physics/collision2d.cpp)
+// ============================================================================
+function intersectCircleAabb(cx, cy, radius, bminX, bminY, bmaxX, bmaxY) {
+  if (bminX >= bmaxX || bminY >= bmaxY || radius <= 0) return null;
+  const qx = clamp(cx, bminX, bmaxX);
+  const qy = clamp(cy, bminY, bmaxY);
+  const dx = cx - qx, dy = cy - qy;
+  const distSq = dx * dx + dy * dy;
+  if (distSq >= radius * radius) return null;
+  const clampedX = (cx < bminX || cx > bmaxX);
+  const clampedY = (cy < bminY || cy > bmaxY);
+  if (distSq > 1e-18) {
+    const dist = Math.sqrt(distSq);
+    return {
+      nx: dx / dist, ny: dy / dist,
+      px: qx, py: qy,
+      pen: radius - dist,
+      isCorner: clampedX && clampedY
+    };
+  }
+  const dL = cx - bminX, dR = bmaxX - cx, dB = cy - bminY, dT = bmaxY - cy;
+  let best = dL, nx = -1, ny = 0, px = bminX, py = cy;
+  if (dR < best) { best = dR; nx = 1; ny = 0; px = bmaxX; py = cy; }
+  if (dB < best) { best = dB; nx = 0; ny = -1; px = cx; py = bminY; }
+  if (dT < best) { best = dT; nx = 0; ny = 1; px = cx; py = bmaxY; }
+  return { nx, ny, px, py, pen: best + radius, isCorner: false };
+}
+
+function intersectRoundedTopBodyAabb(bcx, bcy, radius, theta, bminX, bminY, bmaxX, bmaxY, blockedMask) {
+  if (bminX >= bmaxX || bminY >= bmaxY || radius <= 0) return null;
+  const boxCX = 0.5 * (bminX + bmaxX), boxCY = 0.5 * (bminY + bmaxY);
+  const boxHX = 0.5 * (bmaxX - bminX), boxHY = 0.5 * (bmaxY - bminY);
+  const c = Math.cos(theta), s = Math.sin(theta);
+  const ux = c, uy = s, vx = -s, vy = c;
+
+  const bodyMaxExt = (ax, ay) => {
+    const lax = ax * ux + ay * uy;
+    const lay = ax * vx + ay * vy;
+    return (lay >= 0) ? radius : radius * (Math.abs(lax) - lay);
+  };
+
+  const cands = [];
+  const testAxis = (ax, ay, kind, blockNeg, blockPos) => {
+    const cProj = bcx * ax + bcy * ay;
+    const bProj = boxCX * ax + boxCY * ay;
+    const rBox = Math.abs(ax) * boxHX + Math.abs(ay) * boxHY;
+    const dMax = cProj + bodyMaxExt(ax, ay);
+    const dMin = cProj - bodyMaxExt(-ax, -ay);
+    const ovPos = (bProj + rBox) - dMin;
+    const ovNeg = dMax - (bProj - rBox);
+    if (ovPos <= 0 || ovNeg <= 0) return false;
+    cands.push({ nx:  ax, ny:  ay, ov: ovPos, kind, blocked: blockPos });
+    cands.push({ nx: -ax, ny: -ay, ov: ovNeg, kind, blocked: blockNeg });
+    return true;
+  };
+
+  if (!testAxis(1, 0, 0, (blockedMask & 1) !== 0, (blockedMask & 2) !== 0)) return null;
+  if (!testAxis(0, 1, 1, (blockedMask & 4) !== 0, (blockedMask & 8) !== 0)) return null;
+  if (!testAxis(ux, uy, 2, false, false)) return null;
+  if (!testAxis(vx, vy, 3, false, false)) return null;
+
+  const qx = clamp(bcx, bminX, bmaxX), qy = clamp(bcy, bminY, bmaxY);
+  const dx = bcx - qx, dy = bcy - qy;
+  const distSq = dx * dx + dy * dy;
+  const clampX = (bcx < bminX || bcx > bmaxX);
+  const clampY = (bcy < bminY || bcy > bmaxY);
+
+  if (distSq > 1e-18) {
+    const invD = 1.0 / Math.sqrt(distSq);
+    const ax = dx * invD, ay = dy * invD;
+    let cBlocked = false;
+    if (clampX) cBlocked = cBlocked || ((dx < 0) ? ((blockedMask & 1) !== 0) : ((blockedMask & 2) !== 0));
+    if (clampY) cBlocked = cBlocked || ((dy < 0) ? ((blockedMask & 4) !== 0) : ((blockedMask & 8) !== 0));
+    const cProj = bcx * ax + bcy * ay;
+    const bProj = boxCX * ax + boxCY * ay;
+    const rBox = Math.abs(ax) * boxHX + Math.abs(ay) * boxHY;
+    const ovPos = (bProj + rBox) - (cProj - bodyMaxExt(-ax, -ay));
+    const ovNeg = (cProj + bodyMaxExt(ax, ay)) - (bProj - rBox);
+    if (ovPos <= 0 || ovNeg <= 0) return null;
+    if (clampX && clampY && (-ax * vx - ay * vy) > 1e-6) {
+      cands.push({ nx: ax, ny: ay, ov: ovPos, kind: 4, blocked: cBlocked });
+    }
+  }
+
+  let best = null, bestEff = Infinity;
+  for (let i = 0; i < cands.length; i++) {
+    if (cands[i].blocked) continue;
+    const eff = cands[i].kind >= 2 ? cands[i].ov + 1e-6 : cands[i].ov;
+    if (eff < bestEff) { bestEff = eff; best = cands[i]; }
+  }
+  if (!best) {
+    for (let i = 0; i < cands.length; i++) {
+      if (cands[i].ov < bestEff) { bestEff = cands[i].ov; best = cands[i]; }
+    }
+  }
+
+  const nx = best.nx, ny = best.ny;
+  let px = qx, py = qy, isCorner = true;
+  if (best.kind === 4) {
+    px = qx; py = qy; isCorner = true;
+  } else if (best.kind < 2) {
+    isCorner = false;
+    const sign = (best.kind === 0 ? nx : ny) > 0 ? 1 : -1;
+    const faceCoord = sign > 0 ? (best.kind === 0 ? bmaxX : bmaxY) : (best.kind === 0 ? bminX : bminY);
+    const dotDV = (-nx) * vx + (-ny) * vy;
+    if (dotDV > 1e-4) {
+      // Semicircular dome touching flat block ceiling/wall -> zero lever arm!
+      px = bcx - nx * radius;
+      py = bcy - ny * radius;
+      if (best.kind === 0) { px = faceCoord; py = clamp(py, bminY, bmaxY); }
+      else { py = faceCoord; px = clamp(px, bminX, bmaxX); }
+    } else {
+      const verts = [
+        [bcx - ux * radius - vx * radius, bcy - uy * radius - vy * radius],
+        [bcx + ux * radius - vx * radius, bcy + uy * radius - vy * radius],
+        [bcx + ux * radius, bcy + uy * radius],
+        [bcx - ux * radius, bcy - uy * radius]
+      ];
+      let minP = Infinity;
+      for (let i = 0; i < 4; i++) {
+        const pr = verts[i][0] * nx + verts[i][1] * ny;
+        if (pr < minP) minP = pr;
+      }
+      const deep = [];
+      for (let i = 0; i < 4 && deep.length < 2; i++) {
+        if (verts[i][0] * nx + verts[i][1] * ny <= minP + 1e-4) deep.push(verts[i]);
+      }
+      if (deep.length === 2) {
+        if (best.kind === 0) {
+          px = faceCoord;
+          py = 0.5 * (clamp(deep[0][1], bminY, bmaxY) + clamp(deep[1][1], bminY, bmaxY));
+        } else {
+          py = faceCoord;
+          px = 0.5 * (clamp(deep[0][0], bminX, bmaxX) + clamp(deep[1][0], bminX, bmaxX));
+        }
+      } else {
+        if (best.kind === 0) { px = faceCoord; py = clamp(deep[0][1], bminY, bmaxY); }
+        else { py = faceCoord; px = clamp(deep[0][0], bminX, bmaxX); }
+      }
+    }
+  } else {
+    const bcs = [[bminX, bminY], [bmaxX, bminY], [bmaxX, bmaxY], [bminX, bmaxY]];
+    let maxP = -Infinity;
+    for (let i = 0; i < 4; i++) {
+      const pr = bcs[i][0] * nx + bcs[i][1] * ny;
+      if (pr > maxP) maxP = pr;
+    }
+    const deep = [];
+    for (let i = 0; i < 4 && deep.length < 2; i++) {
+      if (bcs[i][0] * nx + bcs[i][1] * ny >= maxP - 1e-4) deep.push(bcs[i]);
+    }
+    if (deep.length === 2) {
+      const tdx = best.kind === 2 ? vx : ux, tdy = best.kind === 2 ? vy : uy;
+      const tMin = best.kind === 2 ? -radius : -radius;
+      const tMax = best.kind === 2 ? 0 : radius;
+      const t0 = clamp((deep[0][0] - bcx) * tdx + (deep[0][1] - bcy) * tdy, tMin, tMax);
+      const t1 = clamp((deep[1][0] - bcx) * tdx + (deep[1][1] - bcy) * tdy, tMin, tMax);
+      const tMid = 0.5 * (t0 + t1);
+      const nOff = 0.5 * (((deep[0][0] - bcx) * nx + (deep[0][1] - bcy) * ny) +
+                          ((deep[1][0] - bcx) * nx + (deep[1][1] - bcy) * ny));
+      px = bcx + tdx * tMid + nx * nOff;
+      py = bcy + tdy * tMid + ny * nOff;
+    } else {
+      px = deep[0][0]; py = deep[0][1];
+    }
+  }
+  return { nx, ny, px, py, pen: best.ov, isCorner };
+}
+
+// ============================================================================
+// RigidBody (double-precision 4-phase adaptive integrator)
+// ============================================================================
+class RigidBody {
+  constructor() {
+    this.mass = 1.0;
+    this.moment_of_inertia = 1.0;
+    this.position = [0, 0, 0];
+    this.prev_position = [0, 0, 0];
+    this.velocity = [0, 0, 0];
+    this.prev_velocity = [0, 0, 0];
+    this.force = [0, 0, 0];
+    this.theta = 0.0;
+    this.prev_theta = 0.0;
+    this.omega = 0.0;
+    this.prev_omega = 0.0;
+    this.alpha = 0.0;
+  }
+  resetForces() {
+    this.force[0] = 0; this.force[1] = 0; this.force[2] = 0;
+    this.alpha = 0;
+  }
+  getVelocityAt(rel) {
+    return [this.velocity[0] - this.omega * rel[1], this.velocity[1] + this.omega * rel[0], 0];
+  }
+  getMaxSafeDt(maxDt, maxDis) {
+    let dt = maxDt;
+    const speed = Math.hypot(this.velocity[0], this.velocity[1]);
+    if (speed > 1e-12) dt = Math.min(dt, maxDis / speed);
+    const acc = Math.hypot(this.force[0], this.force[1]) / Math.max(this.mass, 1e-12);
+    if (acc > 1e-12) dt = Math.min(dt, Math.sqrt(2.0 * maxDis / acc));
+    return dt;
+  }
+  updateVelocity(dt) {
+    this.prev_velocity[0] = this.velocity[0]; this.prev_velocity[1] = this.velocity[1]; this.prev_velocity[2] = this.velocity[2];
+    this.prev_omega = this.omega;
+    const invM = 1.0 / this.mass;
+    this.velocity[0] += this.force[0] * invM * dt;
+    this.velocity[1] += this.force[1] * invM * dt;
+    this.omega += (this.alpha / this.moment_of_inertia) * dt;
+  }
+  updatePosition(dt) {
+    this.prev_position[0] = this.position[0]; this.prev_position[1] = this.position[1]; this.prev_position[2] = this.position[2];
+    this.prev_theta = this.theta;
+    this.position[0] += 0.5 * (this.prev_velocity[0] + this.velocity[0]) * dt;
+    this.position[1] += 0.5 * (this.prev_velocity[1] + this.velocity[1]) * dt;
+    this.theta += 0.5 * (this.prev_omega + this.omega) * dt;
+  }
+}
+
+// ============================================================================
+// Digging Game 2 Depth-Stratified World Generator + Chunked WorldGrid
+// ============================================================================
+class DiggingGame2WorldGenerator {
+  constructor(seed = 0x20261223CAFEBABEn) {
+    this.seed = BigInt(seed) & MASK64;
+    const specs = [
+      [16, 0.50, 0.00, 0.0],
+      [15, 1.00, 0.20, 500.0],
+      [1,  0.50, 1000000.0, 2000.0],
+      [2,  0.20, 0.20, 500.0],
+      [3,  0.30, 0.18, 400.0],
+      [4,  0.40, 0.16, 350.0],
+      [5,  0.50, 0.14, 300.0],
+      [6,  0.60, 0.12, 250.0],
+      [7,  0.70, 0.10, 200.0],
+      [8,  0.75, 0.09, 150.0],
+      [9,  0.80, 0.08, 100.0],
+      [10, 0.85, 0.07, 70.0],
+      [11, 0.90, 0.06, 50.0],
+      [12, 0.95, 0.05, 35.0],
+      [13, 1.00, 0.04, 20.0],
+      [14, 1.00, 0.15, 500.0]
+    ];
+    const H = CONST.world_height;
+    const dists = new Array(17).fill(null);
+    for (let i = 0; i < specs.length; i++) {
+      const [id, avgNorm, stdNorm, targetRatio] = specs[i];
+      const avg = avgNorm * H;
+      const sd = stdNorm * H;
+      let ratio = targetRatio;
+      if (sd > 0) {
+        let area = 0;
+        const invDen = 1.0 / (sd * Math.sqrt(TWO_PI));
+        for (let k = 0; k <= H; k++) {
+          const df = (k + 0.5) - avg;
+          area += Math.exp(-(df * df) / (2.0 * sd * sd)) * invDen;
+        }
+        ratio = area > 0 ? targetRatio / area : 0;
+      }
+      dists[id] = { avg, sd, ratio };
+    }
+    this.cdfs = new Array(H);
+    for (let d = 0; d < H; d++) {
+      const yMid = d + 0.5;
+      const row = new Float64Array(17);
+      let acc = 0;
+      for (let b = 1; b < 17; b++) {
+        const dist = dists[b];
+        let w = 0;
+        if (dist) {
+          if (dist.sd === 0) w = (yMid >= dist.avg - 0.5 && yMid <= dist.avg + 0.5) ? dist.ratio : 0;
+          else {
+            const df = yMid - dist.avg;
+            w = dist.ratio * Math.exp(-(df * df) / (2.0 * dist.sd * dist.sd)) / (dist.sd * Math.sqrt(TWO_PI));
+          }
+        }
+        acc += w;
+        row[b] = acc;
+      }
+      this.cdfs[d] = row;
+    }
+  }
+  sample(gx, gy) {
+    const depth = CONST.surface_cell_y - gy;
+    if (depth < 0) return 0;
+    if (gx < CONST.world_min_x || gx > CONST.world_max_x || depth >= CONST.world_height) return 16; // Ground
+    if (depth === 0) {
+      for (let i = 0; i < CONST.station_xs.length; i++) {
+        if (gx === CONST.station_xs[i]) return 16; // Ground foundation under station
+      }
+      return 1; // Soil
+    }
+    const coordKey = ((BigInt(gx >>> 0) << 32n) | BigInt(gy >>> 0)) & MASK64;
+    const h1 = splitMix64(this.seed ^ ((coordKey * 0x9E3779B97F4A7C15n) & MASK64));
+    const h2 = splitMix64(h1 ^ 0xD1B54A32D192ED03n);
+    if (u64ToUnitDouble(h1) <= CONST.cave_probability) return 0;
+    const row = this.cdfs[depth];
+    const pick = row[16] * u64ToUnitDouble(h2);
+    for (let b = 1; b < 17; b++) {
+      if (row[b] >= pick) return b;
+    }
+    return 1;
+  }
+}
+
+class WorldGrid {
+  constructor(seed = 0x20261223CAFEBABEn) {
+    this.anchor = [0, 0, -CONST.block_depth * 0.5];
+    this.generator = new DiggingGame2WorldGenerator(seed);
+    this.cells = new Map();
+    this.frontMtlIds = new Int32Array(17);
+    this.sideMtlIds = new Int32Array(17);
+    this.soilFrontMtl = 0;
+  }
+  registerMaterials(mtlMgr) {
+    this.soilFrontMtl = mtlMgr.register("block_soil_front", {
+      ambient: [0.30, 0.30, 0.30], diffuse: [1, 1, 1], specular: [0.08, 0.08, 0.08], specular_exp: 8.0, tex_id: 0, alpha: 1.0
+    });
+    for (let id = 1; id < BLOCK_DEFS.length; id++) {
+      const def = BLOCK_DEFS[id];
+      const tileId = id - 1;
+      const frontId = mtlMgr.register("block_" + def.name + "_front", {
+        ambient: [0.30, 0.30, 0.30], diffuse: [1, 1, 1], specular: [0.16, 0.16, 0.16], specular_exp: 18.0, tex_id: tileId, alpha: 1.0
+      });
+      this.frontMtlIds[id] = frontId;
+      this.sideMtlIds[id] = (id === 1) ? frontId : this.soilFrontMtl;
+    }
+  }
+  clear(seed) {
+    this.cells.clear();
+    if (seed !== undefined) this.generator = new DiggingGame2WorldGenerator(seed);
+  }
+  _key(gx, gy) { return gx + "," + gy; }
+  getCell(gx, gy) {
+    const k = this._key(gx, gy);
+    let c = this.cells.get(k);
+    if (!c) {
+      c = { type: this.generator.sample(gx, gy), dig_dir: 0, dig_progress: 0.0 };
+      this.cells.set(k, c);
+    }
+    return c;
+  }
+  worldToCell(wx, wy) {
+    return [
+      floorDiv(wx - this.anchor[0], CONST.block_width),
+      floorDiv(wy - this.anchor[1], CONST.block_height)
+    ];
+  }
+  cellCenter(gx, gy) {
+    return [
+      this.anchor[0] + (gx + 0.5) * CONST.block_width,
+      this.anchor[1] + (gy + 0.5) * CONST.block_height,
+      0.0
+    ];
+  }
+  isCollidable(wx, wy) {
+    const [gx, gy] = this.worldToCell(wx, wy);
+    return this.getCell(gx, gy).type !== 0;
+  }
+  hasBlock(gx, gy) {
+    return this.getCell(gx, gy).type !== 0;
+  }
+  isDrillable(gx, gy) {
+    const t = this.getCell(gx, gy).type;
+    return t > 0 && t < BLOCK_DEFS.length && BLOCK_DEFS[t].drillable;
+  }
+  getBlockSolidBounds(gx, gy) {
+    const c = this.getCell(gx, gy);
+    if (c.type === 0) return null;
+    const p = c.dig_progress;
+    if (p >= 1.0 - 1e-9) return null;
+    let minX = this.anchor[0] + CONST.block_width * gx;
+    let minY = this.anchor[1] + CONST.block_height * gy;
+    let maxX = minX + CONST.block_width;
+    let maxY = minY + CONST.block_height;
+    if (p > 0) {
+      if (c.dig_dir === 0) maxY -= CONST.block_height * p;      // down
+      else if (c.dig_dir === 1) maxX -= CONST.block_width * p;  // left
+      else if (c.dig_dir === 2) minX += CONST.block_width * p;  // right
+    }
+    return [minX, minY, maxX, maxY];
+  }
+  setBlockDigState(gx, gy, dir, progress) {
+    const c = this.getCell(gx, gy);
+    if (c.type === 0) return false;
+    c.dig_dir = dir;
+    c.dig_progress = clamp(progress, 0.0, 1.0);
+    return true;
+  }
+  destroyBlock(gx, gy) {
+    const c = this.getCell(gx, gy);
+    if (c.type === 0) return 0;
+    const prev = c.type;
+    c.type = 0;
+    c.dig_progress = 0;
+    return prev;
+  }
+  emitVisibleTriangles(dst, bounds) {
+    const gx0 = floorDiv(bounds.xMin - this.anchor[0], CONST.block_width) - 1;
+    const gx1 = floorDiv(bounds.xMax - this.anchor[0], CONST.block_width) + 1;
+    const gy0 = floorDiv(bounds.yMin - this.anchor[1], CONST.block_height) - 1;
+    const gy1 = floorDiv(bounds.yMax - this.anchor[1], CONST.block_height) + 1;
+    const fw = CONST.block_width - CONST.block_gap;
+    const fh = CONST.block_height - CONST.block_gap;
+    const fd = CONST.block_depth;
+
+    for (let gy = gy0; gy <= gy1; gy++) {
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const cell = this.getCell(gx, gy);
+        if (cell.type === 0 || cell.dig_progress >= 1.0 - 1e-9) continue;
+        const p = cell.dig_progress;
+        let sx = fw, sy = fh, ox = 0;
+        if (p > 0) {
+          if (cell.dig_dir === 0) sy = fh * (1.0 - p);
+          else if (cell.dig_dir === 1) sx = fw * (1.0 - p);
+          else if (cell.dig_dir === 2) { sx = fw * (1.0 - p); ox = fw * p; }
+        }
+        const bx = this.anchor[0] + CONST.block_width * gx + ox + sx * 0.5;
+        const by = this.anchor[1] + CONST.block_height * gy + sy * 0.5;
+        const xform = mat4Translate([bx, by, 0.0]);
+        const frontMtl = this.frontMtlIds[cell.type];
+        const sideMtl = this.sideMtlIds[cell.type];
+        const tris = makeCubeTriangles([sx * 0.5, sy * 0.5, fd * 0.5], sideMtl);
+        tris[2].material_id = frontMtl;
+        tris[3].material_id = frontMtl;
+
+        if (p > 0) {
+          if (cell.dig_dir === 0) {
+            for (const i of [2, 3, 4, 5, 8, 9, 10, 11]) {
+              for (const u of [tris[i].uv0, tris[i].uv1, tris[i].uv2]) {
+                if (u[1] === 0) u[1] = p;
+              }
+            }
+          } else if (cell.dig_dir === 1) {
+            for (const i of [0, 1, 2, 3, 6, 7]) {
+              for (const u of [tris[i].uv0, tris[i].uv1, tris[i].uv2]) {
+                if (u[0] === 1) u[0] = 1 - p;
+              }
+            }
+            for (const i of [10, 11]) {
+              for (const u of [tris[i].uv0, tris[i].uv1, tris[i].uv2]) {
+                if (u[0] === 0) u[0] = p;
+              }
+            }
+          } else if (cell.dig_dir === 2) {
+            for (const i of [0, 1, 2, 3, 6, 7]) {
+              for (const u of [tris[i].uv0, tris[i].uv1, tris[i].uv2]) {
+                if (u[0] === 0) u[0] = p;
+              }
+            }
+            for (const i of [10, 11]) {
+              for (const u of [tris[i].uv0, tris[i].uv1, tris[i].uv2]) {
+                if (u[0] === 1) u[0] = 1 - p;
+              }
+            }
+          }
+        }
+        emitTransformedTriangles(dst, tris, xform);
+      }
+    }
+  }
+}
+
+// ============================================================================
+// Genuine 3D Gravel & Translucent 3D Fume Particle Systems
+// ============================================================================
+class GravelSystem {
+  constructor() {
+    this.items = [];
+    this.mtlId = 0;
+  }
+  registerMaterials(mtlMgr) {
+    this.mtlId = mtlMgr.register("gravel_3d", {
+      ambient: [0.35, 0.20, 0.10], diffuse: [0.58, 0.34, 0.18], specular: [0.10, 0.10, 0.10], specular_exp: 8.0, tex_id: -1, alpha: 1.0
+    });
+  }
+  clear() { this.items.length = 0; }
+  spawn(pos, vel, rng) {
+    if (this.items.length >= 260) return;
+    const axis = v3SafeNorm([rng.nextDouble() - 0.5, rng.nextDouble() - 0.5, rng.nextDouble() - 0.5], [0, 1, 0]);
+    const r = rng.range(0.16, 0.34);
+    this.items.push({
+      pos: [pos[0], pos[1], pos[2]],
+      vel: [vel[0], vel[1], vel[2]],
+      axis,
+      theta: rng.range(0, TWO_PI),
+      omega: rng.range(3.0, 12.0),
+      half: [r, r * rng.range(0.6, 1.1), r * rng.range(0.6, 1.1)],
+      age: 0,
+      life: rng.range(1.5, 2.8)
+    });
+  }
+  update(dt, bounds) {
+    for (let i = this.items.length - 1; i >= 0; i--) {
+      const g = this.items[i];
+      g.age += dt;
+      g.vel[1] -= CONST.gravity * dt;
+      g.pos[0] += g.vel[0] * dt;
+      g.pos[1] += g.vel[1] * dt;
+      g.pos[2] += g.vel[2] * dt;
+      g.theta += g.omega * dt;
+      if (g.age >= g.life || g.pos[1] < bounds.yMin - 20) {
+        this.items[i] = this.items[this.items.length - 1];
+        this.items.pop();
+      }
+    }
+  }
+  emitTriangles(dst) {
+    for (let i = 0; i < this.items.length; i++) {
+      const g = this.items[i];
+      const m = mat4Mul(mat4Translate(g.pos), mat4Rotate(g.axis, g.theta));
+      emitTransformedTriangles(dst, makeCubeTriangles(g.half, this.mtlId), m);
+    }
+  }
+}
+
+class FumeSystem {
+  constructor() {
+    this.items = [];
+    this.mtlId = 0;
+    const tet = [
+      [ 1,  1,  1], [ 1, -1, -1], [-1,  1, -1], [-1, -1,  1]
+    ].map(p => v3Scale(v3Norm(p), 1.0));
+    this.tetTris = [
+      new Triangle(tet[0], tet[2], tet[1], 0),
+      new Triangle(tet[0], tet[1], tet[3], 0),
+      new Triangle(tet[0], tet[3], tet[2], 0),
+      new Triangle(tet[1], tet[2], tet[3], 0)
+    ];
+  }
+  registerMaterials(mtlMgr) {
+    this.mtlId = mtlMgr.register("fume_3d", {
+      ambient: [0.35, 0.36, 0.38], diffuse: [0.80, 0.82, 0.86], specular: [0.05, 0.05, 0.05], specular_exp: 4.0, tex_id: -1, alpha: 1.0
+    });
+  }
+  clear() { this.items.length = 0; }
+  spawn(pos, vel, sizeStart, sizeEnd, alphaStart, life, rng) {
+    if (this.items.length >= 160) return;
+    const axis = v3SafeNorm([rng.nextDouble() - 0.5, rng.nextDouble() - 0.5, rng.nextDouble() - 0.5], [0, 1, 0]);
+    this.items.push({
+      pos: [pos[0], pos[1], pos[2]],
+      vel: [vel[0], vel[1], vel[2]],
+      axis,
+      theta: rng.range(0, TWO_PI),
+      omega: rng.range(1.0, 4.0),
+      sizeStart, sizeEnd, alphaStart, life, age: 0
+    });
+  }
+  update(dt) {
+    for (let i = this.items.length - 1; i >= 0; i--) {
+      const f = this.items[i];
+      f.age += dt;
+      if (f.age >= f.life) {
+        this.items[i] = this.items[this.items.length - 1];
+        this.items.pop();
+        continue;
+      }
+      f.pos[0] += f.vel[0] * dt;
+      f.pos[1] += f.vel[1] * dt;
+      f.pos[2] += f.vel[2] * dt;
+      f.theta += f.omega * dt;
+    }
+  }
+  emitTriangles(dst) {
+    for (let i = 0; i < this.items.length; i++) {
+      const f = this.items[i];
+      const t = clamp(f.age / f.life, 0, 1);
+      const sz = f.sizeStart + (f.sizeEnd - f.sizeStart) * t;
+      const alpha = f.alphaStart * (1.0 - t);
+      if (alpha <= 0.01) continue;
+      const m = mat4Mul(mat4Translate(f.pos), mat4Mul(mat4Rotate(f.axis, f.theta), mat4Scale([sz, sz, sz])));
+      emitTransformedTriangles(dst, this.tetTris, m, this.mtlId, alpha);
+    }
+  }
+}
+
+// ============================================================================
+// Articulated Round-Roof 3D Pod (matching src/world/pod/)
+// ============================================================================
+const K_HL_X = 0.65, K_HL_Y = 0.73, K_HL_Z = 1.16, K_HL_BULB = 0.14;
+
+function buildSpotlightConeLocal() {
+  const segs = 16, R = 0.20, L = 0.42;
+  const edges = [], outN = [];
+  for (let i = 0; i < segs; i++) {
+    const a = TWO_PI * i / segs;
+    const ct = Math.cos(a), st = Math.sin(a);
+    edges.push([ct * R, st * R, L]);
+    outN.push(v3Norm([L * ct, L * st, -R]));
+  }
+  const xf = mat4Rotate([0, 1, 0], HALF_PI);
+  const out = [];
+  for (let i = 0; i < segs; i++) {
+    const nx = (i + 1) % segs;
+    const ma = TWO_PI * (i + 0.5) / segs;
+    const mn = v3Norm([L * Math.cos(ma), L * Math.sin(ma), -R]);
+    const inner = new Triangle(edges[i], edges[nx], [0, 0, 0], 5);
+    inner.setNormals(v3Scale(outN[i], -1), v3Scale(outN[nx], -1), v3Scale(mn, -1));
+    out.push(inner.transformed(xf));
+    const outer = new Triangle(edges[nx], edges[i], [0, 0, 0], 4);
+    outer.setNormals(outN[nx], outN[i], mn);
+    out.push(outer.transformed(xf));
+  }
+  return out;
+}
+
+function buildPodBodyLocal(r) {
+  const archSegs = 20;
+  const ring = [[-r, -r], [r, -r]];
+  for (let i = 0; i <= archSegs; i++) {
+    const a = PI * i / archSegs;
+    ring.push([r * Math.cos(a), r * Math.sin(a)]);
+  }
+  const sideUV = (x, y) => [(x + r) / (2 * r), (r - y) / (2 * r)];
+  const uvc = sideUV(0, 0);
+  const tris = [];
+  for (let i = 0; i < ring.length; i++) {
+    const p0 = ring[i], p1 = ring[(i + 1) % ring.length];
+    const f0 = [p0[0], p0[1],  r], f1 = [p1[0], p1[1],  r];
+    const b0 = [p0[0], p0[1], -r], b1 = [p1[0], p1[1], -r];
+    const u0 = sideUV(p0[0], p0[1]), u1 = sideUV(p1[0], p1[1]);
+    tris.push(new Triangle([0, 0,  r], f0, f1, 0, uvc, u0, u1));
+    tris.push(new Triangle([0, 0, -r], b1, b0, 1, uvc, u1, u0));
+    if (i >= 2 && i < 2 + archSegs) {
+      const ru0 = 1.0 - (i - 2) / archSegs;
+      const ru1 = 1.0 - (i - 1) / archSegs;
+      const n0 = v3Norm([p0[0], p0[1], 0]);
+      const n1 = v3Norm([p1[0], p1[1], 0]);
+      tris.push(new Triangle(f0, b0, b1, 2, [ru0, 1], [ru0, 0], [ru1, 0]).setNormals(n0, n0, n1));
+      tris.push(new Triangle(f0, b1, f1, 2, [ru0, 1], [ru1, 0], [ru1, 1]).setNormals(n0, n1, n1));
+    } else {
+      tris.push(new Triangle(f0, b0, b1, 3));
+      tris.push(new Triangle(f0, b1, f1, 3));
+    }
+  }
+  const cone = buildSpotlightConeLocal();
+  const sx = r * K_HL_X, sy = r * K_HL_Y, sz = r * K_HL_Z;
+  emitTransformedTriangles(tris, cone, mat4Translate([sx, sy, -sz]));
+  emitTransformedTriangles(tris, cone, mat4Translate([sx, sy,  sz]));
+  const strut = makeCubeTriangles([0.08, 0.07, 0.5 * (sz - r) + 0.04], 3);
+  emitTransformedTriangles(tris, strut, mat4Translate([sx + 0.04, sy, -0.5 * (sz + r)]));
+  emitTransformedTriangles(tris, strut, mat4Translate([sx + 0.04, sy,  0.5 * (sz + r)]));
+  // Exhaust pipe on rear-upper arch shoulder
+  const exSegs = 12, exR = 0.13, exL = 0.24;
+  const exXf = mat4Mul(mat4Translate([-r * 0.64, r * 0.56, 0]), mat4Rotate([0, 0, 1], 48 * DEG_TO_RAD));
+  for (let i = 0; i < exSegs; i++) {
+    const a0 = TWO_PI * i / exSegs, a1 = TWO_PI * (i + 1) / exSegs;
+    const n0 = [Math.cos(a0), 0, Math.sin(a0)], n1 = [Math.cos(a1), 0, Math.sin(a1)];
+    const b0 = [n0[0] * exR, 0, n0[2] * exR], b1 = [n1[0] * exR, 0, n1[2] * exR];
+    const t0 = [n0[0] * exR, exL, n0[2] * exR], t1 = [n1[0] * exR, exL, n1[2] * exR];
+    tris.push(new Triangle(b0, t0, t1, 3).setNormals(n0, n0, n1).transformed(exXf));
+    tris.push(new Triangle(b0, t1, b1, 3).setNormals(n0, n1, n1).transformed(exXf));
+  }
+  return tris;
+}
+
+class Pod {
+  constructor() {
+    this.stats = {
+      body_mass: 0.8, body_radius: 1.5,
+      propeller_friction: 1.0, propeller_max_power: 50.0, propeller_max_torque: 20.0, propeller_folding_time: 0.5,
+      dig_speed: 1.0, track_drive_accel: 25.0, track_brake_decel: 50.0, track_coast_decel: 10.0
+    };
+    this.rb = new RigidBody();
+    this.rb.mass = this.stats.body_mass;
+    this.rotationY = 0;
+    this.desiredRotationY = 0;
+    this.onGroundCounter = 0;
+    this.liveryIndex = 0;
+    this.liveryTextures = generatePodLiveryTextures(0, 256);
+    this.liveryVersion = 1;
+    this.mtls = { sidePos: 0, sideNeg: 0, roof: 0, chassis: 0, hlHousing: 0, hlRefl: 0, propBlade: 0, propPole: 0, drillBlade: 0, drillSup: 0, gear: 0, tooth: 0 };
+
+    this.bodyLocalTris = buildPodBodyLocal(this.stats.body_radius);
+
+    // Propeller (2 counter-rotating 3-blade tiers)
+    this.propOmega = 0;
+    this.propFold = 0;
+    this.propDefaultFold = true;
+    this.propMount = mat4Mul(mat4Translate([0, this.stats.body_radius, 0]), mat4Rotate([1, 0, 0], -HALF_PI));
+    this.propSets = [
+      { radius: 2.0, rev: false, height: 1.0, theta: 0 },
+      { radius: 2.0, rev: true,  height: 0.5, theta: 0 }
+    ];
+    this.propBladeTris = (rev) => {
+      const vs = [fromAngular(0, 0), fromAngular(2.0, 0), fromAngular(1.8, -7 * DEG_TO_RAD), fromAngular(0.4, -40 * DEG_TO_RAD)];
+      if (rev) { for (const v of vs) v[1] = -v[1]; vs.reverse(); }
+      return [
+        new Triangle(vs[3], vs[2], vs[0], 0), new Triangle(vs[0], vs[2], vs[3], 0),
+        new Triangle(vs[2], vs[1], vs[0], 0), new Triangle(vs[0], vs[1], vs[2], 0)
+      ];
+    };
+    this.propBladesPos = this.propBladeTris(false);
+    this.propBladesNeg = this.propBladeTris(true);
+    this.propPoleTris = makeCubeTriangles([0.05, 0.05, 0.75], 0);
+
+    // 50-blade iris-folding drill
+    this.drillFold = 1.0;
+    this.drillTarget = 1.0;
+    this.drillCount = 50;
+    this.drillMount = mat4Mul(mat4Translate([this.stats.body_radius, 0, 0]), mat4Rotate([0, 1, 0], HALF_PI));
+    const dr = this.stats.body_radius / Math.cos(30 * DEG_TO_RAD);
+    this.drillR = dr;
+    this.drillBladeTris = [
+      new Triangle([0, 0, 0], [dr, 0, 0], [dr, dr / 7, 0], 0),
+      new Triangle([0, 0, 0], [dr, dr / 7, 0], [0, dr / 30, 0], 0),
+      new Triangle([dr, dr / 7, 0], [dr, 0, 0], [0, 0, 0], 0),
+      new Triangle([0, dr / 30, 0], [dr, dr / 7, 0], [0, 0, 0], 0)
+    ];
+    this.drillSupTris = makeCubeTriangles([dr / 4, dr / 100, dr / 100], 0);
+
+    // Dual 7-gear sprung tracks
+    this.trackSpeed = 0;
+    this.trackCycle = 0;
+    const offY = -this.stats.body_radius;
+    const gearSpecs = [
+      { rel: [-2.0, offY - 0.1, 0], r: 0.4, h:  7.0, m: 0.020 },
+      { rel: [-1.1875, offY - 0.3, 0], r: 0.2, h: 10.0, m: 0.025 },
+      { rel: [-0.375,  offY - 0.3, 0], r: 0.2, h: 10.0, m: 0.030 },
+      { rel: [ 0.4375, offY - 0.3, 0], r: 0.2, h: 20.0, m: 0.030 },
+      { rel: [ 1.25,   offY,       0], r: 0.5, h: 15.0, m: 0.045 },
+      { rel: [ 2.0,    offY + 0.5, 0], r: 0.2, h: 10.0, m: 0.010 },
+      { rel: [-0.4,    offY + 0.5, 0], r: 0.3, h: 10.0, m: 0.010 }
+    ];
+    this.gears = gearSpecs.map(sp => {
+      const rb = new RigidBody();
+      rb.mass = sp.m;
+      const segs = 10, pts = [];
+      for (let i = 0; i < segs; i++) pts.push([sp.r * Math.cos(TWO_PI * i / segs), sp.r * Math.sin(TWO_PI * i / segs), 0]);
+      const gtris = [];
+      for (let i = 2; i < segs; i++) {
+        if (i === 5) continue; // notch shows gear spin
+        gtris.push(new Triangle(pts[0], pts[i - 1], pts[i], 0));
+        gtris.push(new Triangle(pts[i], pts[i - 1], pts[0], 0));
+      }
+      return { rel: sp.rel, r: sp.r, h: sp.h, rb, tris: gtris, onGround: 0, dv: 0, collidedCell: null };
+    });
+    this.toothTris = makeCubeTriangles([0.1, 0.1, 0.1], 0);
+
+    this.diggingCell = null;
+    this.digDir = 0;
+    this.gravelAccum = 0;
+    this.fumeAccum = 0;
+    this.resetPose([9.0, -21.0, 0.0]); // drillable Soil right beside MaintenancePlant
+  }
+
+  registerMaterials(mtlMgr) {
+    this.setLivery(mtlMgr, this.liveryIndex);
+  }
+
+  setLivery(mtlMgr, idx) {
+    this.liveryIndex = ((idx | 0) % POD_LIVERIES.length + POD_LIVERIES.length) % POD_LIVERIES.length;
+    this.liveryTextures = generatePodLiveryTextures(this.liveryIndex, 256);
+    this.liveryVersion++;
+    const p = this.liveryTextures.pal;
+    const solid = (name, diff, spec, exp, amb = 0.45) => mtlMgr.register(name, {
+      ambient: v3Scale(diff, amb), diffuse: diff, specular: [spec, spec, spec], specular_exp: exp, tex_id: -1, alpha: 1.0
+    });
+    this.mtls.sidePos    = mtlMgr.register("pod_side_pos", { ambient: [0.45, 0.45, 0.45], diffuse: [1, 1, 1], specular: [0.42, 0.42, 0.42], specular_exp: 44, tex_id: 16, alpha: 1.0 });
+    this.mtls.sideNeg    = mtlMgr.register("pod_side_neg", { ambient: [0.45, 0.45, 0.45], diffuse: [1, 1, 1], specular: [0.42, 0.42, 0.42], specular_exp: 44, tex_id: 17, alpha: 1.0 });
+    this.mtls.roof       = mtlMgr.register("pod_roof",     { ambient: [0.45, 0.45, 0.45], diffuse: [1, 1, 1], specular: [0.48, 0.48, 0.48], specular_exp: 52, tex_id: 18, alpha: 1.0 });
+    this.mtls.chassis    = solid("pod_chassis", p.chassis_dark, 0.34, 32);
+    this.mtls.hlHousing  = solid("pod_hl_housing", v3Scale(p.chassis_dark, 1.15), 0.58, 64);
+    this.mtls.hlRefl     = solid("pod_hl_refl", [0.96, 0.94, 0.86], 0.90, 96, 0.70);
+    this.mtls.propBlade  = solid("pod_prop_blade", p.propeller_blade, 0.45, 36);
+    this.mtls.propPole   = solid("pod_prop_pole", v3Scale(p.chassis_dark, 1.5), 0.55, 48);
+    this.mtls.drillBlade = solid("pod_drill_blade", p.drill_blade, 0.62, 52);
+    this.mtls.drillSup   = solid("pod_drill_sup", p.drill_support, 0.55, 44);
+    this.mtls.gear       = solid("pod_gear", p.track_gear, 0.50, 42);
+    this.mtls.tooth      = solid("pod_tooth", p.track_tooth, 0.25, 20);
+  }
+
+  bodyXform() {
+    return mat4Mul(mat4Translate(this.rb.position),
+      mat4Mul(mat4Rotate([0, 0, 1], this.rb.theta), mat4Rotate([0, -1, 0], this.rotationY)));
+  }
+
+  resetPose(pos, facingLeft = false) {
+    this.rb.resetForces();
+    this.rb.mass = this.stats.body_mass;
+    this.rb.position = [pos[0], pos[1], 0];
+    this.rb.prev_position = [pos[0], pos[1], 0];
+    this.rb.velocity = [0, 0, 0];
+    this.rb.prev_velocity = [0, 0, 0];
+    this.rb.theta = 0; this.rb.prev_theta = 0;
+    this.rb.omega = 0; this.rb.prev_omega = 0;
+    this.rotationY = facingLeft ? PI : 0;
+    this.desiredRotationY = this.rotationY;
+    this.onGroundCounter = 0;
+    this.propOmega = 0; this.propFold = 0;
+    this.drillFold = 1.0; this.drillTarget = 1.0;
+    this.trackSpeed = 0; this.trackCycle = 0;
+    this.diggingCell = null; this.gravelAccum = 0; this.fumeAccum = 0;
+    const xf = this.bodyXform();
+    for (const g of this.gears) {
+      g.rb.resetForces();
+      g.rb.position = mat4MulPoint(xf, g.rel);
+      g.rb.prev_position = [...g.rb.position];
+      g.rb.velocity = [0, 0, 0];
+      g.rb.theta = 0; g.rb.omega = 0; g.onGround = 0; g.dv = 0; g.collidedCell = null;
+    }
+  }
+
+  isOnGround() {
+    return this.gears[3].onGround > 0 || this.gears[4].onGround > 0;
+  }
+  isAnyGearOnGround() {
+    for (let i = 0; i < this.gears.length; i++) if (this.gears[i].onGround > 0) return true;
+    return false;
+  }
+  isStableOnGround() {
+    return this.isOnGround() && v3Len(this.rb.velocity) <= 1.5;
+  }
+  getLiftForce() {
+    const downV = this.rb.velocity[0] * (-Math.sin(this.rb.theta)) + this.rb.velocity[1] * Math.cos(this.rb.theta);
+    return (this.propOmega - downV * 0.05) * (1.0 - this.propFold) * 5.0;
+  }
+  getCorrectiveAlpha() {
+    const t = -10.0 * this.rb.theta - this.rb.omega;
+    return Math.abs(t) * t - Math.abs(this.rb.omega) * this.rb.omega - this.rb.omega;
+  }
+
+  resetForces() {
+    this.rb.resetForces();
+    for (const g of this.gears) { g.rb.resetForces(); g.dv = 0; }
+  }
+
+  computeForces(input) {
+    if (this.isOnGround()) this.onGroundCounter = 0.5;
+    this.propDefaultFold = this.onGroundCounter > 0;
+    if (input.left && !input.right) this.desiredRotationY = PI;
+    if (input.right && !input.left) this.desiredRotationY = 0;
+    if (!this.isOnGround()) {
+      this.rb.alpha += this.getCorrectiveAlpha();
+      if (input.left) this.rb.alpha += 5.0;
+      if (input.right) this.rb.alpha -= 5.0;
+    }
+    const lift = this.getLiftForce();
+    this.rb.force[0] += -Math.sin(this.rb.theta) * lift;
+    this.rb.force[1] += -this.rb.mass * CONST.gravity + Math.cos(this.rb.theta) * lift;
+    const xf = this.bodyXform();
+    for (const g of this.gears) {
+      const defPos = mat4MulPoint(xf, g.rel);
+      const rel = mat4MulDir(mat4Rotate([0, -1, 0], this.rotationY), g.rel);
+      const podV = this.rb.getVelocityAt(rel);
+      const fx = g.h * (g.rb.position[0] - defPos[0]) - 0.5 * (podV[0] - g.rb.velocity[0]);
+      const fy = g.h * (g.rb.position[1] - defPos[1]) - 0.5 * (podV[1] - g.rb.velocity[1]);
+      if (fx * fx + fy * fy > 1e-9) {
+        const ax = defPos[0] - this.rb.position[0], ay = defPos[1] - this.rb.position[1];
+        this.rb.alpha += ax * fy - ay * fx;
+      }
+      this.rb.force[0] += fx; this.rb.force[1] += fy;
+      g.rb.force[0] -= fx;    g.rb.force[1] -= fy + g.rb.mass * CONST.gravity;
+    }
+  }
+
+  getMaxSafeDt(maxDt) {
+    let dt = Math.min(maxDt, 1e-3);
+    dt = this.rb.getMaxSafeDt(dt, this.stats.body_radius / 5.0);
+    for (const g of this.gears) dt = g.rb.getMaxSafeDt(dt, g.r / 5.0);
+    return dt;
+  }
+
+  updateVelocity(dt, input) {
+    this.rb.updateVelocity(dt);
+    this.rb.velocity[2] = 0;
+
+    // Propeller velocity
+    let torque = 0, fric = 0;
+    if (input.brake) {
+      const mag = Math.min(this.stats.propeller_max_torque, this.propOmega !== 0 ? this.stats.propeller_max_power / Math.abs(this.propOmega) : 1e9);
+      fric += (this.propOmega > 0 ? -1 : 1) * mag;
+    } else if (input.thrust) {
+      const mag = Math.min(this.stats.propeller_max_torque, this.propOmega > 0 ? this.stats.propeller_max_power / this.propOmega : 1e9);
+      torque += mag;
+    }
+    torque -= this.getLiftForce() / 5.0 * 2.0;
+    const airF = 0.5 * this.propOmega * this.propOmega + 0.01 * Math.abs(this.propOmega);
+    fric += (this.propOmega > 0 ? -1 : 1) * (this.stats.propeller_friction + airF);
+    if ((torque > 0) !== (torque + fric > 0)) {
+      if (this.propOmega > 0) fric = Math.max(fric, -torque - this.propOmega / dt);
+      else fric = Math.min(fric, -torque - this.propOmega / dt);
+    }
+    this.propOmega += dt * (torque + fric);
+
+    // Track belt velocity
+    const decel = ((input.left && input.right) || (input.brake && !input.thrust)) ? this.stats.track_brake_decel : this.stats.track_coast_decel;
+    let accel = this.trackSpeed > 0 ? -decel : decel;
+    if (this.isAnyGearOnGround()) {
+      if (input.left && !input.right) accel += this.stats.track_drive_accel;
+      if (input.right && !input.left) accel += this.stats.track_drive_accel;
+    }
+    this.trackSpeed += accel * dt;
+    for (const g of this.gears) g.rb.updateVelocity(dt);
+  }
+
+  _applyTranslate(dx, dy) {
+    this.rb.position[0] += dx; this.rb.position[1] += dy;
+    for (const g of this.gears) { g.rb.position[0] += dx; g.rb.position[1] += dy; }
+  }
+
+  updatePosition(dt, input, grid, gravels, fumes, rng) {
+    // Digging state machine
+    if (!this.diggingCell) {
+      let intent = -1;
+      if (!this.isStableOnGround()) {
+        this.drillTarget = this.onGroundCounter > 0 ? 1.0 : 0.0;
+      } else if (input.left && !input.right) {
+        this.drillTarget = 1.0; if (this.drillFold === 1.0) intent = 1;
+      } else if (input.right && !input.left) {
+        this.drillTarget = 1.0; if (this.drillFold === 1.0) intent = 2;
+      } else if (input.brake && !input.thrust) {
+        this.drillTarget = -1.0; if (this.drillFold === -1.0) intent = 0;
+      } else {
+        this.drillTarget = this.isOnGround() ? 1.0 : 0.0;
+      }
+      const faceX = Math.cos(this.rotationY);
+      if ((intent === 1 && faceX < 0) || (intent === 2 && faceX > 0)) {
+        const front = this.gears[5].collidedCell;
+        if (front && grid.isDrillable(front[0], front[1])) {
+          this.diggingCell = [front[0], front[1]];
+          this.digDir = intent;
+          grid.setBlockDigState(front[0], front[1], intent, 0);
+        }
+      } else if (intent === 0) {
+        const down = grid.worldToCell(this.rb.position[0], this.rb.position[1] - CONST.block_height);
+        if (grid.isDrillable(down[0], down[1])) {
+          this.diggingCell = down;
+          this.digDir = 0;
+          grid.setBlockDigState(down[0], down[1], 0, 0);
+        }
+      }
+    } else {
+      const [cx, cy] = this.diggingCell;
+      if (!grid.hasBlock(cx, cy)) {
+        this.diggingCell = null;
+      } else {
+        const cell = grid.getCell(cx, cy);
+        const prevP = cell.dig_progress;
+        const nextP = Math.min(1.0, prevP + dt * this.stats.dig_speed);
+        const dp = nextP - prevP;
+        grid.setBlockDigState(cx, cy, this.digDir, nextP);
+        this.gravelAccum += dt * 50.0;
+        const r = this.stats.body_radius;
+        if (this.digDir === 0) {
+          while (this.gravelAccum >= 1) {
+            this.gravelAccum -= 1;
+            gravels.spawn([this.rb.position[0], this.rb.position[1] - r, 0],
+              [(rng.nextDouble() * 2 - 1) * 10, 5 + 5 * rng.nextDouble(), (rng.nextDouble() * 2 - 1) * 5], rng);
+          }
+          const tx = grid.cellCenter(cx, cy)[0];
+          const nx = smoothToVal(this.rb.position[0], tx, dt, 0.06);
+          this._applyTranslate(nx - this.rb.position[0], -CONST.block_height * dp);
+        } else {
+          const sgn = this.digDir === 1 ? -1 : 1;
+          while (this.gravelAccum >= 1) {
+            this.gravelAccum -= 1;
+            gravels.spawn([this.rb.position[0] + sgn * r, this.rb.position[1], 0],
+              [-sgn * rng.nextDouble() * 10, 5 + 5 * rng.nextDouble(), (rng.nextDouble() * 2 - 1) * 5], rng);
+          }
+          this._applyTranslate(sgn * CONST.block_width * dp, 0);
+        }
+        if (nextP >= 1.0) {
+          grid.destroyBlock(cx, cy);
+          this.diggingCell = null;
+        }
+      }
+    }
+
+    // Genuine 3D exhaust fumes
+    this.fumeAccum += dt * 45.0;
+    const r = this.stats.body_radius;
+    const ex = -r * Math.cos(40 * DEG_TO_RAD), ey = r * Math.sin(40 * DEG_TO_RAD);
+    const xf = this.bodyXform();
+    const my = mat4Rotate([0, -1, 0], this.rotationY);
+    while (this.fumeAccum >= 1.0) {
+      this.fumeAccum -= 1.0;
+      const lp = [ex, ey, rng.nextDouble() - 0.5];
+      const lv = [-rng.nextDouble() * 0.5 - 0.1, 1.0 + rng.nextDouble() * 0.5, 0];
+      fumes.spawn(mat4MulPoint(xf, lp), mat4MulDir(my, lv), 0.12, 1.45, 0.13, 2.8, rng);
+    }
+
+    // Smooth yaw turn
+    const turnTau = Math.max(Math.abs(this.desiredRotationY - this.rotationY) / PI, 0.2) * 0.2;
+    this.rotationY = smoothToVal(this.rotationY, this.desiredRotationY, dt, turnTau);
+
+    this.rb.updatePosition(dt);
+    this.rb.position[2] = 0;
+
+    // Resolve rounded-roof body collisions
+    if (!grid.isCollidable(this.rb.position[0], this.rb.position[1])) {
+      for (let iter = 0; iter < 4; iter++) {
+        const bcx = this.rb.position[0], bcy = this.rb.position[1];
+        const ext = (Math.abs(Math.cos(this.rb.theta)) + Math.abs(Math.sin(this.rb.theta))) * r;
+        const [c0x, c0y] = grid.worldToCell(bcx - ext, bcy - ext);
+        const [c1x, c1y] = grid.worldToCell(bcx + ext, bcy + ext);
+        let best = null, bestScore = -1;
+        for (let cy = c0y; cy <= c1y; cy++) {
+          for (let cx = c0x; cx <= c1x; cx++) {
+            const b = grid.getBlockSolidBounds(cx, cy);
+            if (!b) continue;
+            let mask = 0;
+            if (grid.hasBlock(cx - 1, cy)) mask |= 1;
+            if (grid.hasBlock(cx + 1, cy)) mask |= 2;
+            if (grid.hasBlock(cx, cy - 1)) mask |= 4;
+            if (grid.hasBlock(cx, cy + 1)) mask |= 8;
+            const c = intersectRoundedTopBodyAabb(bcx, bcy, r, this.rb.theta, b[0], b[1], b[2], b[3], mask);
+            if (!c) continue;
+            const score = c.pen + (c.isCorner ? 0 : 1e-4);
+            if (score > bestScore) { bestScore = score; best = c; }
+          }
+        }
+        if (!best || best.pen <= 1e-9) break;
+        this.rb.position[0] += best.nx * best.pen;
+        this.rb.position[1] += best.ny * best.pen;
+        const rx = best.px - this.rb.position[0], ry = best.py - this.rb.position[1];
+        const vx = this.rb.velocity[0] - this.rb.omega * ry;
+        const vy = this.rb.velocity[1] + this.rb.omega * rx;
+        const vn = vx * best.nx + vy * best.ny;
+        if (vn < 0) {
+          const rcn = rx * best.ny - ry * best.nx;
+          const invEff = (1.0 / this.rb.mass) + (rcn * rcn) / this.rb.moment_of_inertia;
+          const j = -1.5 * vn / invEff;
+          this.rb.velocity[0] += (j * best.nx) / this.rb.mass;
+          this.rb.velocity[1] += (j * best.ny) / this.rb.mass;
+          this.rb.omega += (j * rcn) / this.rb.moment_of_inertia;
+        }
+      }
+    }
+
+    this.onGroundCounter = Math.max(0, this.onGroundCounter - dt);
+
+    // Propeller fold & spin
+    let wantFold = false;
+    if (input.thrust) wantFold = false;
+    else if (input.brake && Math.abs(this.propOmega) <= PI / 10) wantFold = true;
+    else if (!input.thrust && !input.brake) wantFold = this.propDefaultFold;
+    this.propFold = clamp(this.propFold + (wantFold ? 1 : -1) * dt / this.stats.propeller_folding_time, 0, 1);
+    const bOmega = this.propOmega + Math.abs(this.getCorrectiveAlpha()) / 3.0;
+    for (const s of this.propSets) s.theta = (s.theta + (s.rev ? -1 : 1) * dt * 5.0 * bOmega) % TWO_PI;
+
+    // Drill fold
+    if (this.drillTarget > this.drillFold) this.drillFold = Math.min(this.drillTarget, this.drillFold + 2.0 * dt);
+    else this.drillFold = Math.max(this.drillTarget, this.drillFold - 2.0 * dt);
+
+    // Gears update & full-perimeter circle vs AABB resolution
+    let dvSum = 0;
+    const invY = mat4InverseRigid(my);
+    for (const g of this.gears) {
+      g.onGround = Math.max(0, g.onGround - dt);
+      g.collidedCell = null;
+      g.rb.updatePosition(dt);
+      g.rb.position[2] = 0;
+      if (!grid.isCollidable(g.rb.position[0], g.rb.position[1])) {
+        const [c0x, c0y] = grid.worldToCell(g.rb.position[0] - g.r, g.rb.position[1] - g.r);
+        const [c1x, c1y] = grid.worldToCell(g.rb.position[0] + g.r, g.rb.position[1] + g.r);
+        let bestNx = -1;
+        const resolve = (cx, cy, c) => {
+          let nx = c.nx, ny = c.ny;
+          if (c.isCorner) {
+            if (nx < -1e-6 && grid.hasBlock(cx - 1, cy)) nx = 0;
+            else if (nx > 1e-6 && grid.hasBlock(cx + 1, cy)) nx = 0;
+            if (ny < -1e-6 && grid.hasBlock(cx, cy - 1)) ny = 0;
+            else if (ny > 1e-6 && grid.hasBlock(cx, cy + 1)) ny = 0;
+            const nl = Math.hypot(nx, ny);
+            if (nl < 1e-9) return;
+            nx /= nl; ny /= nl;
+          }
+          if (Math.abs(nx) > bestNx) { bestNx = Math.abs(nx); g.collidedCell = [cx, cy]; }
+          g.rb.position[0] += nx * c.pen;
+          g.rb.position[1] += ny * c.pen;
+          const inX = -nx, inY = -ny;
+          const vn = g.rb.velocity[0] * inX + g.rb.velocity[1] * inY;
+          if (vn > 0) {
+            if (ny > 0.5) g.onGround = 0.1;
+            const dv = 1.1 * vn;
+            g.rb.velocity[0] -= inX * dv;
+            g.rb.velocity[1] -= inY * dv;
+            const tx = inY, ty = -inX; // cross(in, +Z)
+            const beltDir = mat4MulDir(my, [tx, ty, 0]);
+            const svx = g.rb.velocity[0] + beltDir[0] * this.trackSpeed;
+            const svy = g.rb.velocity[1] + beltDir[1] * this.trackSpeed;
+            const tv = svx * tx + svy * ty;
+            if (Math.abs(tv) > 1e-12) {
+              let fdv = Math.min(Math.abs(tv), dv * 0.5) * (tv > 0 ? -1 : 1);
+              g.rb.velocity[0] += tx * fdv;
+              g.rb.velocity[1] += ty * fdv;
+              const ld = mat4MulDir(invY, [tx * fdv, ty * fdv, 0]);
+              g.dv += ld[0] * tx + ld[1] * ty;
+            }
+          } else if (ny > 0.5) {
+            g.onGround = 0.1;
+          }
+        };
+        for (let pass = 0; pass < 2; pass++) {
+          for (let cy = c0y; cy <= c1y; cy++) {
+            for (let cx = c0x; cx <= c1x; cx++) {
+              const b = grid.getBlockSolidBounds(cx, cy);
+              if (!b) continue;
+              const c = intersectCircleAabb(g.rb.position[0], g.rb.position[1], g.r, b[0], b[1], b[2], b[3]);
+              if (c && ((pass === 0 && !c.isCorner) || (pass === 1 && c.isCorner))) resolve(cx, cy, c);
+            }
+          }
+        }
+      }
+      dvSum += g.dv;
+    }
+    this.trackSpeed += dvSum * 0.35;
+    this.trackCycle += this.trackSpeed * dt;
+    // Clamp track speed smoothly
+    this.trackSpeed = clamp(this.trackSpeed, -28.0, 28.0);
+  }
+
+  emitTriangles(dst) {
+    const xf = this.bodyXform();
+    const slotMap = [
+      this.mtls.sidePos, this.mtls.sideNeg, this.mtls.roof,
+      this.mtls.chassis, this.mtls.hlHousing, this.mtls.hlRefl
+    ];
+    for (let i = 0; i < this.bodyLocalTris.length; i++) {
+      const lt = this.bodyLocalTris[i];
+      dst.push(lt.transformed(xf, slotMap[lt.material_id] ?? this.mtls.chassis));
+    }
+
+    // Propeller
+    const maxH = 1.5, baseH = 1.0;
+    let bladeFold = 0, propLocal;
+    if (this.propFold < 0.7) {
+      bladeFold = this.propFold / 0.7;
+      propLocal = mat4Mul(this.propMount, mat4Translate([0, 0, Math.sin(bladeFold * HALF_PI) * (maxH - baseH)]));
+    } else {
+      const h = (1.0 - this.propFold) / 0.3;
+      bladeFold = 1.0;
+      propLocal = mat4Mul(this.propMount, mat4Translate([0, 0, -baseH + h * maxH]));
+    }
+    const propWorld = mat4Mul(xf, propLocal);
+    emitTransformedTriangles(dst, this.propPoleTris, mat4Mul(propWorld, mat4Translate([0, 0, -0.25])), this.mtls.propPole);
+    const rotFold = mat4Rotate([0, 1, 0], HALF_PI * bladeFold);
+    for (const s of this.propSets) {
+      const setW = mat4Mul(propWorld, mat4Mul(mat4Translate([0, 0, s.height]), mat4Rotate([0, 0, 1], s.theta)));
+      const bTris = s.rev ? this.propBladesNeg : this.propBladesPos;
+      for (let i = 0; i < 3; i++) {
+        const ca = (s.rev ? -1 : 1) * TWO_PI * i / 3;
+        const td = (s.rev ? -1 : 1) * 20 * DEG_TO_RAD;
+        const bw = mat4Mul(setW, mat4Mul(mat4Rotate([0, 0, 1], ca), mat4Mul(rotFold, mat4Rotate([1, 0, 0], td))));
+        emitTransformedTriangles(dst, bTris, bw, this.mtls.propBlade);
+      }
+    }
+
+    // 50-blade iris-folding drill
+    const kRatio = 0.3;
+    const dirXf = this.drillFold > 0 ? mat4Identity() : mat4Rotate([0, 0, 1], -HALF_PI);
+    let dFold = 0, drillLocal;
+    if ((1 - Math.abs(this.drillFold)) < kRatio) {
+      dFold = (1 - Math.abs(this.drillFold)) / kRatio;
+      drillLocal = mat4Mul(dirXf, this.drillMount);
+    } else {
+      const f = ((1 - Math.abs(this.drillFold)) - kRatio) / (1 - kRatio);
+      dFold = 1.0;
+      drillLocal = mat4Mul(dirXf, mat4Mul(this.drillMount, mat4Translate([0, 0, -f * this.drillR])));
+    }
+    const drillW = mat4Mul(xf, drillLocal);
+    const coneA = 30 * DEG_TO_RAD;
+    const ang = coneA + dFold * (HALF_PI - coneA);
+    const r = this.drillR;
+    const bladeLocal = mat4Mul(
+      mat4Translate([0.5 * r * Math.cos(ang), 0, 0.5 * r * Math.sin(ang)]),
+      mat4Mul(mat4Rotate([0, 1, 0], ang),
+        mat4Mul(mat4Translate([-r * 0.5, 0, 0]), mat4Rotate([1, 0, 0], 10 * DEG_TO_RAD))));
+    const supLocal = mat4Mul(mat4Rotate([0, 1, 0], -ang), mat4Translate([r * 0.25, 0, 0]));
+    for (let i = 0; i < this.drillCount; i++) {
+      const rz = mat4Mul(drillW, mat4Rotate([0, 0, 1], TWO_PI * i / this.drillCount));
+      emitTransformedTriangles(dst, this.drillBladeTris, mat4Mul(rz, bladeLocal), this.mtls.drillBlade);
+      emitTransformedTriangles(dst, this.drillSupTris, mat4Mul(rz, supLocal), this.mtls.drillSup);
+    }
+
+    // Dual 7-gear sprung tracks
+    const zOffsets = [-1.2, 1.2];
+    const dirRot = mat4Rotate([0, -1, 0], this.rotationY);
+    for (const tz of zOffsets) {
+      for (const g of this.gears) {
+        const gAngle = this.trackCycle / g.r;
+        const gm = mat4Mul(mat4Translate([g.rb.position[0], g.rb.position[1], tz]),
+          mat4Mul(dirRot, mat4Rotate([0, 0, -1], gAngle)));
+        emitTransformedTriangles(dst, g.tris, gm, this.mtls.gear);
+      }
+      // Track belt teeth walking around the 7-gear perimeter loop
+      const pts = this.gears.map(g => g.rb.position);
+      let perim = 0;
+      const segs = [];
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        segs.push(len); perim += len;
+      }
+      if (perim > 1e-3) {
+        const nTeeth = 32;
+        for (let k = 0; k < nTeeth; k++) {
+          let s = (((k / nTeeth) * perim + this.trackCycle) % perim + perim) % perim;
+          let idx = 0;
+          while (idx < segs.length - 1 && s > segs[idx]) { s -= segs[idx]; idx++; }
+          const a = pts[idx], b = pts[(idx + 1) % pts.length];
+          const u = segs[idx] > 1e-6 ? s / segs[idx] : 0;
+          const px = a[0] + (b[0] - a[0]) * u;
+          const py = a[1] + (b[1] - a[1]) * u;
+          emitTransformedTriangles(dst, this.toothTris, mat4Translate([px, py, tz]), this.mtls.tooth);
+        }
+      }
+    }
+  }
+
+  emitLights(lights, fillScale = 1.0) {
+    const xf = this.bodyXform();
+    const r = this.stats.body_radius;
+    const sx = r * K_HL_X + K_HL_BULB, sy = r * K_HL_Y, sz = r * K_HL_Z;
+    const bp = this.rb.position;
+    lights.push([bp[0] + CONST.block_width * 10, bp[1] + CONST.block_height * 8, 50, 3000.0 * fillScale]);
+    lights.push([bp[0] - CONST.block_width *  8, bp[1] + CONST.block_height * 6, 20, 2000.0 * fillScale]);
+    const hlL = mat4MulPoint(xf, [sx, sy, -sz]);
+    const hlR = mat4MulPoint(xf, [sx, sy,  sz]);
+    lights.push([hlL[0], hlL[1], hlL[2], 100.0]);
+    lights.push([hlR[0], hlR[1], hlR[2], 100.0]);
+  }
+}
+
+// ============================================================================
+// World Orchestrator (Physics + 5 Stations + Day/Night + Camera)
+// ============================================================================
+const STATION_SPECS = [
+  { label: "GasStation",        gx: -30, obj: "models/gas_station/GasStation.obj",               mtl: "models/gas_station/GasStation.mtl",               zOff: -7.5, rotY: HALF_PI },
+  { label: "OreProcessingZone", gx: -15, obj: "models/ore_processing_zone/OreProcessingZone.obj",mtl: "models/ore_processing_zone/OreProcessingZone.mtl",zOff: -10.5, rotY: 0,
+    chimneys: [[-2.2, 14.3, -1.8], [1.6, 16.1, -1.8], [5.6, 17.9, -1.8]] },
+  { label: "MaintenancePlant",  gx:   0, obj: "models/maintenance_plant/MaintenancePlant.obj",   mtl: "models/maintenance_plant/MaintenancePlant.mtl",   zOff: -10.5, rotY: 0 },
+  { label: "UpgradePlant",      gx:  15, obj: "models/upgrade_plant/UpgradePlant.obj",           mtl: "models/upgrade_plant/UpgradePlant.mtl",           zOff: -10.5, rotY: 0 },
+  { label: "GroceryStore",      gx:  30, obj: "models/grocery_store/GroceryStore.obj",           mtl: "models/grocery_store/GroceryStore.mtl",           zOff: -10.5, rotY: 0 }
+];
+
+class CameraController {
+  constructor() {
+    this.position = [6.0, -14.0, 42.0];
+    this.direction = [0, 0, -1];
+    this.up = [0, 1, 0];
+    this.fov = 60.0 * DEG_TO_RAD;
+    this.manualOffset = [0, 0, 0];
+  }
+  reset() {
+    this.manualOffset = [0, 0, 0];
+    this.fov = 60.0 * DEG_TO_RAD;
+  }
+  applyManualInput(keys, dt) {
+    const panSpeed = 24.0 * dt;
+    if (keys.has("KeyF")) this.manualOffset[0] -= panSpeed;
+    if (keys.has("KeyH")) this.manualOffset[0] += panSpeed;
+    if (keys.has("KeyR")) this.manualOffset[1] += panSpeed;
+    if (keys.has("KeyY")) this.manualOffset[1] -= panSpeed;
+    if (keys.has("KeyT")) this.manualOffset[2] -= panSpeed;
+    if (keys.has("KeyG")) this.manualOffset[2] += panSpeed;
+    if (keys.has("KeyZ")) this.fov = clamp(this.fov - 0.5 * dt, 30 * DEG_TO_RAD, 110 * DEG_TO_RAD);
+    if (keys.has("KeyX")) this.fov = clamp(this.fov + 0.5 * dt, 30 * DEG_TO_RAD, 110 * DEG_TO_RAD);
+  }
+  updateFollow(podPos, podVel, dt) {
+    const base = [
+      this.position[0] - this.manualOffset[0],
+      this.position[1] - this.manualOffset[1],
+      this.position[2] - this.manualOffset[2]
+    ];
+    const targetZ = clamp(32.0 + v3Len(podVel) * 0.45, 28.0, 52.0);
+    const target = [podPos[0] + podVel[0] * 0.12, podPos[1] + 5.0 + podVel[1] * 0.08, targetZ];
+    smoothToVec(base, target, dt, 0.22);
+    this.position = [
+      base[0] + this.manualOffset[0],
+      base[1] + this.manualOffset[1],
+      base[2] + this.manualOffset[2]
+    ];
+    const look = [podPos[0] + podVel[0] * 0.08 - this.position[0], podPos[1] + 2.0 - this.position[1], -this.position[2]];
+    smoothToVec(this.direction, v3SafeNorm(look, [0, 0, -1]), dt, 0.20);
+    this.direction = v3SafeNorm(this.direction, [0, 0, -1]);
+  }
+}
+
+class World {
+  constructor() {
+    this.rng = new Rng(0x20261223CAFEBABEn);
+    this.materials = new MaterialManager();
+    this.atlas = new BlockAtlas();
+    this.grid = new WorldGrid(0x20261223CAFEBABEn);
+    this.pod = new Pod();
+    this.gravels = new GravelSystem();
+    this.fumes = new FumeSystem();
+    this.camera = new CameraController();
+    this.sky = createSkyState();
+    this.bvh = new BVHBuilder();
+
+    this.grid.registerMaterials(this.materials);
+    this.pod.registerMaterials(this.materials);
+    this.gravels.registerMaterials(this.materials);
+    this.fumes.registerMaterials(this.materials);
+
+    this.props = [];
+    this.chimneys = [];
+    this.chimneyAccum = 0;
+    this.triangles = [];
+    this.lights = [];
+    this.width = 480;
+    this.height = 270;
+    this.timeOfDay = 15.0;
+    this.dayCyclePaused = false;
+    this.dayCycleSpeed = 24.0 / 240.0;
+    this.cloudTime = 0;
+    this.stationsLoaded = 0;
+  }
+
+  reset() {
+    this.grid.clear(0x20261223CAFEBABEn);
+    this.gravels.clear();
+    this.fumes.clear();
+    this.chimneyAccum = 0;
+    this.pod.resetPose([9.0, -21.0, 0.0]); // drillable Soil right beside MaintenancePlant
+    this.camera.reset();
+    this.camera.position = [6.0, -14.0, 42.0];
+  }
+
+  setTimeOfDay(hours) {
+    this.timeOfDay = ((hours % 24) + 24) % 24;
+    updateTimeOfDay(this.sky, this.timeOfDay);
+  }
+
+  setLivery(idx) {
+    this.pod.setLivery(this.materials, idx);
+  }
+
+  loadAssetsAsync(loader, onUpdate) {
+    // 1. Load all 16 50x50 block PNGs into the 4x4 atlas
+    for (let id = 1; id < BLOCK_DEFS.length; id++) {
+      const tileId = id - 1;
+      const rel = "textures/blocks/" + BLOCK_DEFS[id].file;
+      loader.loadImage(rel).then((img) => {
+        if (img) {
+          this.atlas.setTileFromImage(tileId, img);
+          if (onUpdate) onUpdate();
+        }
+      });
+    }
+    // 2. Load all 5 3D surface stations (.obj + .mtl)
+    const groundY = -4.0 * CONST.block_height;
+    for (const sp of STATION_SPECS) {
+      Promise.all([loader.fetchText(sp.obj), loader.fetchText(sp.mtl)]).then(([objTxt, mtlTxt]) => {
+        if (!objTxt) return;
+        const ox = (sp.gx + 0.5) * CONST.block_width;
+        const origin = [ox, groundY, sp.zOff];
+        const xf = sp.rotY !== 0 ? mat4Mul(mat4Translate(origin), mat4Rotate([0, 1, 0], sp.rotY)) : mat4Translate(origin);
+        const parsed = parseObjModel(objTxt, mtlTxt, sp.label, xf, this.materials, true);
+        if (parsed.tris.length > 0) {
+          this.props.push({ label: sp.label, ...parsed });
+          if (sp.chimneys) {
+            for (const c of sp.chimneys) this.chimneys.push([origin[0] + c[0], origin[1] + c[1], origin[2] + c[2]]);
+          }
+          this.stationsLoaded++;
+          if (onUpdate) onUpdate();
+        }
+      });
+    }
+  }
+
+  computeVisibleBounds() {
+    const cam = this.camera;
+    const dist = Math.max(20.0, Math.abs(cam.position[2]));
+    const halfH = Math.tan(cam.fov * 0.5) * dist * (this.height / Math.max(1, this.width)) + 24.0;
+    const halfW = Math.tan(cam.fov * 0.5) * dist + 24.0;
+    return {
+      xMin: cam.position[0] - halfW,
+      xMax: cam.position[0] + halfW,
+      yMin: cam.position[1] - halfH,
+      yMax: cam.position[1] + halfH
+    };
+  }
+
+  advance(frameDt, input) {
+    const clampedDt = Math.min(Math.max(frameDt, 0), 0.05);
+    const bounds = this.computeVisibleBounds();
+    let remaining = clampedDt;
+    while (remaining > 1e-9) {
+      this.pod.resetForces();
+      this.pod.computeForces(input);
+      const safeDt = this.pod.getMaxSafeDt(remaining);
+      const dt = Math.min(remaining, Math.max(safeDt, 1e-5));
+      this.pod.updateVelocity(dt, input);
+      this.pod.updatePosition(dt, input, this.grid, this.gravels, this.fumes, this.rng);
+      this.gravels.update(dt, bounds);
+      this.fumes.update(dt);
+      remaining -= dt;
+    }
+    if (this.chimneys.length > 0) {
+      this.chimneyAccum += clampedDt * 5.0;
+      while (this.chimneyAccum >= 1.0) {
+        this.chimneyAccum -= 1.0;
+        const m = this.chimneys[this.rng.nextU32() % this.chimneys.length];
+        if (m[0] >= bounds.xMin - 25 && m[0] <= bounds.xMax + 25 && m[1] >= bounds.yMin - 25 && m[1] <= bounds.yMax + 25) {
+          this.fumes.spawn(m, [this.rng.range(0.4, 1.4), this.rng.range(2.4, 3.8), this.rng.range(-0.4, 0.4)], 0.65, 2.4, 0.24, 3.2, this.rng);
+        }
+      }
+    }
+    this.cloudTime += clampedDt;
+    if (!this.dayCyclePaused) this.setTimeOfDay(this.timeOfDay + this.dayCycleSpeed * clampedDt);
+    this.sky.cloud_time = this.cloudTime;
+    this.camera.updateFollow(this.pod.rb.position, this.pod.rb.velocity, clampedDt);
+  }
+
+  buildFrame(forWebGPU = false) {
+    this.triangles.length = 0;
+    this.lights.length = 0;
+    const bounds = this.computeVisibleBounds();
+    this.grid.emitVisibleTriangles(this.triangles, bounds);
+    const margin = 20.0;
+    for (let i = 0; i < this.props.length; i++) {
+      const p = this.props[i];
+      if (p.maxX >= bounds.xMin - margin && p.minX <= bounds.xMax + margin &&
+          p.maxY >= bounds.yMin - margin && p.minY <= bounds.yMax + margin) {
+        for (let k = 0; k < p.tris.length; k++) this.triangles.push(p.tris[k]);
+      }
+    }
+    this.pod.emitTriangles(this.triangles);
+    this.gravels.emitTriangles(this.triangles);
+    this.fumes.emitTriangles(this.triangles);
+
+    const sf = skySurfaceFactor(this.sky, this.pod.rb.position[1]);
+    const fillScale = this.sky.enabled ? (1.0 - 0.92 * sf) : 1.0;
+    this.pod.emitLights(this.lights, fillScale);
+
+    this.bvh.build(this.triangles, forWebGPU);
+  }
+}
