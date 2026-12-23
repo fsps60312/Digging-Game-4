@@ -136,7 +136,21 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
-# Executable 3: dg4_tests (headless — zero GL/window dependencies)
+# Executable 3: asset_viewer (3D ray-traced asset viewer + --headless check)
+# ---------------------------------------------------------------------------
+add_executable(asset_viewer
+	src/tools/asset_viewer/main.cpp
+)
+target_link_libraries(asset_viewer PRIVATE dg4_sim dg4_render_gl)
+if(MSVC)
+	target_compile_options(asset_viewer PRIVATE /W4 /MP)
+	set_target_properties(asset_viewer PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+else()
+	target_compile_options(asset_viewer PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+# ---------------------------------------------------------------------------
+# Executable 4: dg4_tests (headless — zero GL/window dependencies)
 # ---------------------------------------------------------------------------
 add_executable(dg4_tests
 	tests/test_main.cpp
@@ -150,3 +164,4 @@ endif()
 
 enable_testing()
 add_test(NAME dg4_headless_tests COMMAND dg4_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME dg4_asset_viewer_headless COMMAND asset_viewer --headless WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

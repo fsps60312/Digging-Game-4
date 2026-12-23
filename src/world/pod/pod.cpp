@@ -458,6 +458,24 @@ void Pod::UpdatePosition(double secs, const PodControlInput& input,
 	tracks_.UpdatePosition(secs, CurrentPose(), world);
 }
 
+void Pod::UpdateShowcase(double secs, bool spin_propeller, double drill_fold_target,
+	double track_cycle_speed, bool facing_left) {
+	desired_rotation_y_ = facing_left ? constants::kPi : 0.0;
+	const double turn_tau = std::max(std::abs(desired_rotation_y_ - rotation_y_) / constants::kPi, 0.2) * 0.2;
+	SmoothTo(rotation_y_, desired_rotation_y_, secs, turn_tau);
+
+	PodControlInput prop_in{};
+	prop_in.thrust = spin_propeller;
+	propeller_.SetDefaultFoldState(!spin_propeller);
+	propeller_.UpdateVelocity(secs, prop_in, stats_, body_rb_);
+	propeller_.UpdatePosition(secs, prop_in, stats_, 0.0);
+
+	drill_.SetFoldTarget(drill_fold_target);
+	drill_.UpdatePosition(secs);
+
+	tracks_.UpdateShowcase(secs, CurrentPose(), track_cycle_speed);
+}
+
 void Pod::EmitTriangles(std::vector<Triangle>& dst) const {
 	const PodPoseRef pose = CurrentPose();
 	const Mat4d body_xform = pose.mat_t * pose.mat_z * pose.mat_y;

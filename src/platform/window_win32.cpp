@@ -56,6 +56,8 @@ Key TranslateWin32Key(WPARAM vk) {
 	case 'N': return Key::N;
 	case 'P': return Key::P;
 	case 'L': return Key::L;
+	case 'C': return Key::C;
+	case 'M': return Key::M;
 	case '0': return Key::Digit0;
 	case '1': return Key::Digit1;
 	case '2': return Key::Digit2;

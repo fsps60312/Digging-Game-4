@@ -40,6 +40,7 @@ public:
 	double GetMaxSafeDt(double max_dt) const;
 	void UpdateVelocity(double secs, const PodControlInput& input, const PodStats& stats);
 	void UpdatePosition(double secs, const PodPoseRef& pose, const ICollisionWorld& world);
+	void UpdateShowcase(double secs, const PodPoseRef& pose, double cycle_speed);
 
 	void ApplyTranslate(const Vec3d& offset, const PodPoseRef& pose);
 
@@ -97,6 +98,7 @@ public:
 	double GetMaxSafeDt(double max_dt) const;
 	void UpdateVelocity(double secs, const PodControlInput& input, const PodStats& stats);
 	void UpdatePosition(double secs, const PodPoseRef& pose, const ICollisionWorld& world);
+	void UpdateShowcase(double secs, const PodPoseRef& pose, double cycle_speed);
 
 	void ApplyTranslate(const Vec3d& offset, const PodPoseRef& pose);
 

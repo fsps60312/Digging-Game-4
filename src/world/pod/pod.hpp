@@ -27,6 +27,10 @@ public:
 	void ResetPose(const Vec3d& pos, const Vec3d& vel = Vec3d(0.0),
 		double theta = 0.0, double omega = 0.0, bool facing_left = false);
 
+	// Kinematic showcase update (no gravity/terrain physics) for 3D asset inspection.
+	void UpdateShowcase(double secs, bool spin_propeller, double drill_fold_target,
+		double track_cycle_speed, bool facing_left);
+
 	// 4-phase adaptive physics interface
 	void ResetForces();
 	void ComputeForces(const PodControlInput& input);

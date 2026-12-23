@@ -289,6 +289,22 @@ void PodTrack::UpdatePosition(double secs, const PodPoseRef& pose, const ICollis
 	}
 }
 
+void PodTrack::UpdateShowcase(double secs, const PodPoseRef& pose, double cycle_speed) {
+	track_cycle_speed_ = cycle_speed;
+	for (auto& g : gears_) {
+		g.rb.position = g.GetDefaultPosition(pose);
+		g.rb.prev_position = g.rb.position;
+		g.rb.velocity = Vec3d(0.0);
+		g.rb.theta += (secs * track_cycle_speed_) / g.radius;
+		g.pre_matrix_y = pose.mat_y;
+	}
+	const double chain_len = ComputeChainLength(gears_, pose.mat_y);
+	if (chain_len > 1e-9) {
+		track_cycle_position_ -= secs * track_cycle_speed_ / chain_len;
+		track_cycle_position_ = std::fmod(std::fmod(track_cycle_position_, 1.0) + 1.0, 1.0);
+	}
+}
+
 void PodTrack::ApplyTranslate(const Vec3d& offset, const PodPoseRef& pose) {
 	for (auto& g : gears_) {
 		g.rb.position += offset;
@@ -459,6 +475,11 @@ void PodTracks::UpdateVelocity(double secs, const PodControlInput& input, const 
 void PodTracks::UpdatePosition(double secs, const PodPoseRef& pose, const ICollisionWorld& world) {
 	left_track_.UpdatePosition(secs, pose, world);
 	right_track_.UpdatePosition(secs, pose, world);
+}
+
+void PodTracks::UpdateShowcase(double secs, const PodPoseRef& pose, double cycle_speed) {
+	left_track_.UpdateShowcase(secs, pose, cycle_speed);
+	right_track_.UpdateShowcase(secs, pose, cycle_speed);
 }
 
 void PodTracks::ApplyTranslate(const Vec3d& offset, const PodPoseRef& pose) {

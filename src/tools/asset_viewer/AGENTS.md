@@ -1,0 +1,28 @@
+---
+description: Standalone 3D ray-traced asset viewer executable for OBJ models, articulated Pod, textured blocks, and genuine 3D particles.
+---
+
+# `src/tools/asset_viewer/` — 3D Ray-Traced Asset Viewer
+
+Standalone executable target `asset_viewer` (links `dg4_sim` + `dg4_render_gl` and transitive core/platform/render_cpu libs; zero external dependencies) for inspecting every 3D asset in Digging Game 4 — plus arbitrary external Wavefront `.obj` files — using the engine's exact OpenGL 4.3 BVH4 ray tracer.
+
+## Auto-Discovered & Built-In Assets
+
+1. **CLI `.obj` models** (`--obj <path>` or positional `<file.obj>`).
+2. **Articulated 3D Pod** (`pod`): Live kinematic showcase of the body, headlights, counter-rotating propeller (`F2`), 50-blade iris-folding drill (`F3`), 2×7-gear animated tracks (`F4`), and 180° facing turn (`F7`).
+3. **Project `.obj` models** (`assets/models/**/*.obj`, e.g. `GasStation.obj`): Auto-centered onto `y=0`, with `M` toggling `.mtl` materials vs default CSRT game material.
+4. **3D Terrain & Ore Block Gallery + Individual Blocks** (`assets/textures/blocks/*.png`): All 16 textured 3D cubes in a 4×4 gallery (`block-gallery`) and individually (`block-<name>`).
+5. **Genuine 3D Particles Showcase** (`particles-3d`): Live emitter of tumbling 3D `Gravel` polyhedra and translucent spinning 3D `Fume` tetrahedra (`F2` pauses/resumes emission for orbit inspection).
+
+## Modes & Controls
+
+- **Interactive 3D Ray-Traced Studio** (default):
+  - `[` / `]` or `P` / `N`: Previous / Next asset | `PageUp` / `PageDown` / `Tab`: Page by 10 | `1..9, 0`: Slot jump | `C`: Print catalog
+  - `W/A/S/D` or Arrows (or `F/H/R/Y`): Orbit camera | `T/G` or `Q/E`: Zoom | `Z/X`: FoV | `Space`: Auto-turntable | `F1`: Reset framed view
+  - `L`: Cycle lighting preset (`Studio` / `Headlight` / `Dramatic`) | `M`: Toggle OBJ `.mtl` vs default material
+  - `F5`: Studio checkerboard plinth | `F6`: Genuine 3D XYZ axes & AABB wireframe gizmo
+  - `?` (or `/`): Toggle on-screen HUD help overlay (+ console controls) | `Esc`: Close help / Quit
+- **Headless CLI Verification** (WSL / CI):
+  - `./build/make/asset_viewer --list`
+  - `./build/make/asset_viewer --headless` (verifies loading, finite coordinates, and BVH2/BVH4 build across all assets)
+  - `./build/make/asset_viewer --headless --obj assets/models/gas_station/GasStation.obj`

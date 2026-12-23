@@ -40,6 +40,8 @@ Key TranslateX11KeySym(KeySym ks) {
 	case XK_n: case XK_N: return Key::N;
 	case XK_p: case XK_P: return Key::P;
 	case XK_l: case XK_L: return Key::L;
+	case XK_c: case XK_C: return Key::C;
+	case XK_m: case XK_M: return Key::M;
 	case XK_0: return Key::Digit0;
 	case XK_1: return Key::Digit1;
 	case XK_2: return Key::Digit2;

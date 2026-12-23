@@ -64,6 +64,9 @@ VIS_SRCS := \
 	src/game/camera_controller.cpp \
 	src/tools/physics_visualizer/main.cpp
 
+VIEWER_SRCS := \
+	src/tools/asset_viewer/main.cpp
+
 TEST_SRCS := \
 	tests/test_main.cpp
 
@@ -75,11 +78,12 @@ PLATFORM_OBJS   := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(PLATFORM_SRCS))
 RENDER_GL_OBJS  := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(RENDER_GL_SRCS))
 GAME_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(GAME_SRCS))
 VIS_OBJS        := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(VIS_SRCS))
+VIEWER_OBJS     := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(VIEWER_SRCS))
 TEST_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(TEST_SRCS))
 
 .PHONY: all test clean
 
-all: $(BUILD_DIR)/digging_game $(BUILD_DIR)/physics_visualizer $(BUILD_DIR)/dg4_tests
+all: $(BUILD_DIR)/digging_game $(BUILD_DIR)/physics_visualizer $(BUILD_DIR)/asset_viewer $(BUILD_DIR)/dg4_tests
 
 $(BUILD_DIR)/%.o: %.cpp
 	@mkdir -p $(dir $@)
@@ -120,6 +124,14 @@ $(BUILD_DIR)/physics_visualizer: $(VIS_OBJS) \
 	$(BUILD_DIR)/libdg4_core.a
 	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
 
+$(BUILD_DIR)/asset_viewer: $(VIEWER_OBJS) \
+	$(BUILD_DIR)/libdg4_sim.a \
+	$(BUILD_DIR)/libdg4_render_gl.a \
+	$(BUILD_DIR)/libdg4_platform.a \
+	$(BUILD_DIR)/libdg4_render_cpu.a \
+	$(BUILD_DIR)/libdg4_core.a
+	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
+
 $(BUILD_DIR)/dg4_tests: $(TEST_OBJS) \
 	$(BUILD_DIR)/libdg4_scenarios.a \
 	$(BUILD_DIR)/libdg4_sim.a \
@@ -127,11 +139,12 @@ $(BUILD_DIR)/dg4_tests: $(TEST_OBJS) \
 	$(BUILD_DIR)/libdg4_core.a
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
-test: $(BUILD_DIR)/dg4_tests
+test: $(BUILD_DIR)/dg4_tests $(BUILD_DIR)/asset_viewer
 	./$(BUILD_DIR)/dg4_tests
+	./$(BUILD_DIR)/asset_viewer --headless
 
 clean:
 	rm -rf $(BUILD_DIR)
 
-ALL_DEPS := $(patsubst %.o,%.d,$(CORE_OBJS) $(RENDER_CPU_OBJS) $(SIM_OBJS) $(SCENARIO_OBJS) $(PLATFORM_OBJS) $(RENDER_GL_OBJS) $(GAME_OBJS) $(VIS_OBJS) $(TEST_OBJS))
+ALL_DEPS := $(patsubst %.o,%.d,$(CORE_OBJS) $(RENDER_CPU_OBJS) $(SIM_OBJS) $(SCENARIO_OBJS) $(PLATFORM_OBJS) $(RENDER_GL_OBJS) $(GAME_OBJS) $(VIS_OBJS) $(VIEWER_OBJS) $(TEST_OBJS))
 -include $(ALL_DEPS)
