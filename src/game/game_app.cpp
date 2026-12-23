@@ -55,7 +55,9 @@ int GameApp::Run(const AppConfig& config) {
 	DG4_LOG_INFO("APP", "Entering main loop (SBVH=", config.enable_sbvh, ")");
 
 	while (!window_.ShouldClose()) {
+		const auto t0 = Clock::now();
 		window_.PollEvents();
+		const auto t1 = Clock::now();
 		if (window_.Input().IsDown(Key::Escape)) {
 			DG4_LOG_INFO("APP", "Escape pressed; closing window");
 			window_.RequestClose();
@@ -78,10 +80,30 @@ int GameApp::Run(const AppConfig& config) {
 
 		camera_.UpdateFollow(world_.PlayerPod().Body().position,
 			world_.PlayerPod().Body().velocity, std::min(dt, 0.05));
+		const auto t2 = Clock::now();
 
 		world_.ExtractRenderScene(scene_, camera_.State(), window_.Width(), window_.Height());
+		const auto t3 = Clock::now();
+
 		const RenderStats rstats = renderer_.Render(scene_, world_.Random().NextU32());
+		const auto t4 = Clock::now();
+
 		window_.SwapBuffers();
+		const auto t5 = Clock::now();
+
+		const double total_ms = std::chrono::duration<double, std::milli>(t5 - t0).count();
+		if (first_frame_logged && total_ms > 100.0) {
+			const double poll_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+			const double phys_ms = std::chrono::duration<double, std::milli>(t2 - t1).count();
+			const double ext_ms  = std::chrono::duration<double, std::milli>(t3 - t2).count();
+			const double ren_ms  = std::chrono::duration<double, std::milli>(t4 - t3).count();
+			const double swap_ms = std::chrono::duration<double, std::milli>(t5 - t4).count();
+			DG4_LOG_WARN("STALL", "Frame took ", total_ms, " ms (poll=", poll_ms,
+				" phys=", phys_ms, " extract=", ext_ms, " render=", ren_ms, " swap=", swap_ms,
+				" | tris=", rstats.triangle_count, " bvh4=", rstats.bvh4_node_count,
+				" substeps=", step_stats.substeps, " gravel3d=", world_.Gravels().Count(),
+				" fume3d=", world_.Fumes().Count(), ")");
+		}
 
 		if (!first_frame_logged) {
 			gl::CheckErrors("FirstFrame");

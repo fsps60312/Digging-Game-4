@@ -113,9 +113,8 @@ shared uint s_stack_aux[4][64];
 
 #define PUSH_BVH(c, t) \
 	do { \
-		if (sp < 4) { s_stack[sp][lid] = (c); s_stack_aux[sp][lid] = floatBitsToUint(t); } \
-		else { ov_c[sp - 4] = (c); ov_t[sp - 4] = (t); } \
-		sp++; \
+		if (sp < 4) { s_stack[sp][lid] = (c); s_stack_aux[sp][lid] = floatBitsToUint(t); sp++; } \
+		else if (sp < 24) { ov_c[sp - 4] = (c); ov_t[sp - 4] = (t); sp++; } \
 	} while (false)
 
 void BVHIntersect(inout Ray r) {
@@ -216,10 +215,9 @@ void BVHIntersect(inout Ray r) {
 
 #define PUSH_HIT(c) \
 	do { \
-		if (sp < 4) s_stack[sp][lid] = (c); \
-		else if (sp < 8) s_stack_aux[sp - 4][lid] = uint(c); \
-		else ov_c[sp - 8] = (c); \
-		sp++; \
+		if (sp < 4) { s_stack[sp][lid] = (c); sp++; } \
+		else if (sp < 8) { s_stack_aux[sp - 4][lid] = uint(c); sp++; } \
+		else if (sp < 24) { ov_c[sp - 8] = (c); sp++; } \
 	} while (false)
 
 bool HitTest(in Ray r) {
@@ -317,7 +315,7 @@ void GetColors(in TriangleAttr attr, in vec2 uv,
 	}
 }
 
-vec3 PhongLighting(in Ray ray, in TriangleAttr attr) {
+vec3 PhongLighting(in Ray ray, in TriangleAttr attr, in bool cast_shadows) {
 	vec3 ambient_color, diffuse_color, specular_color;
 	float ks_exp;
 	GetColors(attr, ray.uv, ambient_color, diffuse_color, specular_color, ks_exp);
@@ -342,9 +340,13 @@ vec3 PhongLighting(in Ray ray, in TriangleAttr attr) {
 		const vec3  contrib = (diffuse_color * diffuse_factor + specular_color * specular_factor) * attenuation;
 		if (max(contrib.r, max(contrib.g, contrib.b)) < 0.01f) continue;
 
-		Ray ray_light = Ray(-1, ray.obj, dist, 0.0f, ray.pos + 1e-4f * light_dir, light_dir, vec3(0.0f), vec2(0.0f));
-		if (!HitTest(ray_light)) {
+		if (!cast_shadows) {
 			ret += contrib;
+		} else {
+			Ray ray_light = Ray(-1, ray.obj, dist, 0.0f, ray.pos + 1e-4f * light_dir, light_dir, vec3(0.0f), vec2(0.0f));
+			if (!HitTest(ray_light)) {
+				ret += contrib;
+			}
 		}
 	}
 	return ret;
@@ -352,14 +354,20 @@ vec3 PhongLighting(in Ray ray, in TriangleAttr attr) {
 
 vec3 RayTracing(in Ray r) {
 	vec3 rgb = vec3(0.0f);
-	while (r.i > 0.1f) {
+	// Hard cap translucency layers to guarantee bounded worst-case GPU frame time (prevents Windows TDR
+	// when flying through dense overlapping 3D translucent fume columns).
+	for (int layer = 0; layer < 8 && r.i > 0.1f; ++layer) {
 		Intersect(r);
 		if (r.obj == -1) break;
 		const TriangleAttr attr = buf_tri_attr[r.obj];
 		const float alpha = clamp(buf_material[attr.material_id].alpha * attr.alpha_scale, 0.0f, 1.0f);
-		rgb += PhongLighting(r, attr) * r.i * alpha;
+		const float weight = r.i * alpha;
+		// Opaque surfaces and dense translucents cast full ray-traced shadows; faint smoke puffs
+		// keep genuine 3D Blinn-Phong shading & depth compositing without 4 shadow rays per puff.
+		const bool cast_shadows = (alpha >= 0.25f) && (weight >= 0.05f);
+		rgb += PhongLighting(r, attr, cast_shadows) * weight;
 		r.i *= (1.0f - alpha);
-		r.pos += 1e-4f * r.dir;
+		r.pos += 1e-3f * r.dir;
 	}
 	return rgb;
 }

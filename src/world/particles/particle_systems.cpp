@@ -141,7 +141,7 @@ void FumeSystem::EmitTriangles(std::vector<Triangle>& dst) const {
 		const double r = Clamp(p.elapsed / p.duration, 0.0, 1.0);
 		const double radius = p.initial_radius * (1.0 - r) + p.final_radius * r;
 		const float alpha = static_cast<float>(p.initial_alpha * (1.0 - r));
-		if (alpha <= 1e-4f) continue;
+		if (alpha <= 0.01f) continue;
 
 		const Mat4d xform =
 			Translate(p.origin + p.velocity * p.elapsed) *

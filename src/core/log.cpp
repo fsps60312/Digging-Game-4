@@ -123,6 +123,16 @@ void PosixSignalHandler(int sig) {
 } // namespace
 
 bool Init(const std::string& file_path, LogLevel min_level) {
+#if defined(_WIN32)
+	// Disable Win32 Console QuickEdit mode so clicking the console window never freezes stdout/game loop
+	HANDLE h_in = GetStdHandle(STD_INPUT_HANDLE);
+	if (h_in != INVALID_HANDLE_VALUE && h_in != nullptr) {
+		DWORD mode = 0;
+		if (GetConsoleMode(h_in, &mode)) {
+			SetConsoleMode(h_in, (mode & ~ENABLE_QUICK_EDIT_MODE) | ENABLE_EXTENDED_FLAGS);
+		}
+	}
+#endif
 	auto& s = State();
 	std::lock_guard<std::mutex> lock(s.mtx);
 	s.start_time = std::chrono::steady_clock::now();

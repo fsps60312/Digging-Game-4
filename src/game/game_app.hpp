@@ -13,7 +13,7 @@ namespace dg4 {
 struct AppConfig {
 	int width = constants::kDefaultScreenWidth;
 	int height = constants::kDefaultScreenHeight;
-	bool vsync = false;
+	bool vsync = true;
 	bool enable_sbvh = true;
 	std::string asset_dir = "assets";
 	std::string shader_dir = "shaders";

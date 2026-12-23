@@ -137,6 +137,12 @@ struct PlatformWindow::Impl {
 		case WM_KILLFOCUS:
 			self->input.ClearKeys();
 			return 0;
+		case WM_ENTERSIZEMOVE:
+			DG4_LOG_DEBUG("WIN32", "Entered modal move/resize loop (WM_ENTERSIZEMOVE)");
+			return DefWindowProcA(hwnd, msg, wparam, lparam);
+		case WM_EXITSIZEMOVE:
+			DG4_LOG_DEBUG("WIN32", "Exited modal move/resize loop (WM_EXITSIZEMOVE)");
+			return DefWindowProcA(hwnd, msg, wparam, lparam);
 		case WM_MOUSEMOVE:
 			self->input.SetCursorPos(Vec2d(GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)));
 			return 0;

@@ -22,6 +22,8 @@ int main(int argc, char** argv) {
 			cfg.height = std::atoi(argv[++i]);
 		} else if (arg == "--vsync") {
 			cfg.vsync = true;
+		} else if (arg == "--no-vsync") {
+			cfg.vsync = false;
 		} else if (arg == "--no-sbvh") {
 			cfg.enable_sbvh = false;
 		} else if (arg == "--assets" && i + 1 < argc) {
