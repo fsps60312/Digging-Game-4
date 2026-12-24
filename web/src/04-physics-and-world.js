@@ -1590,6 +1590,7 @@ class World {
     this.dayCycleSpeed = 24.0 / 240.0;
     this.cloudTime = 0;
     this.cuteSun = createCuteSunController();
+    this.skyEvent = createSkyEventController();
     this.stationsLoaded = 0;
   }
 
@@ -1599,6 +1600,7 @@ class World {
     this.fumes.clear();
     this.chimneyAccum = 0;
     this.cuteSun = createCuteSunController();
+    this.skyEvent = createSkyEventController();
     this.pod.resetPose([9.0, -21.0, 0.0]); // drillable Soil right beside MaintenancePlant
     this.camera.reset();
     this.camera.position = [6.0, -14.0, 42.0];
@@ -1663,13 +1665,17 @@ class World {
     const clampedDt = Math.min(Math.max(frameDt, 0), 0.05);
     const bounds = this.computeVisibleBounds();
     let remaining = clampedDt;
+    let peakDv = 0.0;
     while (remaining > 1e-9) {
       this.pod.resetForces();
       this.pod.computeForces(input);
       const safeDt = this.pod.getMaxSafeDt(remaining);
       const dt = Math.min(remaining, Math.max(safeDt, 1e-5));
       this.pod.updateVelocity(dt, input);
+      const vx0 = this.pod.rb.velocity[0], vy0 = this.pod.rb.velocity[1];
       this.pod.updatePosition(dt, input, this.grid, this.gravels, this.fumes, this.rng);
+      const dv = Math.hypot(this.pod.rb.velocity[0] - vx0, this.pod.rb.velocity[1] - vy0);
+      if (dv > peakDv) peakDv = dv;
       this.gravels.update(dt, bounds);
       this.fumes.update(dt);
       remaining -= dt;
@@ -1687,8 +1693,19 @@ class World {
     this.cloudTime += clampedDt;
     if (!this.dayCyclePaused) this.setTimeOfDay(this.timeOfDay + this.dayCycleSpeed * clampedDt);
     this.sky.cloud_time = this.cloudTime;
+    let evJust = false;
+    if (this.sky.enabled && this.pod.rb.position[1] > this.sky.surface_y - 12.0) {
+      evJust = updateSkyEvent(this.skyEvent, clampedDt, this.sky.surface_y, this.sky.sun_sphere[0]);
+    }
+    const evPos = syncSkyEventToSky(this.skyEvent, this.sky);
     const diggingSurface = !!(this.pod.diggingCell && this.pod.diggingCell[1] >= -6);
-    updateCuteSun(this.cuteSun, this.sky, clampedDt, this.pod.rb.position, this.pod.rb.velocity, diggingSurface);
+    updateCuteSun(this.cuteSun, this.sky, clampedDt, this.pod.rb.position, this.pod.rb.velocity, diggingSurface, {
+      hardImpact: peakDv,
+      evActive: this.skyEvent.kind !== 0,
+      evKind: this.skyEvent.kind,
+      evPos,
+      evJust
+    });
     this.camera.updateFollow(this.pod.rb.position, this.pod.rb.velocity, clampedDt);
   }
 

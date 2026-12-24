@@ -466,13 +466,51 @@ int RunWorldRenderToPng(const WorldPngOptions& opts) {
 		world.ExtractRenderScene(scene, cam, w, h);
 		if (expr_override >= 0) {
 			sky::ApplyCuteSunPreset(scene.Sky(), expr_override);
+		} else if (opts.sky_event > 0) {
+			SkyEventController ev_ctrl;
+			CuteSunController sun_ctrl;
+			uint32_t ev_rng = 0x2468ACE1u;
+			const float sun_x = scene.Sky().sun_sphere.x;
+			sky::TriggerSkyEvent(ev_ctrl, static_cast<SkyEventKind>(opts.sky_event),
+				static_cast<float>(surface_y), sun_x, ev_rng);
+			const float target_u = (opts.sky_event == 1) ? 0.56f : ((opts.sky_event == 2) ? 0.58f : 0.48f);
+			const float total_t = ev_ctrl.duration * target_u;
+			const int steps = std::max(1, static_cast<int>(total_t * 30.0f));
+			const float step_dt = total_t / static_cast<float>(steps);
+			const Vec3f sp(scene.Sky().sun_sphere.x, scene.Sky().sun_sphere.y, scene.Sky().sun_sphere.z);
+			const Vec3f pp(world.PlayerPod().Body().position);
+			for (int i = 0; i < steps; ++i) {
+				bool fired = false;
+				sky::UpdateSkyEvent(ev_ctrl, step_dt, static_cast<float>(surface_y), sun_x, ev_rng, fired);
+				Vec3f target_p(0.0f);
+				sky::SyncSkyEventToSky(ev_ctrl, scene.Sky(), &target_p);
+				CuteSunInputs in;
+				in.sun_pos = sp;
+				in.surface_y = static_cast<float>(surface_y);
+				in.time_of_day = static_cast<float>(hours);
+				in.pod_pos = pp;
+				in.sky_event_active = (ev_ctrl.kind != 0);
+				in.sky_event_kind = ev_ctrl.kind;
+				in.sky_event_progress = scene.Sky().sky_event_a.w;
+				in.sky_event_pos = target_p;
+				in.sky_event_just_happened = fired;
+				sky::UpdateCuteSun(sun_ctrl, step_dt, in, ev_rng);
+			}
+			sky::SyncCuteSunToSky(sun_ctrl, scene.Sky());
+			sky::SyncSkyEventToSky(ev_ctrl, scene.Sky());
 		} else if (opts.sun_react) {
 			CuteSunController react_ctrl;
 			uint32_t react_rng = 0x12345678u;
 			const Vec3f sp(scene.Sky().sun_sphere.x, scene.Sky().sun_sphere.y, scene.Sky().sun_sphere.z);
 			const Vec3f pp(world.PlayerPod().Body().position);
-			for (int i = 0; i < 30; ++i) {
-				sky::UpdateCuteSun(react_ctrl, 1.0f / 30.0f, sp, static_cast<float>(surface_y), pp, Vec3f(0.0f), i == 0, react_rng);
+			for (int i = 0; i < 45; ++i) {
+				CuteSunInputs in;
+				in.sun_pos = sp;
+				in.surface_y = static_cast<float>(surface_y);
+				in.time_of_day = static_cast<float>(hours);
+				in.pod_pos = pp;
+				in.pod_digging_surface = (i == 0);
+				sky::UpdateCuteSun(react_ctrl, 1.0f / 30.0f, in, react_rng);
 			}
 			sky::SyncCuteSunToSky(react_ctrl, scene.Sky());
 		}

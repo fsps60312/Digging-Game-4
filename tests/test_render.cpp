@@ -275,20 +275,31 @@ void TestSkyAndLandscape() {
 	uint32_t rng_s = 12345u;
 	uint32_t seen_mask = 0u;
 	for (int i = 0; i < 900; ++i) {
-		sky::UpdateCuteSun(ctrl, 1.0f / 30.0f, sc, sun_s.surface_y, Vec3f(0.0f, -22.0f, 0.0f), Vec3f(0.0f), false, rng_s);
+		CuteSunInputs in;
+		in.sun_pos = sc;
+		in.surface_y = sun_s.surface_y;
+		in.time_of_day = 15.0f;
+		in.pod_pos = Vec3f(0.0f, -22.0f, 0.0f);
+		sky::UpdateCuteSun(ctrl, 1.0f / 30.0f, in, rng_s);
 		seen_mask |= (1u << ctrl.mode);
 		EXPECT_TRUE(std::isfinite(ctrl.yaw) && std::isfinite(ctrl.roll) && std::isfinite(ctrl.mouth_o));
 	}
 	int modes_seen = 0;
-	for (int m = 0; m < 6; ++m) if (seen_mask & (1u << m)) ++modes_seen;
+	for (int m = 0; m < 8; ++m) if (seen_mask & (1u << m)) ++modes_seen;
 	EXPECT_TRUE(modes_seen >= 3);
 
 	// Idle independence: sun does NOT track pod position when not reacting to it
 	CuteSunController idle_l, idle_r;
 	uint32_t rng_l = 777u, rng_r = 777u;
 	for (int i = 0; i < 45; ++i) {
-		sky::UpdateCuteSun(idle_l, 1.0f / 30.0f, sc, sun_s.surface_y, Vec3f(-180.0f, -22.0f, 0.0f), Vec3f(0.0f), false, rng_l);
-		sky::UpdateCuteSun(idle_r, 1.0f / 30.0f, sc, sun_s.surface_y, Vec3f( 180.0f, -22.0f, 0.0f), Vec3f(0.0f), false, rng_r);
+		CuteSunInputs in_l, in_r;
+		in_l.sun_pos = in_r.sun_pos = sc;
+		in_l.surface_y = in_r.surface_y = sun_s.surface_y;
+		in_l.time_of_day = in_r.time_of_day = 15.0f;
+		in_l.pod_pos = Vec3f(-180.0f, -22.0f, 0.0f);
+		in_r.pod_pos = Vec3f( 180.0f, -22.0f, 0.0f);
+		sky::UpdateCuteSun(idle_l, 1.0f / 30.0f, in_l, rng_l);
+		sky::UpdateCuteSun(idle_r, 1.0f / 30.0f, in_r, rng_r);
 	}
 	EXPECT_TRUE(!idle_l.reacting_to_pod && !idle_r.reacting_to_pod);
 	EXPECT_NEAR(idle_l.yaw, idle_r.yaw, 1e-5);
@@ -296,7 +307,7 @@ void TestSkyAndLandscape() {
 	EXPECT_NEAR(idle_l.gaze_x, idle_r.gaze_x, 1e-5);
 	EXPECT_NEAR(idle_l.gaze_y, idle_r.gaze_y, 1e-5);
 
-	// Pod-reactive facing: face_fwd must align directly along dir(pod.pos - sun.pos)
+	// Natural reaction delay + exact dir(pod.pos - sun.pos) facing at Afternoon 15:00
 	auto ctrl_fwd = [](const CuteSunController& c) {
 		const float cp = std::cos(c.pitch);
 		return Vec3f(std::sin(c.yaw) * cp, std::sin(c.pitch), std::cos(c.yaw) * cp);
@@ -304,8 +315,18 @@ void TestSkyAndLandscape() {
 	CuteSunController react_15;
 	uint32_t rng_15 = 888u;
 	const Vec3f pod_15(9.0f, -21.0f, 0.0f);
-	for (int i = 0; i < 45; ++i) {
-		sky::UpdateCuteSun(react_15, 1.0f / 30.0f, sc, sun_s.surface_y, pod_15, Vec3f(0.0f), i == 0, rng_15);
+	for (int i = 0; i < 65; ++i) {
+		CuteSunInputs in;
+		in.sun_pos = sc;
+		in.surface_y = sun_s.surface_y;
+		in.time_of_day = 15.0f;
+		in.pod_pos = pod_15;
+		in.pod_digging_surface = (i == 0);
+		sky::UpdateCuteSun(react_15, 1.0f / 30.0f, in, rng_15);
+		if (i == 1) {
+			// Immediately after trigger, reaction must be queued with a natural notice delay
+			EXPECT_TRUE(react_15.has_pending && !react_15.reacting_to_pod);
+		}
 	}
 	EXPECT_TRUE(react_15.reacting_to_pod);
 	EXPECT_TRUE(Dot(ctrl_fwd(react_15), SafeNormalize(pod_15 - sc)) > 0.999f);
@@ -317,16 +338,66 @@ void TestSkyAndLandscape() {
 	const Vec3f pod_r( 180.0f, -22.0f, 0.0f);
 	CuteSunController react_l, react_r;
 	rng_l = 888u; rng_r = 888u;
-	for (int i = 0; i < 45; ++i) {
-		sky::UpdateCuteSun(react_l, 1.0f / 30.0f, sc12, sun_s.surface_y, pod_l, Vec3f(0.0f), i == 0, rng_l);
-		sky::UpdateCuteSun(react_r, 1.0f / 30.0f, sc12, sun_s.surface_y, pod_r, Vec3f(0.0f), i == 0, rng_r);
+	for (int i = 0; i < 65; ++i) {
+		CuteSunInputs in_l, in_r;
+		in_l.sun_pos = in_r.sun_pos = sc12;
+		in_l.surface_y = in_r.surface_y = sun_s.surface_y;
+		in_l.time_of_day = in_r.time_of_day = 12.0f;
+		in_l.pod_pos = pod_l; in_r.pod_pos = pod_r;
+		in_l.pod_digging_surface = in_r.pod_digging_surface = (i == 0);
+		sky::UpdateCuteSun(react_l, 1.0f / 30.0f, in_l, rng_l);
+		sky::UpdateCuteSun(react_r, 1.0f / 30.0f, in_r, rng_r);
 	}
 	EXPECT_TRUE(react_l.reacting_to_pod && react_r.reacting_to_pod);
 	EXPECT_TRUE(react_l.yaw < 0.0f && react_r.yaw > 0.0f);
 	EXPECT_TRUE(Dot(ctrl_fwd(react_l), SafeNormalize(pod_l - sc12)) > 0.999f);
 	EXPECT_TRUE(Dot(ctrl_fwd(react_r), SafeNormalize(pod_r - sc12)) > 0.999f);
 
-	std::cout << "  Verified dawn/noon/sunset/night palettes, ground/soil-wall hits, cute 3D sun & CPU RT sky parity (modes="
+	// Distant sky spectacles (Rocket, Fireworks, Meteor): render visibly & sun turns to watch after delay
+	sky::UpdateTimeOfDay(sun_s, 15.0f);
+	for (int ek = 1; ek <= 3; ++ek) {
+		SkyEventController ev;
+		CuteSunController sun_ev;
+		uint32_t ev_rng = 2026u + static_cast<uint32_t>(ek);
+		sky::TriggerSkyEvent(ev, static_cast<SkyEventKind>(ek), sun_s.surface_y, sun_s.sun_sphere.x, ev_rng);
+		const float tgt_u = (ek == 1) ? 0.56f : ((ek == 2) ? 0.58f : 0.48f);
+		const int steps = static_cast<int>(ev.duration * tgt_u * 30.0f);
+		Vec3f target_p(0.0f);
+		SkyState ev_sky = sun_s;
+		for (int i = 0; i < steps; ++i) {
+			bool fired = false;
+			sky::UpdateSkyEvent(ev, 1.0f / 30.0f, sun_s.surface_y, sun_s.sun_sphere.x, ev_rng, fired);
+			sky::SyncSkyEventToSky(ev, ev_sky, &target_p);
+			CuteSunInputs in;
+			in.sun_pos = sc;
+			in.surface_y = sun_s.surface_y;
+			in.time_of_day = 15.0f;
+			in.pod_pos = pod_15;
+			in.sky_event_active = (ev.kind != 0);
+			in.sky_event_kind = ev.kind;
+			in.sky_event_progress = ev_sky.sky_event_a.w;
+			in.sky_event_pos = target_p;
+			in.sky_event_just_happened = fired;
+			sky::UpdateCuteSun(sun_ev, 1.0f / 30.0f, in, ev_rng);
+		}
+		// Measure peak visible delta around the spectacle center (covers firework burst ring too)
+		SkyState no_ev_sky = ev_sky;
+		no_ev_sky.sky_event_a.w = 0.0f;
+		float max_diff = 0.0f;
+		for (int sy = -2; sy <= 2; ++sy) {
+			for (int sx = -2; sx <= 2; ++sx) {
+				const Vec3f sample_p = target_p + Vec3f(sx * 40.0f, sy * 35.0f, 0.0f);
+				const Vec3f dir_ev = SafeNormalize(sample_p - sun_eye);
+				const float d = Length(sky::Backdrop(ev_sky, sun_eye, dir_ev) - sky::Backdrop(no_ev_sky, sun_eye, dir_ev));
+				if (d > max_diff) max_diff = d;
+			}
+		}
+		EXPECT_TRUE(max_diff > 0.15f);
+		EXPECT_TRUE(sun_ev.target_kind == 2);
+		EXPECT_TRUE(sun_ev.yaw < 0.0f); // event staged opposite afternoon +X sun -> sun looks left (-X)
+	}
+
+	std::cout << "  Verified dawn/noon/sunset/night palettes, ground/soil-wall hits, cute 3D sun, delays & sky spectacles (modes="
 	          << modes_seen << ")\n";
 }
 

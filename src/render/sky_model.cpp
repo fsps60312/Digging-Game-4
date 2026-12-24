@@ -248,6 +248,15 @@ float CuteSdEllipse(float px, float py, float rx, float ry) {
 	return (std::sqrt(nx * nx + ny * ny) - 1.0f) * std::min(rx, ry);
 }
 
+float CuteSdSegment(float px, float py, float ax, float ay, float bx, float by) {
+	const float pax = px - ax, pay = py - ay;
+	const float bax = bx - ax, bay = by - ay;
+	const float denom = std::max(bax * bax + bay * bay, 1e-8f);
+	const float h = Saturate((pax * bax + pay * bay) / denom);
+	const float dx = pax - bax * h, dy = pay - bay * h;
+	return std::sqrt(dx * dx + dy * dy);
+}
+
 float CuteSdParabolaArc(float px, float py, float half_w, float k) {
 	const float cx = std::clamp(px, -half_w, half_w);
 	const float cy = k * cx * cx;
@@ -364,7 +373,7 @@ void EvalCuteSun(const SkyState& s, const Vec3f& o, const Vec3f& d, Vec3f& col, 
 				const float ch_m = SmoothStep(0.065f, -0.04f, std::min(ch_l, ch_r));
 				sc = Mix(sc, cheek_col, ch_m * (0.48f + 0.34f * blush_perk));
 
-				// 2. Eyes (left/right support open oval + twin catchlights, blink squish, or happy '^' wink)
+				// 2. Eyes (open oval + twin catchlights, blink squish, happy '^' wink, or '> <' wince/sneeze)
 				const float gx = gaze_x * 0.055f;
 				const float gy = gaze_y * 0.045f;
 				for (int side = 0; side < 2; ++side) {
@@ -372,6 +381,7 @@ void EvalCuteSun(const SkyState& s, const Vec3f& o, const Vec3f& d, Vec3f& col, 
 					const float ey = 0.10f;
 					const float b_val = (side == 0) ? blink_l : blink_r;
 					const float happy_w = Saturate(-b_val);
+					const float wince_w = Saturate(b_val - 1.0f);
 					const float squish = Saturate(b_val);
 
 					if (happy_w > 0.01f) {
@@ -381,7 +391,14 @@ void EvalCuteSun(const SkyState& s, const Vec3f& o, const Vec3f& d, Vec3f& col, 
 						const float arc_m = SmoothStep(aa, -aa, arc_d);
 						sc = Mix(sc, ink, arc_m * happy_w);
 					}
-					const float open_w = 1.0f - happy_w;
+					if (wince_w > 0.01f) {
+						const float sgn = (side == 0) ? 1.0f : -1.0f;
+						const float d1 = CuteSdSegment(fx, fy, ex - sgn * 0.075f, ey + 0.055f, ex + sgn * 0.055f, ey);
+						const float d2 = CuteSdSegment(fx, fy, ex + sgn * 0.055f, ey, ex - sgn * 0.075f, ey - 0.055f);
+						const float wm = SmoothStep(aa, -aa, std::min(d1, d2) - 0.022f);
+						sc = Mix(sc, ink, wm * wince_w);
+					}
+					const float open_w = (1.0f - happy_w) * (1.0f - wince_w);
 					if (open_w > 0.01f) {
 						const float ox = fx - (ex + gx);
 						const float oy = fy - (ey + gy);
@@ -464,7 +481,165 @@ void EvalCuteSun(const SkyState& s, const Vec3f& o, const Vec3f& d, Vec3f& col, 
 	}
 }
 
-// ---------- Sky dome (gradient + cute 3D sun + stars + moon + self-shadowed cumulus clouds) ----------
+// ---------- Distant 3D Sky Spectacles (Rocket Launch, Fireworks, Meteor) ----------
+void EvalSkyEvent(const SkyState& s, const Vec3f& o, const Vec3f& d, Vec3f& col) {
+	const float u = s.sky_event_a.w;
+	const int kind = static_cast<int>(s.sky_event_b.z + 0.5f);
+	if (u <= 0.0f || kind <= 0 || d.z >= -1e-4f) return;
+
+	const float ez = s.sky_event_a.z;
+	const float t = (ez - o.z) / d.z;
+	if (t <= 0.0f) return;
+	const float px = o.x + d.x * t;
+	const float py = o.y + d.y * t;
+	const float hx = s.sky_event_a.x;
+	const float hy = s.sky_event_a.y;
+	const float aux_x = s.sky_event_b.x;
+	const float aux_y = s.sky_event_b.y;
+	const float seed = s.sky_event_b.w;
+	const float rx = px - hx;
+	const float ry = py - hy;
+
+	if (kind == 1) {
+		// Distant Rocket Launch: billowing smoke contrail + bright flame plume + capsule w/ red nosecone
+		const float alen = std::max(std::sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6f);
+		const float ax = aux_x / alen, ay = aux_y / alen;
+		const float along = rx * ax + ry * ay;
+		const float across = -rx * ay + ry * ax;
+		if (along > 110.0f || along < -460.0f || std::abs(across) > 115.0f) return;
+
+		const float vis = SmoothStep(0.0f, 0.06f, u) * (1.0f - SmoothStep(0.88f, 1.0f, u));
+		// Billowing smoke contrail behind engine
+		if (along < -6.0f) {
+			const float back = -along - 6.0f;
+			const float puff_n = Noise1(back * 0.045f + seed * 3.1f) * 2.0f - 1.0f;
+			const float puff_w = Noise1(back * 0.085f + seed * 7.3f);
+			const float half_w = 5.5f + back * 0.055f + puff_w * 4.5f;
+			const float dc = std::abs(across - puff_n * (1.8f + back * 0.015f));
+			const float smoke = SmoothStep(half_w + 4.0f, half_w * 0.25f, dc)
+				* std::exp(-back * 0.0045f) * SmoothStep(440.0f, 240.0f, back);
+			const float glow_w = std::exp(-back * 0.032f);
+			const Vec3f sc = Mix(s.cloud_color * 1.08f, Vec3f(1.0f, 0.80f, 0.48f), glow_w);
+			col = Mix(col, sc, Saturate(smoke * 0.90f) * vis);
+		}
+		// Blazing engine flame
+		if (along >= -58.0f && along <= -4.0f) {
+			const float flicker = 0.85f + 0.15f * std::sin(u * 140.0f + along * 0.5f);
+			const float fl_len = SmoothStep(-58.0f, -16.0f, along) * SmoothStep(-4.0f, -10.0f, along);
+			const float fl_w = std::exp(-std::abs(across) / (5.5f * flicker));
+			const float core = std::exp(-std::abs(across) / 2.6f) * SmoothStep(-32.0f, -10.0f, along);
+			col += (Vec3f(1.0f, 0.52f, 0.12f) * (fl_w * fl_len * 1.55f)
+			      + Vec3f(1.0f, 0.96f, 0.72f) * (core * fl_len * 1.45f)) * vis;
+		}
+		// Warm atmospheric glow around launch head (smoothly fades to zero before box edge)
+		const float hdist = std::sqrt(along * along + across * across);
+		col += Vec3f(1.0f, 0.78f, 0.42f) * (std::exp(-hdist * 0.035f) * SmoothStep(100.0f, 30.0f, hdist) * 0.35f * vis);
+		// Sleek rocket fuselage + red nosecone + fins
+		if (along >= -12.0f && along <= 22.0f && std::abs(across) <= 13.0f) {
+			const float nose_t = Saturate((along - 6.0f) / 15.0f);
+			const float body_hw = (along > 6.0f) ? (5.2f * (1.0f - nose_t)) : 5.2f;
+			const float body_m = SmoothStep(body_hw + 1.2f, body_hw - 0.8f, std::abs(across))
+				* SmoothStep(-12.0f, -9.5f, along) * SmoothStep(22.0f, 19.5f, along);
+			const float fin_hw = 5.0f + 7.5f * Saturate((-along - 3.0f) / 8.0f);
+			const float fin_m = (along >= -12.0f && along <= -2.0f)
+				? SmoothStep(fin_hw + 1.2f, fin_hw - 0.8f, std::abs(across)) * SmoothStep(-12.0f, -10.5f, along)
+				: 0.0f;
+			const Vec3f hull_col = (along > 6.0f) ? Vec3f(0.92f, 0.24f, 0.20f)
+				: Vec3f(0.94f, 0.95f, 0.98f) * (0.85f + 0.15f * (1.0f - std::abs(across) / 5.5f));
+			col = Mix(col, Vec3f(0.88f, 0.22f, 0.18f), fin_m * vis);
+			col = Mix(col, hull_col, body_m * vis);
+		}
+		return;
+	}
+
+	if (kind == 2) {
+		// Distant Fireworks: rising sparkling shell followed by 16-arm drooping starburst bloom
+		const float kBurstStart = 0.35f;
+		if (u < kBurstStart) {
+			const float au = u / kBurstStart;
+			const float sx = hx - aux_x * (1.0f - au);
+			const float sy = hy - aux_y * (1.0f - au);
+			const float alen = std::max(std::sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6f);
+			const float ax = aux_x / alen, ay = aux_y / alen;
+			const float srx = px - sx, sry = py - sy;
+			const float along = srx * ax + sry * ay;
+			const float across = -srx * ay + srx * 0.0f + sry * ax;
+			const float hdist = std::sqrt(srx * srx + sry * sry);
+			col += Vec3f(1.0f, 0.90f, 0.56f) * (std::exp(-hdist * 0.11f) * 1.6f);
+			if (along < 0.0f && along > -130.0f && std::abs(across) < 10.0f) {
+				const float tail = std::exp(along * 0.022f) * std::exp(-std::abs(across) / 2.8f);
+				col += Vec3f(1.0f, 0.72f, 0.32f) * (tail * 0.95f);
+			}
+			return;
+		}
+		const float bu = Saturate((u - kBurstStart) / (1.0f - kBurstStart));
+		const float rdist = std::sqrt(rx * rx + ry * ry);
+		if (rdist > 205.0f) return;
+		const float fade = 1.0f - SmoothStep(0.60f, 1.0f, bu);
+		// Central burst flash
+		col += Vec3f(1.0f, 0.96f, 0.80f) * (std::exp(-bu * 8.5f) * std::exp(-rdist * 0.032f) * 1.85f);
+
+		const int pal_id = static_cast<int>(seed * 3.0f) % 3;
+		const Vec3f c_a = (pal_id == 0) ? Vec3f(1.0f, 0.86f, 0.25f)
+			: ((pal_id == 1) ? Vec3f(0.28f, 0.92f, 1.0f) : Vec3f(1.0f, 0.38f, 0.56f));
+		const Vec3f c_b = (pal_id == 0) ? Vec3f(1.0f, 0.34f, 0.26f)
+			: ((pal_id == 1) ? Vec3f(1.0f, 0.36f, 0.88f) : Vec3f(0.45f, 1.0f, 0.68f));
+
+		const float radius = 148.0f * std::pow(bu, 0.58f);
+		const float droop = 48.0f * bu * bu;
+		const int sbase = static_cast<int>(seed * 53.0f);
+		Vec3f acc(0.0f);
+		for (int k = 0; k < 16; ++k) {
+			const float jitter = (Hash1(sbase + k * 7) - 0.5f) * 0.16f;
+			const float ang = (static_cast<float>(k) / 16.0f) * 6.2831853f + jitter;
+			const float spd = 0.72f + 0.42f * Hash1(sbase + k * 13 + 3);
+			const float dx_k = std::cos(ang), dy_k = std::sin(ang);
+			const float ex = dx_k * radius * spd;
+			const float ey = dy_k * radius * spd - droop * spd;
+			const float tx = dx_k * radius * spd * 0.58f;
+			const float ty = dy_k * radius * spd * 0.58f - droop * spd * 0.45f;
+			const float hd = std::sqrt((rx - ex) * (rx - ex) + (ry - ey) * (ry - ey));
+			const float sd_l = CuteSdSegment(rx, ry, tx, ty, ex, ey);
+			const float twinkle = 0.78f + 0.22f * std::sin(bu * 36.0f + static_cast<float>(k) * 2.3f);
+			const Vec3f arm_col = (k % 2 == 0) ? c_a : c_b;
+			const float head_glow = std::exp(-hd * 0.14f) * 1.35f * twinkle;
+			const float trail_glow = std::exp(-sd_l * 0.22f) * 0.52f;
+			acc += arm_col * (head_glow + trail_glow);
+		}
+		col += acc * fade;
+		return;
+	}
+
+	if (kind == 3) {
+		// Distant Meteor: blazing white-cyan head + amber corona + long plasma tail w/ embers
+		const float alen = std::max(std::sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6f);
+		const float ax = aux_x / alen, ay = aux_y / alen;
+		const float along = rx * ax + ry * ay;
+		const float across = -rx * ay + ry * ax;
+		if (along > 120.0f || along < -380.0f || std::abs(across) > 120.0f) return;
+
+		const float vis = SmoothStep(0.0f, 0.10f, u) * (1.0f - SmoothStep(0.78f, 1.0f, u));
+		const float hdist = std::sqrt(along * along + across * across);
+		// Blazing head + warm golden corona (smoothly fades to zero before box edge)
+		const float hfade = SmoothStep(115.0f, 28.0f, hdist);
+		col += (Vec3f(0.88f, 0.98f, 1.0f) * (std::exp(-hdist * 0.10f) * 2.4f)
+		      + Vec3f(1.0f, 0.68f, 0.25f) * (std::exp(-hdist * 0.042f) * 0.95f)) * hfade * vis;
+		// Long tapered plasma tail
+		if (along < 4.0f) {
+			const float back = std::max(-along, 0.0f);
+			const float taper = std::max(1.0f - back / 360.0f, 0.12f);
+			const float tfade = SmoothStep(375.0f, 240.0f, back) * SmoothStep(115.0f, 40.0f, std::abs(across));
+			const float core = std::exp(-std::abs(across) / (3.8f * taper)) * std::exp(-back * 0.0085f);
+			const float halo = std::exp(-std::abs(across) / (11.5f * taper)) * std::exp(-back * 0.011f);
+			const float ember = SmoothStep(0.65f, 0.95f, Noise2(back * 0.09f + seed * 5.0f, across * 0.18f))
+				* std::exp(-std::abs(across) / (15.0f * taper)) * std::exp(-back * 0.009f);
+			const Vec3f tail_col = Mix(Vec3f(0.70f, 0.94f, 1.0f), Vec3f(1.0f, 0.54f, 0.18f), Saturate(back / 190.0f));
+			col += (tail_col * (core * 1.45f + halo * 0.55f) + Vec3f(1.0f, 0.85f, 0.42f) * (ember * 0.75f)) * tfade * vis;
+		}
+	}
+}
+
+// ---------- Sky dome (gradient + cute 3D sun + sky events + stars + moon + clouds) ----------
 Vec3f SkyDomeColor(const SkyState& s, const Vec3f& o, const Vec3f& d) {
 	const float up = std::max(d.y, 0.0f);
 	// Smooth Rayleigh-style zenith-to-horizon gradient with subtle horizon glow band
@@ -481,6 +656,7 @@ Vec3f SkyDomeColor(const SkyState& s, const Vec3f& o, const Vec3f& d) {
 	} else {
 		col += s.sun_tint * (sun_vis * 5.5f * SmoothStep(0.99945f, 0.99972f, sd));
 	}
+	EvalSkyEvent(s, o, d, col);
 
 	// Rich multi-scale starfield + luminous moon at night/twilight
 	if (s.night > 0.01f && d.y > 0.0f) {
@@ -757,8 +933,101 @@ Vec3f Backdrop(const SkyState& s, const Vec3f& o, const Vec3f& d) {
 	return (d.y >= 0.0f || d.z < -1e-4f) ? SkyDomeColor(s, o, d) : s.horizon * 0.6f;
 }
 
-void UpdateCuteSun(CuteSunController& ctrl, float dt, const Vec3f& sun_pos, float surface_y,
-	const Vec3f& pod_pos, const Vec3f& pod_vel, bool exciting_event, uint32_t& rng_state) {
+void TriggerSkyEvent(SkyEventController& ev, SkyEventKind kind, float surface_y, float sun_x, uint32_t& rng_state) {
+	auto next_unit = [&]() -> float {
+		rng_state = Pcg(rng_state + 0x9E3779B9u);
+		return static_cast<float>(rng_state) * (1.0f / 4294967296.0f);
+	};
+	ev.kind = static_cast<int>(kind);
+	ev.age = 0.0f;
+	ev.reaction_notified = false;
+	ev.seed = 1.0f + 10.0f * next_unit();
+	// Stage spectacle in open sky opposite the sun so the sun turns noticeably across the sky to watch it
+	const float side = (sun_x >= 0.0f) ? -1.0f : 1.0f;
+
+	switch (kind) {
+	case SkyEventKind::Rocket:
+		ev.duration = 6.5f;
+		ev.start_pos = Vec3f(side * (340.0f + 140.0f * next_unit()), surface_y + 115.0f, -1600.0f);
+		ev.end_pos   = Vec3f(ev.start_pos.x - side * (160.0f + 80.0f * next_unit()), surface_y + 520.0f, -1600.0f);
+		break;
+	case SkyEventKind::Fireworks:
+		ev.duration = 4.6f;
+		ev.end_pos   = Vec3f(side * (300.0f + 120.0f * next_unit()), surface_y + 315.0f + 40.0f * next_unit(), -1500.0f);
+		ev.start_pos = Vec3f(ev.end_pos.x + (next_unit() * 2.0f - 1.0f) * 60.0f, surface_y + 85.0f, -1500.0f);
+		break;
+	case SkyEventKind::Meteor:
+		ev.duration = 2.6f;
+		ev.start_pos = Vec3f(side * (680.0f + 140.0f * next_unit()), surface_y + 560.0f, -1800.0f);
+		ev.end_pos   = Vec3f(side * (110.0f + 90.0f * next_unit()), surface_y + 260.0f, -1800.0f);
+		break;
+	case SkyEventKind::None:
+		ev.duration = 0.0f;
+		break;
+	}
+}
+
+void UpdateSkyEvent(SkyEventController& ev, float dt, float surface_y, float sun_x, uint32_t& rng_state,
+	bool& out_just_happened) {
+	out_just_happened = false;
+	auto next_unit = [&]() -> float {
+		rng_state = Pcg(rng_state + 0x9E3779B9u);
+		return static_cast<float>(rng_state) * (1.0f / 4294967296.0f);
+	};
+	const float step = std::clamp(dt, 0.0f, 0.1f);
+	if (ev.kind == static_cast<int>(SkyEventKind::None)) {
+		ev.cooldown -= step;
+		if (ev.cooldown <= 0.0f) {
+			const int pick = 1 + static_cast<int>(next_unit() * 3.0f) % 3;
+			TriggerSkyEvent(ev, static_cast<SkyEventKind>(pick), surface_y, sun_x, rng_state);
+			ev.cooldown = 16.0f + 18.0f * next_unit();
+		}
+		return;
+	}
+	ev.age += step;
+	const float u = (ev.duration > 1e-4f) ? (ev.age / ev.duration) : 1.0f;
+	if (!ev.reaction_notified) {
+		if (ev.kind == static_cast<int>(SkyEventKind::Fireworks)) {
+			if (u >= 0.35f) { ev.reaction_notified = true; out_just_happened = true; }
+		} else if (u >= 0.04f) {
+			ev.reaction_notified = true;
+			out_just_happened = true;
+		}
+	}
+	if (ev.age >= ev.duration) {
+		ev.kind = static_cast<int>(SkyEventKind::None);
+		ev.age = 0.0f;
+		ev.duration = 0.0f;
+		ev.reaction_notified = false;
+	}
+}
+
+void SyncSkyEventToSky(const SkyEventController& ev, SkyState& s, Vec3f* out_target_pos) {
+	if (ev.kind == static_cast<int>(SkyEventKind::None) || ev.duration <= 1e-4f) {
+		s.sky_event_a = Vec4f(0.0f, 0.0f, -1600.0f, 0.0f);
+		s.sky_event_b = Vec4f(0.0f, 1.0f, 0.0f, 0.0f);
+		if (out_target_pos) *out_target_pos = Vec3f(0.0f);
+		return;
+	}
+	const float u = std::clamp(ev.age / ev.duration, 0.0f, 1.0f);
+	const float dx = ev.end_pos.x - ev.start_pos.x;
+	const float dy = ev.end_pos.y - ev.start_pos.y;
+	if (ev.kind == static_cast<int>(SkyEventKind::Fireworks)) {
+		s.sky_event_a = Vec4f(ev.end_pos.x, ev.end_pos.y, ev.end_pos.z, u);
+		s.sky_event_b = Vec4f(dx, dy, 2.0f, ev.seed);
+		if (out_target_pos) {
+			const float au = std::clamp(u / 0.35f, 0.0f, 1.0f);
+			*out_target_pos = Vec3f(ev.start_pos.x + dx * au, ev.start_pos.y + dy * au, ev.end_pos.z);
+		}
+	} else {
+		const Vec3f head = ev.start_pos + (ev.end_pos - ev.start_pos) * u;
+		s.sky_event_a = Vec4f(head.x, head.y, head.z, u);
+		s.sky_event_b = Vec4f(dx, dy, static_cast<float>(ev.kind), ev.seed);
+		if (out_target_pos) *out_target_pos = head;
+	}
+}
+
+void UpdateCuteSun(CuteSunController& ctrl, float dt, const CuteSunInputs& in, uint32_t& rng_state) {
 	auto next_unit = [&]() -> float {
 		rng_state = Pcg(rng_state + 0x9E3779B9u);
 		return static_cast<float>(rng_state) * (1.0f / 4294967296.0f);
@@ -768,8 +1037,23 @@ void UpdateCuteSun(CuteSunController& ctrl, float dt, const Vec3f& sun_pos, floa
 	ctrl.anim_time += step;
 	ctrl.mode_timer -= step;
 	ctrl.blink_timer -= step;
+	ctrl.reaction_elapsed += step;
 	ctrl.react_cooldown = std::max(0.0f, ctrl.react_cooldown - step);
 	if (ctrl.blink_phase > 0.0f) ctrl.blink_phase = std::max(0.0f, ctrl.blink_phase - step);
+
+	auto schedule = [&](int mode, float delay, float duration, int target_kind, bool priority) {
+		const bool idle_ok = (ctrl.mode == static_cast<int>(CuteSunMode::IdleSmile)) ||
+		                     (ctrl.mode == static_cast<int>(CuteSunMode::LookAround)) ||
+		                     (ctrl.mode == static_cast<int>(CuteSunMode::Sleepy));
+		if (priority || (!ctrl.has_pending && idle_ok)) {
+			ctrl.has_pending = true;
+			ctrl.pending_delay = delay;
+			ctrl.pending_mode = mode;
+			ctrl.pending_duration = duration;
+			ctrl.pending_target_kind = target_kind;
+			ctrl.tilt_sign = (next_unit() < 0.5f) ? -1.0f : 1.0f;
+		}
+	};
 
 	// Natural blinking every 2.6..5.2 s
 	if (ctrl.blink_timer <= 0.0f) {
@@ -777,28 +1061,104 @@ void UpdateCuteSun(CuteSunController& ctrl, float dt, const Vec3f& sun_pos, floa
 		ctrl.blink_timer = 2.6f + 2.6f * next_unit();
 	}
 
-	// Pod-reactive curiosity when player flies above ground, moves briskly, or digs near the surface
-	const bool excited = (pod_pos.y > surface_y + 4.5f) || (Length(pod_vel) > 6.5f) || exciting_event;
-	const bool can_interrupt = (ctrl.mode == static_cast<int>(CuteSunMode::IdleSmile)) ||
-	                           (ctrl.mode == static_cast<int>(CuteSunMode::LookAround));
-	if (excited && ctrl.react_cooldown <= 0.0f && can_interrupt) {
-		ctrl.mode = (next_unit() < 0.60f)
-			? static_cast<int>(CuteSunMode::SurprisedOoh)
-			: static_cast<int>(CuteSunMode::CuriousTilt);
-		ctrl.reacting_to_pod = true;
-		ctrl.tilt_sign = (next_unit() < 0.5f) ? -1.0f : 1.0f;
-		ctrl.mode_timer = 2.4f + 1.2f * next_unit();
-		ctrl.react_cooldown = 3.0f;
+	// Track time-of-day scrub (fast '[' / ']' or web slider drag)
+	float time_delta_h = 0.0f;
+	if (ctrl.prev_time_of_day >= 0.0f) {
+		time_delta_h = in.time_of_day - ctrl.prev_time_of_day;
+		if (time_delta_h > 12.0f) time_delta_h -= 24.0f;
+		if (time_delta_h < -12.0f) time_delta_h += 24.0f;
+	}
+	ctrl.prev_time_of_day = in.time_of_day;
+	if (step > 1e-4f && std::abs(time_delta_h) > 1.2f * step && ctrl.react_cooldown <= 0.0f) {
+		schedule(static_cast<int>(CuteSunMode::SurprisedOoh), 0.15f, 1.4f, 0, true);
+		ctrl.react_cooldown = 1.8f;
 	}
 
-	// Random curious reaction state machine
-	if (ctrl.mode_timer <= 0.0f) {
+	// Track underground duration for "Welcome Back!" emerge greeting
+	const bool emerged_from_deep = (ctrl.underground_time > 4.0f) && (in.pod_pos.y > in.surface_y - 1.0f);
+	if (in.pod_pos.y < in.surface_y - 10.0f) ctrl.underground_time += step;
+	else if (in.pod_pos.y > in.surface_y - 1.0f) ctrl.underground_time = 0.0f;
+
+	// 1. Distant sky spectacle (Rocket Launch, Fireworks, Meteor) — high-priority delayed look-at!
+	if (in.sky_event_just_happened) {
+		ctrl.active_event_kind = in.sky_event_kind;
+		if (in.sky_event_kind == static_cast<int>(SkyEventKind::Rocket)) {
+			schedule(static_cast<int>(CuteSunMode::CuriousTilt), 0.55f, 4.6f, 2, true);
+		} else if (in.sky_event_kind == static_cast<int>(SkyEventKind::Fireworks)) {
+			schedule(static_cast<int>(CuteSunMode::SurprisedOoh), 0.40f, 3.2f, 2, true);
+		} else if (in.sky_event_kind == static_cast<int>(SkyEventKind::Meteor)) {
+			schedule(static_cast<int>(CuteSunMode::SurprisedOoh), 0.30f, 2.3f, 2, true);
+		}
+	}
+	// Firework awe transitions smoothly into joyful '^ ^' happy squint mid-bloom!
+	if (ctrl.target_kind == 2 && ctrl.active_event_kind == static_cast<int>(SkyEventKind::Fireworks) &&
+	    ctrl.mode == static_cast<int>(CuteSunMode::SurprisedOoh) && ctrl.reaction_elapsed > 1.25f) {
+		ctrl.mode = static_cast<int>(CuteSunMode::HappySquint);
+	}
+	// Rocket curiosity shifts into wide-eyed wonder as it climbs high
+	if (ctrl.target_kind == 2 && ctrl.active_event_kind == static_cast<int>(SkyEventKind::Rocket) &&
+	    ctrl.mode == static_cast<int>(CuteSunMode::CuriousTilt) && ctrl.reaction_elapsed > 1.8f) {
+		ctrl.mode = static_cast<int>(CuteSunMode::SurprisedOoh);
+	}
+
+	// 2. Pod-triggered reactions (all use natural 0.25..0.45 s reaction delays)
+	if (in.pod_hard_impact > 12.0f && in.pod_pos.y > in.surface_y - 4.0f && ctrl.react_cooldown <= 0.0f) {
+		schedule(static_cast<int>(CuteSunMode::Wince), 0.25f, 1.9f, 1, true);
+		ctrl.react_cooldown = 3.0f;
+	} else if (emerged_from_deep) {
+		const int greet = (next_unit() < 0.5f)
+			? static_cast<int>(CuteSunMode::PlayfulWink)
+			: static_cast<int>(CuteSunMode::HappySquint);
+		schedule(greet, 0.45f, 2.6f, 1, true);
+		ctrl.react_cooldown = 3.5f;
+	} else {
+		const bool excited = (in.pod_pos.y > in.surface_y + 4.5f) ||
+		                     (Length(in.pod_vel) > 6.5f) ||
+		                     in.pod_digging_surface;
+		if (excited && ctrl.react_cooldown <= 0.0f && !ctrl.has_pending &&
+		    (ctrl.mode == static_cast<int>(CuteSunMode::IdleSmile) || ctrl.mode == static_cast<int>(CuteSunMode::LookAround))) {
+			const int pick = (next_unit() < 0.55f)
+				? static_cast<int>(CuteSunMode::SurprisedOoh)
+				: static_cast<int>(CuteSunMode::CuriousTilt);
+			schedule(pick, 0.40f, 2.5f + 1.0f * next_unit(), 1, false);
+			ctrl.react_cooldown = 3.5f;
+		}
+	}
+
+	// Fire delayed reaction once its notice timer expires
+	if (ctrl.has_pending) {
+		ctrl.pending_delay -= step;
+		if (ctrl.pending_delay <= 0.0f) {
+			ctrl.has_pending = false;
+			ctrl.mode = ctrl.pending_mode;
+			ctrl.mode_timer = ctrl.pending_duration;
+			ctrl.target_kind = ctrl.pending_target_kind;
+			ctrl.reacting_to_pod = (ctrl.target_kind == 1);
+			ctrl.reaction_elapsed = 0.0f;
+			ctrl.look_x = (next_unit() * 2.0f - 1.0f) * 0.85f;
+			ctrl.look_y = (next_unit() * 2.0f - 1.0f) * 0.55f;
+		}
+	}
+
+	// Cozy dawn/sunset window
+	const bool is_cozy_hour = (in.time_of_day >= 5.6f && in.time_of_day <= 6.5f) ||
+	                          (in.time_of_day >= 17.2f && in.time_of_day <= 18.3f);
+
+	// Random spontaneous ambient reaction state machine (does NOT track pod)
+	if (!ctrl.has_pending && ctrl.mode_timer <= 0.0f) {
+		ctrl.target_kind = 0;
 		ctrl.reacting_to_pod = false;
+		ctrl.active_event_kind = 0;
 		if (ctrl.mode != static_cast<int>(CuteSunMode::IdleSmile)) {
 			ctrl.mode = static_cast<int>(CuteSunMode::IdleSmile);
 			ctrl.mode_timer = 2.6f + 2.6f * next_unit();
 		} else {
-			ctrl.mode = 1 + static_cast<int>(next_unit() * 5.0f) % 5;
+			if (is_cozy_hour && next_unit() < 0.35f) {
+				ctrl.mode = static_cast<int>(CuteSunMode::Sleepy);
+			} else {
+				// Pick among CuriousTilt, PlayfulWink, HappySquint, LookAround, SurprisedOoh, Wince (cloud sneeze!)
+				ctrl.mode = 1 + static_cast<int>(next_unit() * 6.0f) % 6;
+			}
 			ctrl.tilt_sign = (next_unit() < 0.5f) ? -1.0f : 1.0f;
 			ctrl.look_x = (next_unit() * 2.0f - 1.0f) * 0.85f;
 			ctrl.look_y = (next_unit() * 2.0f - 1.0f) * 0.55f;
@@ -806,18 +1166,18 @@ void UpdateCuteSun(CuteSunController& ctrl, float dt, const Vec3f& sun_pos, floa
 		}
 	}
 
-	// Calm ambient baseline (independent of pod position unless actively reacting to the pod)
+	// Calm ambient baseline (independent of pod/event unless actively reacting)
 	float t_gx = 0.0f;
 	float t_gy = -0.05f;
 	float t_yaw = 0.04f * std::sin(ctrl.anim_time * 0.35f);
 	float t_pitch = 0.02f * std::sin(ctrl.anim_time * 0.25f);
 	float t_roll = 0.04f * std::sin(ctrl.anim_time * 0.7f);
-	float t_bl = 0.0f;
-	float t_br = 0.0f;
+	float t_bl = is_cozy_hour ? 0.30f : 0.0f;
+	float t_br = is_cozy_hour ? 0.30f : 0.0f;
 	float t_smile = 0.15f;
 	float t_mo = 0.0f;
 	float t_brow = 0.0f;
-	float t_blush = 0.15f;
+	float t_blush = is_cozy_hour ? 0.42f : 0.15f;
 
 	switch (static_cast<CuteSunMode>(ctrl.mode)) {
 	case CuteSunMode::IdleSmile:
@@ -862,24 +1222,51 @@ void UpdateCuteSun(CuteSunController& ctrl, float dt, const Vec3f& sun_pos, floa
 		t_brow = -1.0f;
 		t_blush = 0.70f;
 		break;
+	case CuteSunMode::Wince:
+		// Squeezed '> <' eyes + tiny 'o' mouth + head tilt & ray puff (crash wince / sunny sneeze!)
+		t_pitch = (ctrl.target_kind == 1) ? -0.05f : 0.14f;
+		t_roll = 0.16f * ctrl.tilt_sign;
+		t_bl = 1.95f;
+		t_br = 1.95f;
+		t_smile = 0.0f;
+		t_mo = 0.65f;
+		t_brow = -0.8f;
+		t_blush = 0.95f;
+		break;
+	case CuteSunMode::Sleepy:
+		// Cozy half-lidded yawn / doze
+		t_pitch = -0.08f + 0.04f * std::sin(ctrl.anim_time * 1.4f);
+		t_roll = 0.12f * std::sin(ctrl.anim_time * 0.6f);
+		t_bl = 0.68f;
+		t_br = 0.68f;
+		t_smile = 0.0f;
+		t_mo = 0.80f;
+		t_brow = -0.25f;
+		t_blush = 0.55f;
+		break;
 	}
 
-	// Only turn face directly along dir(pod.pos - sun.pos) when actively reacting to it
-	if (ctrl.reacting_to_pod) {
-		const Vec3f to_pod = SafeNormalize(pod_pos - sun_pos, Vec3f(0.0f, 0.0f, 1.0f));
+	// Turn face directly toward active look-at target (1 = pod exact dir, 2 = distant sky spectacle)
+	if (ctrl.target_kind == 1) {
+		const Vec3f to_pod = SafeNormalize(in.pod_pos - in.sun_pos, Vec3f(0.0f, 0.0f, 1.0f));
 		t_yaw   = std::atan2(to_pod.x, std::max(to_pod.z, 1e-4f));
 		t_pitch = std::asin(std::clamp(to_pod.y, -0.95f, 0.95f));
-		// Eyes lead the head slightly while turning, then lock straight onto the pod
 		t_gx    = std::clamp((t_yaw - ctrl.yaw) * 2.5f, -0.75f, 0.75f);
 		t_gy    = std::clamp((t_pitch - ctrl.pitch) * 2.5f, -0.65f, 0.65f);
+	} else if (ctrl.target_kind == 2 && in.sky_event_active) {
+		const Vec3f to_ev = SafeNormalize(in.sky_event_pos - in.sun_pos, Vec3f(0.0f, 0.0f, 1.0f));
+		t_yaw   = std::clamp(std::atan2(to_ev.x, std::max(to_ev.z, 1e-4f)), -0.62f, 0.62f);
+		t_pitch = std::clamp(std::asin(std::clamp(to_ev.y, -0.95f, 0.95f)), -0.46f, 0.42f);
+		t_gx    = std::clamp((t_yaw - ctrl.yaw) * 2.8f, -0.82f, 0.82f);
+		t_gy    = std::clamp((t_pitch - ctrl.pitch) * 2.8f, -0.65f, 0.65f);
 	}
 
-	// Overlay natural blink on open eyes
+	// Overlay natural blink on open eyes (never overrides happy '^' or wince '> <')
 	if (ctrl.blink_phase > 0.0f) {
 		const float u = 1.0f - (ctrl.blink_phase / 0.18f);
 		const float b_amt = std::sin(u * 3.14159265f);
-		if (t_bl >= 0.0f) t_bl = std::max(t_bl, b_amt);
-		if (t_br >= 0.0f) t_br = std::max(t_br, b_amt);
+		if (t_bl >= 0.0f && t_bl < 1.0f) t_bl = std::max(t_bl, b_amt);
+		if (t_br >= 0.0f && t_br < 1.0f) t_br = std::max(t_br, b_amt);
 	}
 
 	const float k_pose = 1.0f - std::exp(-step * 5.0f);
@@ -905,7 +1292,7 @@ void SyncCuteSunToSky(const CuteSunController& ctrl, SkyState& s) {
 }
 
 void ApplyCuteSunPreset(SkyState& s, int preset_id) {
-	switch (static_cast<CuteSunMode>(std::clamp(preset_id, 0, 5))) {
+	switch (static_cast<CuteSunMode>(std::clamp(preset_id, 0, 7))) {
 	case CuteSunMode::IdleSmile:
 		s.sun_pose = Vec4f(0.0f, 0.0f, 0.0f, 0.5f);
 		s.sun_eyes = Vec4f(0.0f, -0.1f, 0.0f, 0.0f);
@@ -935,6 +1322,16 @@ void ApplyCuteSunPreset(SkyState& s, int preset_id) {
 		s.sun_pose = Vec4f(0.0f, 0.10f, 0.06f, 3.8f);
 		s.sun_eyes = Vec4f(0.0f, 0.15f, 0.0f, 0.0f);
 		s.sun_face = Vec4f(0.0f, 1.0f, -1.0f, 0.72f);
+		break;
+	case CuteSunMode::Wince:
+		s.sun_pose = Vec4f(0.0f, 0.10f, 0.16f, 4.2f);
+		s.sun_eyes = Vec4f(0.0f, 0.0f, 1.95f, 1.95f);
+		s.sun_face = Vec4f(0.0f, 0.65f, -0.80f, 0.95f);
+		break;
+	case CuteSunMode::Sleepy:
+		s.sun_pose = Vec4f(0.0f, -0.06f, 0.10f, 4.8f);
+		s.sun_eyes = Vec4f(0.0f, -0.15f, 0.68f, 0.68f);
+		s.sun_face = Vec4f(0.0f, 0.80f, -0.25f, 0.55f);
 		break;
 	}
 }

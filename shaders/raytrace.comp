@@ -74,6 +74,8 @@ uniform vec4  u_sky_sun_sphere; // (x, y, z, radius); w <= 0 hides cute sun
 uniform vec4  u_sky_sun_pose;   // (head_yaw, head_pitch, head_roll, anim_time)
 uniform vec4  u_sky_sun_eyes;   // (gaze_x, gaze_y, blink_l, blink_r)
 uniform vec4  u_sky_sun_face;   // (mouth_smile, mouth_o, brow_asym, blush_perk)
+uniform vec4  u_sky_event_a;    // (x, y, z, progress); progress <= 0 hides event
+uniform vec4  u_sky_event_b;    // (aux_x, aux_y, kind, seed); 1=Rocket, 2=Fireworks, 3=Meteor
 
 struct Ray {
 	int   pre_obj, obj;
@@ -622,6 +624,14 @@ float SkyCuteSdEllipse(in float px, in float py, in float rx, in float ry) {
 	return (sqrt(nx * nx + ny * ny) - 1.0f) * min(rx, ry);
 }
 
+float SkyCuteSdSegment(in float px, in float py, in float ax, in float ay, in float bx, in float by) {
+	float pax = px - ax, pay = py - ay;
+	float bax = bx - ax, bay = by - ay;
+	float h = clamp((pax * bax + pay * bay) / max(bax * bax + bay * bay, 1e-8f), 0.0f, 1.0f);
+	float dx = pax - bax * h, dy = pay - bay * h;
+	return sqrt(dx * dx + dy * dy);
+}
+
 float SkyCuteSdParabolaArc(in float px, in float py, in float half_w, in float k) {
 	float cx = clamp(px, -half_w, half_w);
 	float cy = k * cx * cx;
@@ -741,6 +751,7 @@ void SkyEvalCuteSun(in vec3 o, in vec3 d, inout vec3 col, out float sun_mask) {
 					float ey = 0.10f;
 					float b_val = (side == 0) ? blink_l : blink_r;
 					float happy_w = clamp(-b_val, 0.0f, 1.0f);
+					float wince_w = clamp(b_val - 1.0f, 0.0f, 1.0f);
 					float squish = clamp(b_val, 0.0f, 1.0f);
 
 					if (happy_w > 0.01f) {
@@ -750,7 +761,13 @@ void SkyEvalCuteSun(in vec3 o, in vec3 d, inout vec3 col, out float sun_mask) {
 						float arc_m = smoothstep(aa, -aa, arc_d);
 						sc = mix(sc, ink, arc_m * happy_w);
 					}
-					float open_w = 1.0f - happy_w;
+					if (wince_w > 0.01f) {
+						float sgn = (side == 0) ? 1.0f : -1.0f;
+						float d1 = SkyCuteSdSegment(fx, fy, ex - sgn * 0.075f, ey + 0.055f, ex + sgn * 0.055f, ey);
+						float d2 = SkyCuteSdSegment(fx, fy, ex + sgn * 0.055f, ey, ex - sgn * 0.075f, ey - 0.055f);
+						sc = mix(sc, ink, smoothstep(aa, -aa, min(d1, d2) - 0.022f) * wince_w);
+					}
+					float open_w = (1.0f - happy_w) * (1.0f - wince_w);
 					if (open_w > 0.01f) {
 						float ox = fx - (ex + gx);
 						float oy = fy - (ey + gy);
@@ -830,6 +847,116 @@ void SkyEvalCuteSun(in vec3 o, in vec3 d, inout vec3 col, out float sun_mask) {
 	}
 }
 
+void SkyEvalEvent(in vec3 o, in vec3 d, inout vec3 col) {
+	float u = u_sky_event_a.w;
+	int kind = int(u_sky_event_b.z + 0.5f);
+	if (u <= 0.0f || kind <= 0 || d.z >= -1e-4f) return;
+
+	float t = (u_sky_event_a.z - o.z) / d.z;
+	if (t <= 0.0f) return;
+	float px = o.x + d.x * t, py = o.y + d.y * t;
+	float hx = u_sky_event_a.x, hy = u_sky_event_a.y;
+	float aux_x = u_sky_event_b.x, aux_y = u_sky_event_b.y, seed = u_sky_event_b.w;
+	float rx = px - hx, ry = py - hy;
+
+	if (kind == 1) {
+		float alen = max(sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6f);
+		float ax = aux_x / alen, ay = aux_y / alen;
+		float along = rx * ax + ry * ay;
+		float across = -rx * ay + ry * ax;
+		if (along > 110.0f || along < -460.0f || abs(across) > 115.0f) return;
+		float vis = smoothstep(0.0f, 0.06f, u) * (1.0f - smoothstep(0.88f, 1.0f, u));
+		if (along < -6.0f) {
+			float back = -along - 6.0f;
+			float puff_n = SkyNoise1(back * 0.045f + seed * 3.1f) * 2.0f - 1.0f;
+			float puff_w = SkyNoise1(back * 0.085f + seed * 7.3f);
+			float hw = 5.5f + back * 0.055f + puff_w * 4.5f;
+			float dc = abs(across - puff_n * (1.8f + back * 0.015f));
+			float smoke = smoothstep(hw + 4.0f, hw * 0.25f, dc) * exp(-back * 0.0045f) * smoothstep(440.0f, 240.0f, back);
+			vec3 sc = mix(u_sky_cloud_color * 1.08f, vec3(1.0f, 0.80f, 0.48f), exp(-back * 0.032f));
+			col = mix(col, sc, clamp(smoke * 0.90f, 0.0f, 1.0f) * vis);
+		}
+		if (along >= -58.0f && along <= -4.0f) {
+			float fl_len = smoothstep(-58.0f, -16.0f, along) * smoothstep(-4.0f, -10.0f, along);
+			float flick = 0.85f + 0.15f * sin(u * 140.0f + along * 0.5f);
+			float fl_w = exp(-abs(across) / (5.5f * flick));
+			float core = exp(-abs(across) / 2.6f) * smoothstep(-32.0f, -10.0f, along);
+			col += (vec3(1.0f, 0.52f, 0.12f) * (fl_w * fl_len * 1.55f) + vec3(1.0f, 0.96f, 0.72f) * (core * fl_len * 1.45f)) * vis;
+		}
+		float hdist_r = sqrt(along * along + across * across);
+		col += vec3(1.0f, 0.78f, 0.42f) * (exp(-hdist_r * 0.035f) * smoothstep(100.0f, 30.0f, hdist_r) * 0.35f * vis);
+		if (along >= -12.0f && along <= 22.0f && abs(across) <= 13.0f) {
+			float bhw = (along > 6.0f) ? (5.2f * (1.0f - clamp((along - 6.0f) / 15.0f, 0.0f, 1.0f))) : 5.2f;
+			float bm = smoothstep(bhw + 1.2f, bhw - 0.8f, abs(across)) * smoothstep(-12.0f, -9.5f, along) * smoothstep(22.0f, 19.5f, along);
+			float fhw = 5.0f + 7.5f * clamp((-along - 3.0f) / 8.0f, 0.0f, 1.0f);
+			float fm = (along >= -12.0f && along <= -2.0f) ? (smoothstep(fhw + 1.2f, fhw - 0.8f, abs(across)) * smoothstep(-12.0f, -10.5f, along)) : 0.0f;
+			vec3 hc = (along > 6.0f) ? vec3(0.92f, 0.24f, 0.20f) : (vec3(0.94f, 0.95f, 0.98f) * (0.85f + 0.15f * (1.0f - abs(across) / 5.5f)));
+			col = mix(col, vec3(0.88f, 0.22f, 0.18f), fm * vis);
+			col = mix(col, hc, bm * vis);
+		}
+		return;
+	}
+	if (kind == 2) {
+		if (u < 0.35f) {
+			float au = u / 0.35f;
+			float sx = hx - aux_x * (1.0f - au), sy = hy - aux_y * (1.0f - au);
+			float alen = max(sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6f);
+			float ax = aux_x / alen, ay = aux_y / alen;
+			float srx = px - sx, sry = py - sy;
+			float along = srx * ax + sry * ay, across = -srx * ay + sry * ax;
+			col += vec3(1.0f, 0.90f, 0.56f) * (exp(-sqrt(srx * srx + sry * sry) * 0.11f) * 1.6f);
+			if (along < 0.0f && along > -130.0f && abs(across) < 10.0f) {
+				col += vec3(1.0f, 0.72f, 0.32f) * (exp(along * 0.022f) * exp(-abs(across) / 2.8f) * 0.95f);
+			}
+			return;
+		}
+		float bu = clamp((u - 0.35f) / 0.65f, 0.0f, 1.0f);
+		float rdist = sqrt(rx * rx + ry * ry);
+		if (rdist > 205.0f) return;
+		float fade = 1.0f - smoothstep(0.60f, 1.0f, bu);
+		col += vec3(1.0f, 0.96f, 0.80f) * (exp(-bu * 8.5f) * exp(-rdist * 0.032f) * 1.85f);
+		int pal = int(seed * 3.0f) % 3;
+		vec3 ca = (pal == 0) ? vec3(1.0f, 0.86f, 0.25f) : ((pal == 1) ? vec3(0.28f, 0.92f, 1.0f) : vec3(1.0f, 0.38f, 0.56f));
+		vec3 cb = (pal == 0) ? vec3(1.0f, 0.34f, 0.26f) : ((pal == 1) ? vec3(1.0f, 0.36f, 0.88f) : vec3(0.45f, 1.0f, 0.68f));
+		float radius = 148.0f * pow(bu, 0.58f), droop = 48.0f * bu * bu;
+		int sb = int(seed * 53.0f);
+		vec3 acc = vec3(0.0f);
+		for (int k = 0; k < 16; ++k) {
+			float ang = (float(k) / 16.0f) * 6.2831853f + (SkyHash1(sb + k * 7) - 0.5f) * 0.16f;
+			float spd = 0.72f + 0.42f * SkyHash1(sb + k * 13 + 3);
+			float dk = cos(ang), dyk = sin(ang);
+			float ex = dk * radius * spd, ey = dyk * radius * spd - droop * spd;
+			float tx = dk * radius * spd * 0.58f, ty = dyk * radius * spd * 0.58f - droop * spd * 0.45f;
+			float hd = sqrt((rx - ex) * (rx - ex) + (ry - ey) * (ry - ey));
+			float sdl = SkyCuteSdSegment(rx, ry, tx, ty, ex, ey);
+			float tw = 0.78f + 0.22f * sin(bu * 36.0f + float(k) * 2.3f);
+			acc += ((k % 2 == 0) ? ca : cb) * (exp(-hd * 0.14f) * 1.35f * tw + exp(-sdl * 0.22f) * 0.52f);
+		}
+		col += acc * fade;
+		return;
+	}
+	if (kind == 3) {
+		float alen = max(sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6f);
+		float ax = aux_x / alen, ay = aux_y / alen;
+		float along = rx * ax + ry * ay, across = -rx * ay + ry * ax;
+		if (along > 120.0f || along < -380.0f || abs(across) > 120.0f) return;
+		float vis = smoothstep(0.0f, 0.10f, u) * (1.0f - smoothstep(0.78f, 1.0f, u));
+		float hdist = sqrt(along * along + across * across);
+		float hfade = smoothstep(115.0f, 28.0f, hdist);
+		col += (vec3(0.88f, 0.98f, 1.0f) * (exp(-hdist * 0.10f) * 2.4f) + vec3(1.0f, 0.68f, 0.25f) * (exp(-hdist * 0.042f) * 0.95f)) * hfade * vis;
+		if (along < 4.0f) {
+			float back = max(-along, 0.0f);
+			float taper = max(1.0f - back / 360.0f, 0.12f);
+			float tfade = smoothstep(375.0f, 240.0f, back) * smoothstep(115.0f, 40.0f, abs(across));
+			float core = exp(-abs(across) / (3.8f * taper)) * exp(-back * 0.0085f);
+			float halo = exp(-abs(across) / (11.5f * taper)) * exp(-back * 0.011f);
+			float ember = smoothstep(0.65f, 0.95f, SkyNoise2(back * 0.09f + seed * 5.0f, across * 0.18f)) * exp(-abs(across) / (15.0f * taper)) * exp(-back * 0.009f);
+			vec3 tc = mix(vec3(0.70f, 0.94f, 1.0f), vec3(1.0f, 0.54f, 0.18f), clamp(back / 190.0f, 0.0f, 1.0f));
+			col += (tc * (core * 1.45f + halo * 0.55f) + vec3(1.0f, 0.85f, 0.42f) * (ember * 0.75f)) * tfade * vis;
+		}
+	}
+}
+
 vec3 SkyDomeColor(in vec3 o, in vec3 d) {
 	float up_y = max(d.y, 0.0f);
 	vec3 col = mix(u_sky_horizon, u_sky_zenith, smoothstep(0.0f, 1.0f, pow(up_y, 0.46f)));
@@ -844,6 +971,7 @@ vec3 SkyDomeColor(in vec3 o, in vec3 d) {
 	} else {
 		col += u_sky_sun_tint * (sun_vis * 5.5f * smoothstep(0.99945f, 0.99972f, sd));
 	}
+	SkyEvalEvent(o, d, col);
 
 	const float night = u_sky_params.x;
 	if (night > 0.01f && d.y > 0.0f) {

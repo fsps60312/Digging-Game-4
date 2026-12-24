@@ -37,7 +37,9 @@ function createSkyState() {
     sun_sphere: [707.0, 484.0, -2600.0, 0.0],
     sun_pose: [0.0, 0.0, 0.0, 0.0],
     sun_eyes: [0.0, 0.0, 0.0, 0.0],
-    sun_face: [0.15, 0.0, 0.0, 0.15]
+    sun_face: [0.15, 0.0, 0.0, 0.15],
+    sky_event_a: [0.0, 0.0, -1600.0, 0.0],
+    sky_event_b: [0.0, 1.0, 0.0, 0.0]
   };
   updateTimeOfDay(s, 15.0);
   return s;
@@ -92,6 +94,92 @@ function skyPcg32(v) {
   return ((w >>> 22) ^ w) >>> 0;
 }
 
+function createSkyEventController() {
+  return {
+    kind: 0, age: 0.0, duration: 0.0, cooldown: 10.0,
+    start_pos: [0, 0, -1600], end_pos: [0, 0, -1600],
+    seed: 1.0, reaction_notified: false, rng_state: 0x2468ACE1
+  };
+}
+
+function triggerSkyEvent(ev, kind, surfaceY, sunX) {
+  const nextUnit = () => {
+    ev.rng_state = skyPcg32((ev.rng_state + 0x9E3779B9) >>> 0);
+    return ev.rng_state / 4294967296.0;
+  };
+  ev.kind = kind | 0;
+  ev.age = 0.0;
+  ev.reaction_notified = false;
+  ev.seed = 1.0 + 10.0 * nextUnit();
+  const side = sunX >= 0.0 ? -1.0 : 1.0;
+  if (ev.kind === 1) {
+    ev.duration = 6.5;
+    ev.start_pos = [side * (340.0 + 140.0 * nextUnit()), surfaceY + 115.0, -1600.0];
+    ev.end_pos   = [ev.start_pos[0] - side * (160.0 + 80.0 * nextUnit()), surfaceY + 520.0, -1600.0];
+  } else if (ev.kind === 2) {
+    ev.duration = 4.6;
+    ev.end_pos   = [side * (300.0 + 120.0 * nextUnit()), surfaceY + 315.0 + 40.0 * nextUnit(), -1500.0];
+    ev.start_pos = [ev.end_pos[0] + (nextUnit() * 2.0 - 1.0) * 60.0, surfaceY + 85.0, -1500.0];
+  } else if (ev.kind === 3) {
+    ev.duration = 2.6;
+    ev.start_pos = [side * (680.0 + 140.0 * nextUnit()), surfaceY + 560.0, -1800.0];
+    ev.end_pos   = [side * (110.0 + 90.0 * nextUnit()), surfaceY + 260.0, -1800.0];
+  } else {
+    ev.duration = 0.0;
+  }
+}
+
+function updateSkyEvent(ev, dt, surfaceY, sunX) {
+  const nextUnit = () => {
+    ev.rng_state = skyPcg32((ev.rng_state + 0x9E3779B9) >>> 0);
+    return ev.rng_state / 4294967296.0;
+  };
+  const step = clamp(dt, 0.0, 0.1);
+  if (ev.kind === 0) {
+    ev.cooldown -= step;
+    if (ev.cooldown <= 0.0) {
+      triggerSkyEvent(ev, 1 + (Math.floor(nextUnit() * 3.0) % 3), surfaceY, sunX);
+      ev.cooldown = 16.0 + 18.0 * nextUnit();
+    }
+    return false;
+  }
+  ev.age += step;
+  const u = ev.duration > 1e-4 ? ev.age / ev.duration : 1.0;
+  let fired = false;
+  if (!ev.reaction_notified) {
+    if (ev.kind === 2) {
+      if (u >= 0.35) { ev.reaction_notified = true; fired = true; }
+    } else if (u >= 0.04) {
+      ev.reaction_notified = true; fired = true;
+    }
+  }
+  if (ev.age >= ev.duration) {
+    ev.kind = 0; ev.age = 0.0; ev.duration = 0.0; ev.reaction_notified = false;
+  }
+  return fired;
+}
+
+function syncSkyEventToSky(ev, sky) {
+  if (ev.kind === 0 || ev.duration <= 1e-4) {
+    sky.sky_event_a = [0.0, 0.0, -1600.0, 0.0];
+    sky.sky_event_b = [0.0, 1.0, 0.0, 0.0];
+    return [0.0, 0.0, -1600.0];
+  }
+  const u = clamp(ev.age / ev.duration, 0.0, 1.0);
+  const dx = ev.end_pos[0] - ev.start_pos[0];
+  const dy = ev.end_pos[1] - ev.start_pos[1];
+  if (ev.kind === 2) {
+    sky.sky_event_a = [ev.end_pos[0], ev.end_pos[1], ev.end_pos[2], u];
+    sky.sky_event_b = [dx, dy, 2.0, ev.seed];
+    const au = clamp(u / 0.35, 0.0, 1.0);
+    return [ev.start_pos[0] + dx * au, ev.start_pos[1] + dy * au, ev.end_pos[2]];
+  }
+  const head = [ev.start_pos[0] + dx * u, ev.start_pos[1] + dy * u, ev.start_pos[2] + (ev.end_pos[2] - ev.start_pos[2]) * u];
+  sky.sky_event_a = [head[0], head[1], head[2], u];
+  sky.sky_event_b = [dx, dy, ev.kind, ev.seed];
+  return head;
+}
+
 function createCuteSunController() {
   return {
     anim_time: 0.0,
@@ -104,6 +192,16 @@ function createCuteSunController() {
     look_x: 0.0,
     look_y: 0.0,
     reacting_to_pod: false,
+    has_pending: false,
+    pending_delay: 0.0,
+    pending_mode: 0,
+    pending_duration: 2.4,
+    pending_target_kind: 0,
+    target_kind: 0,
+    reaction_elapsed: 0.0,
+    underground_time: 0.0,
+    prev_time_of_day: -1.0,
+    active_event_kind: 0,
     rng_state: 0x51A7F00D,
     yaw: 0.0, pitch: 0.0, roll: 0.0,
     gaze_x: 0.0, gaze_y: 0.0, blink_l: 0.0, blink_r: 0.0,
@@ -111,7 +209,7 @@ function createCuteSunController() {
   };
 }
 
-function updateCuteSun(ctrl, sky, dt, podPos, podVel, excitingEvent) {
+function updateCuteSun(ctrl, sky, dt, podPos, podVel, excitingEvent, extra) {
   const nextUnit = () => {
     ctrl.rng_state = skyPcg32((ctrl.rng_state + 0x9E3779B9) >>> 0);
     return ctrl.rng_state / 4294967296.0;
@@ -120,32 +218,101 @@ function updateCuteSun(ctrl, sky, dt, podPos, podVel, excitingEvent) {
   ctrl.anim_time += step;
   ctrl.mode_timer -= step;
   ctrl.blink_timer -= step;
+  ctrl.reaction_elapsed += step;
   ctrl.react_cooldown = Math.max(0.0, ctrl.react_cooldown - step);
   if (ctrl.blink_phase > 0.0) ctrl.blink_phase = Math.max(0.0, ctrl.blink_phase - step);
+
+  const schedule = (mode, delay, duration, targetKind, priority) => {
+    const idleOk = (ctrl.mode === 0) || (ctrl.mode === 4) || (ctrl.mode === 7);
+    if (priority || (!ctrl.has_pending && idleOk)) {
+      ctrl.has_pending = true;
+      ctrl.pending_delay = delay;
+      ctrl.pending_mode = mode;
+      ctrl.pending_duration = duration;
+      ctrl.pending_target_kind = targetKind;
+      ctrl.tilt_sign = nextUnit() < 0.5 ? -1.0 : 1.0;
+    }
+  };
 
   if (ctrl.blink_timer <= 0.0) {
     ctrl.blink_phase = 0.18;
     ctrl.blink_timer = 2.6 + 2.6 * nextUnit();
   }
 
-  const speed = Math.hypot(podVel[0], podVel[1], podVel[2] || 0);
-  const excited = (podPos[1] > sky.surface_y + 4.5) || (speed > 6.5) || excitingEvent;
-  const canInterrupt = (ctrl.mode === 0) || (ctrl.mode === 4);
-  if (excited && ctrl.react_cooldown <= 0.0 && canInterrupt) {
-    ctrl.mode = nextUnit() < 0.60 ? 5 : 1;
-    ctrl.reacting_to_pod = true;
-    ctrl.tilt_sign = nextUnit() < 0.5 ? -1.0 : 1.0;
-    ctrl.mode_timer = 2.4 + 1.2 * nextUnit();
-    ctrl.react_cooldown = 3.0;
+  let timeDeltaH = 0.0;
+  if (ctrl.prev_time_of_day >= 0.0) {
+    timeDeltaH = sky.time_of_day - ctrl.prev_time_of_day;
+    if (timeDeltaH > 12.0) timeDeltaH -= 24.0;
+    if (timeDeltaH < -12.0) timeDeltaH += 24.0;
+  }
+  ctrl.prev_time_of_day = sky.time_of_day;
+  if (step > 1e-4 && Math.abs(timeDeltaH) > 1.2 * step && ctrl.react_cooldown <= 0.0) {
+    schedule(5, 0.15, 1.4, 0, true);
+    ctrl.react_cooldown = 1.8;
   }
 
-  if (ctrl.mode_timer <= 0.0) {
+  const emergedFromDeep = (ctrl.underground_time > 4.0) && (podPos[1] > sky.surface_y - 1.0);
+  if (podPos[1] < sky.surface_y - 10.0) ctrl.underground_time += step;
+  else if (podPos[1] > sky.surface_y - 1.0) ctrl.underground_time = 0.0;
+
+  const hardImpact = (extra && extra.hardImpact) || 0.0;
+  const evActive = !!(extra && extra.evActive);
+  const evKind = (extra && extra.evKind) || 0;
+  const evPos = (extra && extra.evPos) || [0, 0, -1600];
+  const evJust = !!(extra && extra.evJust);
+
+  if (evJust) {
+    ctrl.active_event_kind = evKind;
+    if (evKind === 1) schedule(1, 0.55, 4.6, 2, true);
+    else if (evKind === 2) schedule(5, 0.40, 3.2, 2, true);
+    else if (evKind === 3) schedule(5, 0.30, 2.3, 2, true);
+  }
+  if (ctrl.target_kind === 2 && ctrl.active_event_kind === 2 && ctrl.mode === 5 && ctrl.reaction_elapsed > 1.25) {
+    ctrl.mode = 3;
+  }
+  if (ctrl.target_kind === 2 && ctrl.active_event_kind === 1 && ctrl.mode === 1 && ctrl.reaction_elapsed > 1.8) {
+    ctrl.mode = 5;
+  }
+
+  if (hardImpact > 12.0 && podPos[1] > sky.surface_y - 4.0 && ctrl.react_cooldown <= 0.0) {
+    schedule(6, 0.25, 1.9, 1, true);
+    ctrl.react_cooldown = 3.0;
+  } else if (emergedFromDeep) {
+    schedule(nextUnit() < 0.5 ? 2 : 3, 0.45, 2.6, 1, true);
+    ctrl.react_cooldown = 3.5;
+  } else {
+    const speed = Math.hypot(podVel[0], podVel[1], podVel[2] || 0);
+    const excited = (podPos[1] > sky.surface_y + 4.5) || (speed > 6.5) || excitingEvent;
+    if (excited && ctrl.react_cooldown <= 0.0 && !ctrl.has_pending && (ctrl.mode === 0 || ctrl.mode === 4)) {
+      schedule(nextUnit() < 0.55 ? 5 : 1, 0.40, 2.5 + 1.0 * nextUnit(), 1, false);
+      ctrl.react_cooldown = 3.5;
+    }
+  }
+
+  if (ctrl.has_pending) {
+    ctrl.pending_delay -= step;
+    if (ctrl.pending_delay <= 0.0) {
+      ctrl.has_pending = false;
+      ctrl.mode = ctrl.pending_mode;
+      ctrl.mode_timer = ctrl.pending_duration;
+      ctrl.target_kind = ctrl.pending_target_kind;
+      ctrl.reacting_to_pod = (ctrl.target_kind === 1);
+      ctrl.reaction_elapsed = 0.0;
+      ctrl.look_x = (nextUnit() * 2.0 - 1.0) * 0.85;
+      ctrl.look_y = (nextUnit() * 2.0 - 1.0) * 0.55;
+    }
+  }
+
+  const isCozy = (sky.time_of_day >= 5.6 && sky.time_of_day <= 6.5) || (sky.time_of_day >= 17.2 && sky.time_of_day <= 18.3);
+  if (!ctrl.has_pending && ctrl.mode_timer <= 0.0) {
+    ctrl.target_kind = 0;
     ctrl.reacting_to_pod = false;
+    ctrl.active_event_kind = 0;
     if (ctrl.mode !== 0) {
       ctrl.mode = 0;
       ctrl.mode_timer = 2.6 + 2.6 * nextUnit();
     } else {
-      ctrl.mode = 1 + (Math.floor(nextUnit() * 5.0) % 5);
+      ctrl.mode = (isCozy && nextUnit() < 0.35) ? 7 : (1 + (Math.floor(nextUnit() * 6.0) % 6));
       ctrl.tilt_sign = nextUnit() < 0.5 ? -1.0 : 1.0;
       ctrl.look_x = (nextUnit() * 2.0 - 1.0) * 0.85;
       ctrl.look_y = (nextUnit() * 2.0 - 1.0) * 0.55;
@@ -153,13 +320,12 @@ function updateCuteSun(ctrl, sky, dt, podPos, podVel, excitingEvent) {
     }
   }
 
-  // Calm ambient baseline (independent of pod position unless actively reacting to the pod)
-  let tGx = 0.0;
-  let tGy = -0.05;
+  let tGx = 0.0, tGy = -0.05;
   let tYaw = 0.04 * Math.sin(ctrl.anim_time * 0.35);
   let tPitch = 0.02 * Math.sin(ctrl.anim_time * 0.25);
   let tRoll = 0.04 * Math.sin(ctrl.anim_time * 0.7);
-  let tBl = 0.0, tBr = 0.0, tSmile = 0.15, tMo = 0.0, tBrow = 0.0, tBlush = 0.15;
+  let tBl = isCozy ? 0.30 : 0.0, tBr = isCozy ? 0.30 : 0.0;
+  let tSmile = 0.15, tMo = 0.0, tBrow = 0.0, tBlush = isCozy ? 0.42 : 0.15;
 
   if (ctrl.mode === 1) {
     tRoll = 0.24 * ctrl.tilt_sign; tYaw = 0.12 * ctrl.tilt_sign;
@@ -179,23 +345,39 @@ function updateCuteSun(ctrl, sky, dt, podPos, podVel, excitingEvent) {
   } else if (ctrl.mode === 5) {
     tPitch = 0.12; tRoll = 0.08 * ctrl.tilt_sign;
     tSmile = 0.0; tMo = 1.0; tBrow = -1.0; tBlush = 0.70;
+  } else if (ctrl.mode === 6) {
+    tPitch = ctrl.target_kind === 1 ? -0.05 : 0.14;
+    tRoll = 0.16 * ctrl.tilt_sign;
+    tBl = 1.95; tBr = 1.95;
+    tSmile = 0.0; tMo = 0.65; tBrow = -0.8; tBlush = 0.95;
+  } else if (ctrl.mode === 7) {
+    tPitch = -0.08 + 0.04 * Math.sin(ctrl.anim_time * 1.4);
+    tRoll = 0.12 * Math.sin(ctrl.anim_time * 0.6);
+    tBl = 0.68; tBr = 0.68;
+    tSmile = 0.0; tMo = 0.80; tBrow = -0.25; tBlush = 0.55;
   }
 
-  // Only turn face directly along dir(pod.pos - sun.pos) when actively reacting to it
-  if (ctrl.reacting_to_pod) {
+  if (ctrl.target_kind === 1) {
     const sp = sky.sun_sphere;
     const toPod = v3SafeNorm([podPos[0] - sp[0], podPos[1] - sp[1], (podPos[2] || 0) - sp[2]], [0, 0, 1]);
     tYaw   = Math.atan2(toPod[0], Math.max(toPod[2], 1e-4));
     tPitch = Math.asin(clamp(toPod[1], -0.95, 0.95));
     tGx    = clamp((tYaw - ctrl.yaw) * 2.5, -0.75, 0.75);
     tGy    = clamp((tPitch - ctrl.pitch) * 2.5, -0.65, 0.65);
+  } else if (ctrl.target_kind === 2 && evActive) {
+    const sp = sky.sun_sphere;
+    const toEv = v3SafeNorm([evPos[0] - sp[0], evPos[1] - sp[1], evPos[2] - sp[2]], [0, 0, 1]);
+    tYaw   = clamp(Math.atan2(toEv[0], Math.max(toEv[2], 1e-4)), -0.62, 0.62);
+    tPitch = clamp(Math.asin(clamp(toEv[1], -0.95, 0.95)), -0.46, 0.42);
+    tGx    = clamp((tYaw - ctrl.yaw) * 2.8, -0.82, 0.82);
+    tGy    = clamp((tPitch - ctrl.pitch) * 2.8, -0.65, 0.65);
   }
 
   if (ctrl.blink_phase > 0.0) {
     const u = 1.0 - (ctrl.blink_phase / 0.18);
     const bAmt = Math.sin(u * PI);
-    if (tBl >= 0.0) tBl = Math.max(tBl, bAmt);
-    if (tBr >= 0.0) tBr = Math.max(tBr, bAmt);
+    if (tBl >= 0.0 && tBl < 1.0) tBl = Math.max(tBl, bAmt);
+    if (tBr >= 0.0 && tBr < 1.0) tBr = Math.max(tBr, bAmt);
   }
 
   const kPose = 1.0 - Math.exp(-step * 5.0);
@@ -219,13 +401,15 @@ function updateCuteSun(ctrl, sky, dt, podPos, podVel, excitingEvent) {
 }
 
 function applyCuteSunPreset(sky, presetId) {
-  const id = clamp(presetId | 0, 0, 5);
+  const id = clamp(presetId | 0, 0, 7);
   if (id === 0)      { sky.sun_pose = [0.0, 0.0, 0.0, 0.5];       sky.sun_eyes = [0.0, -0.1, 0.0, 0.0];    sky.sun_face = [0.42, 0.0, 0.0, 0.35]; }
   else if (id === 1) { sky.sun_pose = [0.10, 0.04, 0.24, 1.2];    sky.sun_eyes = [0.35, -0.25, 0.0, 0.0];  sky.sun_face = [0.0, 0.62, 0.95, 0.50]; }
   else if (id === 2) { sky.sun_pose = [-0.06, 0.02, -0.14, 2.0];  sky.sun_eyes = [0.0, -0.05, -1.0, 0.0];  sky.sun_face = [0.90, 0.0, 0.0, 0.90]; }
   else if (id === 3) { sky.sun_pose = [0.0, 0.06, 0.06, 2.6];     sky.sun_eyes = [0.0, 0.0, -1.0, -1.0];    sky.sun_face = [1.0, 0.0, -0.35, 1.0]; }
   else if (id === 4) { sky.sun_pose = [-0.22, 0.10, 0.10, 3.1];   sky.sun_eyes = [-0.75, 0.30, 0.0, 0.0];  sky.sun_face = [0.0, 0.0, -0.55, 0.20]; }
-  else               { sky.sun_pose = [0.0, 0.10, 0.06, 3.8];     sky.sun_eyes = [0.0, 0.15, 0.0, 0.0];    sky.sun_face = [0.0, 1.0, -1.0, 0.72]; }
+  else if (id === 5) { sky.sun_pose = [0.0, 0.10, 0.06, 3.8];     sky.sun_eyes = [0.0, 0.15, 0.0, 0.0];    sky.sun_face = [0.0, 1.0, -1.0, 0.72]; }
+  else if (id === 6) { sky.sun_pose = [0.0, 0.10, 0.16, 4.2];     sky.sun_eyes = [0.0, 0.0, 1.95, 1.95];    sky.sun_face = [0.0, 0.65, -0.80, 0.95]; }
+  else               { sky.sun_pose = [0.0, -0.06, 0.10, 4.8];    sky.sun_eyes = [0.0, -0.15, 0.68, 0.68]; sky.sun_face = [0.0, 0.80, -0.25, 0.55]; }
 }
 
 function formatTimeOfDay(hours) {

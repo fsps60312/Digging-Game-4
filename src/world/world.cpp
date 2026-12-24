@@ -170,12 +170,13 @@ StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, 
 		}
 	}
 
-	// Advance animated day/night cycle, drifting cloud deck, and cute 3D sun reactions
+	// Advance animated day/night cycle, distant sky spectacles, and cute 3D sun reactions
 	cloud_time_ += stats.simulated_seconds;
 	if (!day_cycle_paused_) {
 		AdvanceTimeOfDay(day_cycle_speed_ * stats.simulated_seconds);
 	}
 	{
+		const float sim_dt = static_cast<float>(stats.simulated_seconds);
 		const float surface_y = static_cast<float>(-4.0 * constants::kBlockHeight);
 		const float th = (static_cast<float>(time_of_day_) - 6.0f) / 12.0f * 3.14159265358979f;
 		const float s_sin = std::sin(th);
@@ -187,15 +188,33 @@ StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, 
 		for (const auto& ev : last_frame_events_.blocks_destroyed) {
 			if (ev.cell.y >= -6) { surface_exciting = true; break; }
 		}
-		sky::UpdateCuteSun(
-			cute_sun_,
-			static_cast<float>(stats.simulated_seconds),
-			sun_pos,
-			surface_y,
-			Vec3f(pod_.Body().position),
-			Vec3f(pod_.Body().velocity),
-			surface_exciting,
-			cute_sun_rng_);
+		float peak_impact = 0.0f;
+		const float inv_m = 1.0f / std::max(static_cast<float>(pod_.Stats().body_mass), 0.1f);
+		for (const auto& imp : last_frame_events_.pod_impacts) {
+			peak_impact = std::max(peak_impact, static_cast<float>(imp.impulse_magnitude) * inv_m);
+		}
+		bool ev_just_happened = false;
+		if (sky_enabled_ && pod_.Body().position.y > surface_y - 12.0) {
+			sky::UpdateSkyEvent(sky_event_, sim_dt, surface_y, sun_pos.x, cute_sun_rng_, ev_just_happened);
+		}
+		SkyState tmp_ev_sky;
+		Vec3f ev_target(0.0f);
+		sky::SyncSkyEventToSky(sky_event_, tmp_ev_sky, &ev_target);
+
+		CuteSunInputs sun_in;
+		sun_in.sun_pos = sun_pos;
+		sun_in.surface_y = surface_y;
+		sun_in.time_of_day = static_cast<float>(time_of_day_);
+		sun_in.pod_pos = Vec3f(pod_.Body().position);
+		sun_in.pod_vel = Vec3f(pod_.Body().velocity);
+		sun_in.pod_digging_surface = surface_exciting;
+		sun_in.pod_hard_impact = peak_impact;
+		sun_in.sky_event_active = (sky_event_.kind != 0);
+		sun_in.sky_event_kind = sky_event_.kind;
+		sun_in.sky_event_progress = tmp_ev_sky.sky_event_a.w;
+		sun_in.sky_event_pos = ev_target;
+		sun_in.sky_event_just_happened = ev_just_happened;
+		sky::UpdateCuteSun(cute_sun_, sim_dt, sun_in, cute_sun_rng_);
 	}
 
 	if (stats.substeps == 0) stats.min_dt = 0.0;
@@ -216,6 +235,7 @@ void World::ExtractRenderScene(RenderScene& scene, const CameraState& camera, in
 	sky.soil_texture = soil_texture_;
 	sky::UpdateTimeOfDay(sky, static_cast<float>(time_of_day_));
 	sky::SyncCuteSunToSky(cute_sun_, sky);
+	sky::SyncSkyEventToSky(sky_event_, sky);
 
 	const XYBounds visible = WorldGrid::ComputeVisibleXYBounds(camera, viewport_w, viewport_h);
 	auto& tris = scene.Triangles();

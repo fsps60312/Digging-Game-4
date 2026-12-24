@@ -78,7 +78,8 @@ const srcFiles = [
 ];
 const bundle = srcFiles.map(f => fs.readFileSync(path.join(srcDir, f), "utf8")).join("\n") +
   "\nmodule.exports = { World, WorldGrid, MaterialManager, parseObjModel, generatePodLiveryTextures, " +
-  "DiggingGame2WorldGenerator, createSkyState, updateTimeOfDay, createCuteSunController, updateCuteSun, mat4Identity, CONST, POD_LIVERIES };";
+  "DiggingGame2WorldGenerator, createSkyState, updateTimeOfDay, createCuteSunController, updateCuteSun, " +
+  "createSkyEventController, triggerSkyEvent, updateSkyEvent, syncSkyEventToSky, mat4Identity, CONST, POD_LIVERIES };";
 const sandbox = { module: { exports: {} }, console, Math, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, Map, Set, BigInt, Promise, URLSearchParams, setTimeout };
 vm.runInNewContext(bundle, sandbox);
 const api = sandbox.module.exports;
@@ -166,8 +167,9 @@ const dotFwdToPod = (ctrl, sp, pp) => {
   return (fx * dx + fy * dy + fz * dz) / dl;
 };
 const react15 = api.createCuteSunController();
-for (let i = 0; i < 45; i++) {
+for (let i = 0; i < 65; i++) {
   api.updateCuteSun(react15, sky15, 1 / 30, [9, -21, 0], [0, 0, 0], i === 0);
+  if (i === 1) assert.ok(react15.has_pending && !react15.reacting_to_pod, "Reaction must have a natural notice delay");
 }
 assert.ok(react15.reacting_to_pod, "Excited sun at 15:00 must react to pod");
 assert.ok(dotFwdToPod(react15, sky15.sun_sphere, [9, -21, 0]) > 0.999,
@@ -176,7 +178,7 @@ assert.ok(dotFwdToPod(react15, sky15.sun_sphere, [9, -21, 0]) > 0.999,
 const sky12 = api.createSkyState();
 api.updateTimeOfDay(sky12, 12.0);
 const reactL = api.createCuteSunController(), reactR = api.createCuteSunController();
-for (let i = 0; i < 45; i++) {
+for (let i = 0; i < 65; i++) {
   api.updateCuteSun(reactL, sky12, 1 / 30, [-180, -22, 0], [0, 0, 0], i === 0);
   api.updateCuteSun(reactR, sky12, 1 / 30, [ 180, -22, 0], [0, 0, 0], i === 0);
 }
@@ -184,7 +186,28 @@ assert.ok(reactL.reacting_to_pod && reactR.reacting_to_pod, "Excited noon sun mu
 assert.ok(reactL.yaw < 0 && reactR.yaw > 0, "Noon sun yaw sign should match pod side");
 assert.ok(dotFwdToPod(reactL, sky12.sun_sphere, [-180, -22, 0]) > 0.999, "Noon sun must face left pod exactly");
 assert.ok(dotFwdToPod(reactR, sky12.sun_sphere, [ 180, -22, 0]) > 0.999, "Noon sun must face right pod exactly");
-console.log("[PASS] Day/night cycle palettes, cute 3D sun & sun/moon arcs OK");
+
+// Distant sky spectacles (Rocket=1, Fireworks=2, Meteor=3) with delayed sun tracking
+for (const ek of [1, 2, 3]) {
+  const ev = api.createSkyEventController();
+  const sEv = api.createCuteSunController();
+  const evSky = api.createSkyState();
+  api.updateTimeOfDay(evSky, 15.0);
+  api.triggerSkyEvent(ev, ek, evSky.surface_y, evSky.sun_sphere[0]);
+  const tgtU = ek === 1 ? 0.56 : (ek === 2 ? 0.58 : 0.48);
+  const steps = Math.floor(ev.duration * tgtU * 30);
+  for (let i = 0; i < steps; i++) {
+    const fired = api.updateSkyEvent(ev, 1 / 30, evSky.surface_y, evSky.sun_sphere[0]);
+    const evPos = api.syncSkyEventToSky(ev, evSky);
+    api.updateCuteSun(sEv, evSky, 1 / 30, [9, -21, 0], [0, 0, 0], false, {
+      evActive: ev.kind !== 0, evKind: ev.kind, evPos, evJust: fired
+    });
+  }
+  assert.ok(evSky.sky_event_a[3] > 0.3, "Sky event " + ek + " progress active");
+  assert.strictEqual(sEv.target_kind, 2, "Sun should watch sky event " + ek);
+  assert.ok(sEv.yaw < 0, "Afternoon sun should turn left toward spectacle " + ek);
+}
+console.log("[PASS] Day/night cycle palettes, cute 3D sun, delays & sky spectacles OK");
 
 // 4e. World physics + dual tracks + 180° turn + vertical/horizontal digging + BVH2/BVH4 checks
 const maxGearDrift = (w) => {

@@ -60,6 +60,8 @@ public:
 	void SetSkyEnabled(bool enabled) { sky_enabled_ = enabled; }
 	CuteSunController& CuteSun() { return cute_sun_; }
 	const CuteSunController& CuteSun() const { return cute_sun_; }
+	SkyEventController& SkyEvent() { return sky_event_; }
+	const SkyEventController& SkyEvent() const { return sky_event_; }
 
 private:
 	WorldGrid terrain_;
@@ -78,6 +80,7 @@ private:
 	float landscape_seed_ = 0.0f;
 	Vec3i soil_texture_{ -1, -1, -1 };
 	CuteSunController cute_sun_{};
+	SkyEventController sky_event_{};
 	uint32_t cute_sun_rng_ = 0x51A7F00Du;
 
 	Rng rng_;

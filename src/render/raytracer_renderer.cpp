@@ -201,6 +201,10 @@ RenderStats RaytracerRenderer::Render(RenderScene& scene, uint32_t frame_random_
 		sky.sun_eyes.x, sky.sun_eyes.y, sky.sun_eyes.z, sky.sun_eyes.w);
 	gl::Uniform4f(compute_shader_.Uniform("u_sky_sun_face"),
 		sky.sun_face.x, sky.sun_face.y, sky.sun_face.z, sky.sun_face.w);
+	gl::Uniform4f(compute_shader_.Uniform("u_sky_event_a"),
+		sky.sky_event_a.x, sky.sky_event_a.y, sky.sky_event_a.z, sky.sky_event_a.w);
+	gl::Uniform4f(compute_shader_.Uniform("u_sky_event_b"),
+		sky.sky_event_b.x, sky.sky_event_b.y, sky.sky_event_b.z, sky.sky_event_b.w);
 
 	gl::BindImageTexture(0, compute_texture_, 0, GL_FALSE, 0, gl::kWriteOnly, gl::kRgba16f);
 	const GLuint gx = static_cast<GLuint>((width_ + constants::kWorkGroupSizeX - 1) / constants::kWorkGroupSizeX);

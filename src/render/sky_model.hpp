@@ -52,6 +52,12 @@ struct SkyState {
 	Vec4f sun_pose{ 0.0f, 0.0f, 0.0f, 0.0f };
 	Vec4f sun_eyes{ 0.0f, 0.0f, 0.0f, 0.0f };
 	Vec4f sun_face{ 0.15f, 0.0f, 0.0f, 0.15f };
+
+	// Distant 3D sky spectacle (rendered behind mountains at z=-1800..-1500, in front of the sun)
+	//   sky_event_a: (x, y, z, progress); progress <= 0 hides event
+	//   sky_event_b: (aux_x, aux_y, kind, seed); kind: 1=Rocket, 2=Fireworks, 3=Meteor
+	Vec4f sky_event_a{ 0.0f, 0.0f, -1600.0f, 0.0f };
+	Vec4f sky_event_b{ 0.0f, 1.0f, 0.0f, 0.0f };
 };
 
 enum class CuteSunMode : int {
@@ -61,6 +67,42 @@ enum class CuteSunMode : int {
 	HappySquint  = 3,
 	LookAround   = 4,
 	SurprisedOoh = 5,
+	Wince        = 6, // '> <' squeezed eyes (crash wince / sunny cloud sneeze)
+	Sleepy       = 7, // cozy half-lidded dawn/sunset yawn & doze
+};
+
+enum class SkyEventKind : int {
+	None      = 0,
+	Rocket    = 1,
+	Fireworks = 2,
+	Meteor    = 3,
+};
+
+struct SkyEventController {
+	int kind = 0;
+	float age = 0.0f;
+	float duration = 0.0f;
+	float cooldown = 10.0f;
+	Vec3f start_pos{ 0.0f };
+	Vec3f end_pos{ 0.0f };
+	float drift_x = 0.0f;
+	float seed = 0.0f;
+	bool reaction_notified = false;
+};
+
+struct CuteSunInputs {
+	Vec3f sun_pos{ 707.0f, 484.0f, -2600.0f };
+	float surface_y = -24.0f;
+	float time_of_day = 15.0f;
+	Vec3f pod_pos{ 0.0f };
+	Vec3f pod_vel{ 0.0f };
+	bool pod_digging_surface = false;
+	float pod_hard_impact = 0.0f;
+	bool sky_event_active = false;
+	int sky_event_kind = 0;
+	float sky_event_progress = 0.0f;
+	Vec3f sky_event_pos{ 0.0f };
+	bool sky_event_just_happened = false;
 };
 
 struct CuteSunController {
@@ -74,6 +116,18 @@ struct CuteSunController {
 	float look_x = 0.0f;
 	float look_y = 0.0f;
 	bool reacting_to_pod = false;
+
+	// Natural delayed reaction queue (0.15..0.70 s notice delay before responding)
+	bool has_pending = false;
+	float pending_delay = 0.0f;
+	int pending_mode = 0;
+	float pending_duration = 2.4f;
+	int pending_target_kind = 0; // 0=none/ambient, 1=pod, 2=sky event
+	int target_kind = 0;         // active look-at target (kept synced with reacting_to_pod = target_kind==1)
+	float reaction_elapsed = 0.0f;
+	float underground_time = 0.0f;
+	float prev_time_of_day = -1.0f;
+	int active_event_kind = 0;
 
 	// Smoothed live expression parameters
 	float yaw = 0.0f;
@@ -98,14 +152,19 @@ inline constexpr int kHitWall = 2;
 // Fills the time-dependent fields (sun / moon / palette / night / sun_sphere) for `hours`.
 void UpdateTimeOfDay(SkyState& s, float hours);
 
-// Advances the cute sun's idle, random curious, and pod-reactive facial animations.
-void UpdateCuteSun(CuteSunController& ctrl, float dt, const Vec3f& sun_pos, float surface_y,
-	const Vec3f& pod_pos, const Vec3f& pod_vel, bool exciting_event, uint32_t& rng_state);
+// Distant 3D sky spectacles (Rocket Launch, Fireworks, Meteor)
+void TriggerSkyEvent(SkyEventController& ev, SkyEventKind kind, float surface_y, float sun_x, uint32_t& rng_state);
+void UpdateSkyEvent(SkyEventController& ev, float dt, float surface_y, float sun_x, uint32_t& rng_state,
+	bool& out_just_happened);
+void SyncSkyEventToSky(const SkyEventController& ev, SkyState& s, Vec3f* out_target_pos = nullptr);
+
+// Advances the cute sun's idle, delayed pod-reactive, sky-event, and ambient animations.
+void UpdateCuteSun(CuteSunController& ctrl, float dt, const CuteSunInputs& in, uint32_t& rng_state);
 
 // Copies current controller state onto SkyState uniforms/fields.
 void SyncCuteSunToSky(const CuteSunController& ctrl, SkyState& s);
 
-// Deterministically applies one of CuteSunMode (0..5) for tests & visual contact sheets.
+// Deterministically applies one of CuteSunMode (0..7) for tests & visual contact sheets.
 void ApplyCuteSunPreset(SkyState& s, int preset_id);
 
 // 0 at night .. 1 at full day (based on the sun's direct radiance).

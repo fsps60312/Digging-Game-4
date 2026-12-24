@@ -68,8 +68,13 @@ int main(int argc, char** argv) {
 			world_opts.sun_sheet = true;
 		} else if (arg == "--sun-react") {
 			world_opts.sun_react = true;
+		} else if (arg == "--sky-event" && i + 1 < argc) {
+			const std::string ev = argv[++i];
+			if (ev == "rocket") world_opts.sky_event = 1;
+			else if (ev == "fireworks") world_opts.sky_event = 2;
+			else if (ev == "meteor") world_opts.sky_event = 3;
 		} else if (arg == "--sun-expr" && i + 1 < argc) {
-			world_opts.sun_expr = std::clamp(std::atoi(argv[++i]), 0, 5);
+			world_opts.sun_expr = std::clamp(std::atoi(argv[++i]), 0, 7);
 		} else if (arg == "--time" && i + 1 < argc) {
 			world_opts.time_of_day = std::atof(argv[++i]);
 		} else if (arg == "--cam-x" && i + 1 < argc) {
@@ -138,7 +143,8 @@ int main(int argc, char** argv) {
 		          << "  --tod-sheet           With --world-png: 2x2 Dawn/Noon/Sunset/Night sheet\n"
 		          << "  --sun-sheet           With --world-png: 2x2 Cute Sun expression close-ups\n"
 		          << "  --sun-react           With --world-png: trigger pod-reactive sun facing\n"
-		          << "  --sun-expr <0..5>     With --world-png: force Cute Sun expression preset\n"
+		          << "  --sky-event <kind>    With --world-png: rocket | fireworks | meteor\n"
+		          << "  --sun-expr <0..7>     With --world-png: force Cute Sun expression preset\n"
 		          << "  --time H              With --world-png: time of day in hours [0..24)\n"
 		          << "  --cam-x/y/z V --look-y-offset V --underground\n"
 		          << "  --views               Export 2x2 multi-angle sheet (front/hero/side/rear)\n"

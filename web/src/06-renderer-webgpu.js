@@ -28,6 +28,8 @@ struct Uniforms {
   sun_pose: vec4<f32>,    // (yaw, pitch, roll, anim_time)
   sun_eyes: vec4<f32>,    // (gaze_x, gaze_y, blink_l, blink_r)
   sun_face: vec4<f32>,    // (mouth_smile, mouth_o, brow_asym, blush_perk)
+  sky_event_a: vec4<f32>, // (x, y, z, progress)
+  sky_event_b: vec4<f32>, // (aux_x, aux_y, kind, seed)
 };
 
 struct BVH4Node {
@@ -308,6 +310,11 @@ fn sky_cute_sd_ellipse(px: f32, py: f32, rx: f32, ry: f32) -> f32 {
   let nx = px / rx; let ny = py / ry;
   return (sqrt(nx * nx + ny * ny) - 1.0) * min(rx, ry);
 }
+fn sky_cute_sd_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+  let pax = px - ax; let pay = py - ay; let bax = bx - ax; let bay = by - ay;
+  let h = clamp((pax * bax + pay * bay) / max(bax * bax + bay * bay, 1e-8), 0.0, 1.0);
+  return sqrt((pax - bax * h) * (pax - bax * h) + (pay - bay * h) * (pay - bay * h));
+}
 fn sky_cute_sd_parabola(px: f32, py: f32, hw: f32, k: f32) -> f32 {
   let cx = clamp(px, -hw, hw); let cy = k * cx * cx;
   let dx = px - cx; let dy = py - cy;
@@ -383,12 +390,18 @@ fn sky_eval_cute_sun(o: vec3<f32>, d: vec3<f32>, col_in: vec3<f32>) -> vec4<f32>
         for (var side: i32 = 0; side < 2; side++) {
           let ex = select(0.25, -0.25, side == 0);
           let bv = select(blink_r, blink_l, side == 0);
-          let hw = clamp(-bv, 0.0, 1.0); let sq = clamp(bv, 0.0, 1.0);
+          let hw = clamp(-bv, 0.0, 1.0); let ww = clamp(bv - 1.0, 0.0, 1.0); let sq = clamp(bv, 0.0, 1.0);
           if (hw > 0.01) {
             let ad = sky_cute_sd_parabola(fx - ex, fy - 0.145, 0.105, -6.5) - 0.026;
             sc = mix(sc, ink, smoothstep(aa, -aa, ad) * hw);
           }
-          let ow = 1.0 - hw;
+          if (ww > 0.01) {
+            let sg = select(-1.0, 1.0, side == 0);
+            let wd = min(sky_cute_sd_segment(fx, fy, ex - sg * 0.075, 0.155, ex + sg * 0.055, 0.10),
+                         sky_cute_sd_segment(fx, fy, ex + sg * 0.055, 0.10, ex - sg * 0.075, 0.045)) - 0.022;
+            sc = mix(sc, ink, smoothstep(aa, -aa, wd) * ww);
+          }
+          let ow = (1.0 - hw) * (1.0 - ww);
           if (ow > 0.01) {
             let ox = fx - (ex + gx); let oy = fy - (0.10 + gy);
             let em = smoothstep(aa, -aa, sky_cute_sd_ellipse(ox, oy, 0.095, mix(0.112, 0.018, sq)));
@@ -447,6 +460,105 @@ fn sky_eval_cute_sun(o: vec3<f32>, d: vec3<f32>, col_in: vec3<f32>) -> vec4<f32>
   return vec4<f32>(col, sun_mask);
 }
 
+fn sky_eval_event(o: vec3<f32>, d: vec3<f32>, col_in: vec3<f32>) -> vec3<f32> {
+  var col = col_in;
+  let ev_u = u.sky_event_a.w;
+  let kind = i32(u.sky_event_b.z + 0.5);
+  if (ev_u <= 0.0 || kind <= 0 || d.z >= -1e-4) { return col; }
+  let t = (u.sky_event_a.z - o.z) / d.z;
+  if (t <= 0.0) { return col; }
+  let px = o.x + d.x * t; let py = o.y + d.y * t;
+  let hx = u.sky_event_a.x; let hy = u.sky_event_a.y;
+  let aux_x = u.sky_event_b.x; let aux_y = u.sky_event_b.y; let seed = u.sky_event_b.w;
+  let rx = px - hx; let ry = py - hy;
+  if (kind == 1) {
+    let al = max(sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6);
+    let ax = aux_x / al; let ay = aux_y / al;
+    let along = rx * ax + ry * ay; let across = -rx * ay + ry * ax;
+    if (along > 110.0 || along < -460.0 || abs(across) > 115.0) { return col; }
+    let vis = smoothstep(0.0, 0.06, ev_u) * (1.0 - smoothstep(0.88, 1.0, ev_u));
+    if (along < -6.0) {
+      let back = -along - 6.0;
+      let pn = sky_noise1(back * 0.045 + seed * 3.1) * 2.0 - 1.0;
+      let pw = sky_noise1(back * 0.085 + seed * 7.3);
+      let hw = 5.5 + back * 0.055 + pw * 4.5;
+      let smoke = smoothstep(hw + 4.0, hw * 0.25, abs(across - pn * (1.8 + back * 0.015))) * exp(-back * 0.0045) * smoothstep(440.0, 240.0, back);
+      col = mix(col, mix(u.cloud_color.xyz * 1.08, vec3<f32>(1.0, 0.80, 0.48), exp(-back * 0.032)), clamp(smoke * 0.90, 0.0, 1.0) * vis);
+    }
+    if (along >= -58.0 && along <= -4.0) {
+      let fl = smoothstep(-58.0, -16.0, along) * smoothstep(-4.0, -10.0, along);
+      let fw = exp(-abs(across) / (5.5 * (0.85 + 0.15 * sin(ev_u * 140.0 + along * 0.5))));
+      let cr = exp(-abs(across) / 2.6) * smoothstep(-32.0, -10.0, along);
+      col += (vec3<f32>(1.0, 0.52, 0.12) * (fw * fl * 1.55) + vec3<f32>(1.0, 0.96, 0.72) * (cr * fl * 1.45)) * vis;
+    }
+    let hr = sqrt(along * along + across * across);
+    col += vec3<f32>(1.0, 0.78, 0.42) * (exp(-hr * 0.035) * smoothstep(100.0, 30.0, hr) * 0.35 * vis);
+    if (along >= -12.0 && along <= 22.0 && abs(across) <= 13.0) {
+      let bhw = select(5.2, 5.2 * (1.0 - clamp((along - 6.0) / 15.0, 0.0, 1.0)), along > 6.0);
+      let bm = smoothstep(bhw + 1.2, bhw - 0.8, abs(across)) * smoothstep(-12.0, -9.5, along) * smoothstep(22.0, 19.5, along);
+      let fhw = 5.0 + 7.5 * clamp((-along - 3.0) / 8.0, 0.0, 1.0);
+      let fm = select(0.0, smoothstep(fhw + 1.2, fhw - 0.8, abs(across)) * smoothstep(-12.0, -10.5, along), along >= -12.0 && along <= -2.0);
+      col = mix(col, vec3<f32>(0.88, 0.22, 0.18), fm * vis);
+      let hc = select(vec3<f32>(0.94, 0.95, 0.98) * (0.85 + 0.15 * (1.0 - abs(across) / 5.5)), vec3<f32>(0.92, 0.24, 0.20), along > 6.0);
+      col = mix(col, hc, bm * vis);
+    }
+    return col;
+  }
+  if (kind == 2) {
+    if (ev_u < 0.35) {
+      let au = ev_u / 0.35;
+      let srx = px - (hx - aux_x * (1.0 - au)); let sry = py - (hy - aux_y * (1.0 - au));
+      let al = max(sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6);
+      let ax = aux_x / al; let ay = aux_y / al;
+      let along = srx * ax + sry * ay; let across = -srx * ay + sry * ax;
+      col += vec3<f32>(1.0, 0.90, 0.56) * (exp(-sqrt(srx * srx + sry * sry) * 0.11) * 1.6);
+      if (along < 0.0 && along > -130.0 && abs(across) < 10.0) { col += vec3<f32>(1.0, 0.72, 0.32) * (exp(along * 0.022) * exp(-abs(across) / 2.8) * 0.95); }
+      return col;
+    }
+    let bu = clamp((ev_u - 0.35) / 0.65, 0.0, 1.0);
+    let rdist = sqrt(rx * rx + ry * ry);
+    if (rdist > 205.0) { return col; }
+    let fade = 1.0 - smoothstep(0.60, 1.0, bu);
+    col += vec3<f32>(1.0, 0.96, 0.80) * (exp(-bu * 8.5) * exp(-rdist * 0.032) * 1.85);
+    let pal = i32(seed * 3.0) % 3;
+    let ca = select(select(vec3<f32>(1.0, 0.38, 0.56), vec3<f32>(0.28, 0.92, 1.0), pal == 1), vec3<f32>(1.0, 0.86, 0.25), pal == 0);
+    let cb = select(select(vec3<f32>(0.45, 1.0, 0.68), vec3<f32>(1.0, 0.36, 0.88), pal == 1), vec3<f32>(1.0, 0.34, 0.26), pal == 0);
+    let rad = 148.0 * pow(bu, 0.58); let droop = 48.0 * bu * bu;
+    let sb = i32(seed * 53.0);
+    var acc = vec3<f32>(0.0);
+    for (var k: i32 = 0; k < 16; k++) {
+      let ang = (f32(k) / 16.0) * 6.2831853 + (sky_hash1(sb + k * 7) - 0.5) * 0.16;
+      let spd = 0.72 + 0.42 * sky_hash1(sb + k * 13 + 3);
+      let dk = cos(ang); let dyk = sin(ang);
+      let ex = dk * rad * spd; let ey = dyk * rad * spd - droop * spd;
+      let tx = dk * rad * spd * 0.58; let ty = dyk * rad * spd * 0.58 - droop * spd * 0.45;
+      let tw = 0.78 + 0.22 * sin(bu * 36.0 + f32(k) * 2.3);
+      acc += select(cb, ca, k % 2 == 0) * (exp(-sqrt((rx - ex) * (rx - ex) + (ry - ey) * (ry - ey)) * 0.14) * 1.35 * tw + exp(-sky_cute_sd_segment(rx, ry, tx, ty, ex, ey) * 0.22) * 0.52);
+    }
+    col += acc * fade;
+    return col;
+  }
+  if (kind == 3) {
+    let al = max(sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6);
+    let ax = aux_x / al; let ay = aux_y / al;
+    let along = rx * ax + ry * ay; let across = -rx * ay + ry * ax;
+    if (along > 120.0 || along < -380.0 || abs(across) > 120.0) { return col; }
+    let vis = smoothstep(0.0, 0.10, ev_u) * (1.0 - smoothstep(0.78, 1.0, ev_u));
+    let hdist = sqrt(along * along + across * across);
+    let hfade = smoothstep(115.0, 28.0, hdist);
+    col += (vec3<f32>(0.88, 0.98, 1.0) * (exp(-hdist * 0.10) * 2.4) + vec3<f32>(1.0, 0.68, 0.25) * (exp(-hdist * 0.042) * 0.95)) * hfade * vis;
+    if (along < 4.0) {
+      let back = max(-along, 0.0); let tap = max(1.0 - back / 360.0, 0.12);
+      let tfade = smoothstep(375.0, 240.0, back) * smoothstep(115.0, 40.0, abs(across));
+      let cr = exp(-abs(across) / (3.8 * tap)) * exp(-back * 0.0085);
+      let hl = exp(-abs(across) / (11.5 * tap)) * exp(-back * 0.011);
+      let em = smoothstep(0.65, 0.95, sky_noise2(back * 0.09 + seed * 5.0, across * 0.18)) * exp(-abs(across) / (15.0 * tap)) * exp(-back * 0.009);
+      col += (mix(vec3<f32>(0.70, 0.94, 1.0), vec3<f32>(1.0, 0.54, 0.18), clamp(back / 190.0, 0.0, 1.0)) * (cr * 1.45 + hl * 0.55) + vec3<f32>(1.0, 0.85, 0.42) * (em * 0.75)) * tfade * vis;
+    }
+  }
+  return col;
+}
+
 fn sky_dome_color(o: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
   let up_y = max(d.y, 0.0);
   var col = mix(u.horizon.xyz, u.zenith.xyz, smoothstep(0.0, 1.0, pow(up_y, 0.46)));
@@ -462,6 +574,7 @@ fn sky_dome_color(o: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
   } else {
     col += u.sun_tint.xyz * (sv * 5.5 * smoothstep(0.99945, 0.99972, sdot));
   }
+  col = sky_eval_event(o, d, col);
   let night = u.sky_params.x;
   if (night > 0.01 && d.y > 0.0) {
     let ef = smoothstep(0.01, 0.14, d.y);
@@ -865,11 +978,11 @@ class WebGPURenderer {
     this.blitPipeline = blitPipeline;
     this.destroyed = false;
 
-    this.uniformRaw = new ArrayBuffer(432);
+    this.uniformRaw = new ArrayBuffer(464);
     this.uniformF32 = new Float32Array(this.uniformRaw);
     this.uniformU32 = new Uint32Array(this.uniformRaw);
     this.bufUniform = device.createBuffer({
-      size: 432,
+      size: 464,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
     this.bufBVH = null; this.bufGeom = null; this.bufAttr = null; this.bufMtl = null;
@@ -1054,6 +1167,8 @@ class WebGPURenderer {
     f[96] = sky.sun_pose[0];    f[97] = sky.sun_pose[1];    f[98] = sky.sun_pose[2];    f[99] = sky.sun_pose[3];
     f[100]= sky.sun_eyes[0];    f[101]= sky.sun_eyes[1];    f[102]= sky.sun_eyes[2];    f[103]= sky.sun_eyes[3];
     f[104]= sky.sun_face[0];    f[105]= sky.sun_face[1];    f[106]= sky.sun_face[2];    f[107]= sky.sun_face[3];
+    f[108]= sky.sky_event_a[0]; f[109]= sky.sky_event_a[1]; f[110]= sky.sky_event_a[2]; f[111]= sky.sky_event_a[3];
+    f[112]= sky.sky_event_b[0]; f[113]= sky.sky_event_b[1]; f[114]= sky.sky_event_b[2]; f[115]= sky.sky_event_b[3];
     device.queue.writeBuffer(this.bufUniform, 0, this.uniformRaw);
 
     const enc = device.createCommandEncoder();
