@@ -790,6 +790,7 @@ void UpdateCuteSun(CuteSunController& ctrl, float dt, const Vec3f& sun_pos, floa
 		ctrl.mode = (next_unit() < 0.60f)
 			? static_cast<int>(CuteSunMode::SurprisedOoh)
 			: static_cast<int>(CuteSunMode::CuriousTilt);
+		ctrl.reacting_to_pod = true;
 		ctrl.tilt_sign = (next_unit() < 0.5f) ? -1.0f : 1.0f;
 		ctrl.mode_timer = 2.0f + 1.2f * next_unit();
 		ctrl.react_cooldown = 4.5f;
@@ -797,6 +798,7 @@ void UpdateCuteSun(CuteSunController& ctrl, float dt, const Vec3f& sun_pos, floa
 
 	// Random curious reaction state machine
 	if (ctrl.mode_timer <= 0.0f) {
+		ctrl.reacting_to_pod = false;
 		if (ctrl.mode != static_cast<int>(CuteSunMode::IdleSmile)) {
 			ctrl.mode = static_cast<int>(CuteSunMode::IdleSmile);
 			ctrl.mode_timer = 2.6f + 2.6f * next_unit();
@@ -809,11 +811,11 @@ void UpdateCuteSun(CuteSunController& ctrl, float dt, const Vec3f& sun_pos, floa
 		}
 	}
 
-	// Gentle pod-tracking baseline gaze
-	float t_gx = std::clamp((pod_pos.x - sun_pos.x * 0.05f) / 140.0f, -0.8f, 0.8f);
-	float t_gy = std::clamp((pod_pos.y - surface_y - 4.0f) / 40.0f, -0.65f, 0.55f);
-	float t_yaw = t_gx * 0.14f;
-	float t_pitch = t_gy * 0.10f;
+	// Calm ambient baseline (independent of pod position unless actively reacting to the pod)
+	float t_gx = 0.0f;
+	float t_gy = -0.05f;
+	float t_yaw = 0.04f * std::sin(ctrl.anim_time * 0.35f);
+	float t_pitch = 0.02f * std::sin(ctrl.anim_time * 0.25f);
 	float t_roll = 0.04f * std::sin(ctrl.anim_time * 0.7f);
 	float t_bl = 0.0f;
 	float t_br = 0.0f;
@@ -865,6 +867,21 @@ void UpdateCuteSun(CuteSunController& ctrl, float dt, const Vec3f& sun_pos, floa
 		t_brow = -1.0f;
 		t_blush = 0.70f;
 		break;
+	}
+
+	// Only turn face & eyes toward the pod when actively reacting to it
+	if (ctrl.reacting_to_pod) {
+		const Vec3f base_fwd = SafeNormalize(Vec3f(0.0f, surface_y + 10.0f, 40.0f) - sun_pos, Vec3f(0.0f, 0.0f, 1.0f));
+		const Vec3f base_right = SafeNormalize(Cross(Vec3f(0.0f, 1.0f, 0.0f), base_fwd), Vec3f(1.0f, 0.0f, 0.0f));
+		const Vec3f base_up = Cross(base_fwd, base_right);
+		const Vec3f to_pod = SafeNormalize(pod_pos - sun_pos, base_fwd);
+		const float px = Dot(to_pod, base_right);
+		const float py = Dot(to_pod, base_up);
+		const float pz = std::max(Dot(to_pod, base_fwd), 0.1f);
+		t_yaw   = std::clamp(std::atan2(px, pz) * 3.5f, -0.45f, 0.45f);
+		t_pitch = std::clamp(std::atan2(py, pz) * 3.5f - 0.06f, -0.35f, 0.28f);
+		t_gx    = std::clamp(px * 8.0f, -0.85f, 0.85f);
+		t_gy    = std::clamp(py * 8.0f - 0.15f, -0.75f, 0.55f);
 	}
 
 	// Overlay natural blink on open eyes

@@ -73,6 +73,7 @@ struct CuteSunController {
 	float tilt_sign = 1.0f;
 	float look_x = 0.0f;
 	float look_y = 0.0f;
+	bool reacting_to_pod = false;
 
 	// Smoothed live expression parameters
 	float yaw = 0.0f;

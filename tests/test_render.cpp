@@ -283,6 +283,30 @@ void TestSkyAndLandscape() {
 	for (int m = 0; m < 6; ++m) if (seen_mask & (1u << m)) ++modes_seen;
 	EXPECT_TRUE(modes_seen >= 3);
 
+	// Idle independence: sun does NOT track pod position when not reacting to it
+	CuteSunController idle_l, idle_r;
+	uint32_t rng_l = 777u, rng_r = 777u;
+	for (int i = 0; i < 45; ++i) {
+		sky::UpdateCuteSun(idle_l, 1.0f / 30.0f, sc, sun_s.surface_y, Vec3f(-180.0f, -22.0f, 0.0f), Vec3f(0.0f), false, rng_l);
+		sky::UpdateCuteSun(idle_r, 1.0f / 30.0f, sc, sun_s.surface_y, Vec3f( 180.0f, -22.0f, 0.0f), Vec3f(0.0f), false, rng_r);
+	}
+	EXPECT_TRUE(!idle_l.reacting_to_pod && !idle_r.reacting_to_pod);
+	EXPECT_NEAR(idle_l.yaw, idle_r.yaw, 1e-5);
+	EXPECT_NEAR(idle_l.pitch, idle_r.pitch, 1e-5);
+	EXPECT_NEAR(idle_l.gaze_x, idle_r.gaze_x, 1e-5);
+	EXPECT_NEAR(idle_l.gaze_y, idle_r.gaze_y, 1e-5);
+
+	// Pod-reactive facing: sun turns its face & eyes toward the pod when reacting
+	CuteSunController react_l, react_r;
+	rng_l = 888u; rng_r = 888u;
+	for (int i = 0; i < 24; ++i) {
+		sky::UpdateCuteSun(react_l, 1.0f / 30.0f, sc, sun_s.surface_y, Vec3f(-180.0f, -22.0f, 0.0f), Vec3f(0.0f), i == 0, rng_l);
+		sky::UpdateCuteSun(react_r, 1.0f / 30.0f, sc, sun_s.surface_y, Vec3f( 180.0f, -22.0f, 0.0f), Vec3f(0.0f), i == 0, rng_r);
+	}
+	EXPECT_TRUE(react_l.reacting_to_pod && react_r.reacting_to_pod);
+	EXPECT_TRUE(react_l.yaw < -0.1f && react_l.gaze_x < -0.2f);
+	EXPECT_TRUE(react_r.yaw >  0.1f && react_r.gaze_x >  0.2f);
+
 	std::cout << "  Verified dawn/noon/sunset/night palettes, ground/soil-wall hits, cute 3D sun & CPU RT sky parity (modes="
 	          << modes_seen << ")\n";
 }

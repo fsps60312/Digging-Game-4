@@ -78,7 +78,7 @@ const srcFiles = [
 ];
 const bundle = srcFiles.map(f => fs.readFileSync(path.join(srcDir, f), "utf8")).join("\n") +
   "\nmodule.exports = { World, WorldGrid, MaterialManager, parseObjModel, generatePodLiveryTextures, " +
-  "DiggingGame2WorldGenerator, createSkyState, updateTimeOfDay, mat4Identity, CONST, POD_LIVERIES };";
+  "DiggingGame2WorldGenerator, createSkyState, updateTimeOfDay, createCuteSunController, updateCuteSun, mat4Identity, CONST, POD_LIVERIES };";
 const sandbox = { module: { exports: {} }, console, Math, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, Map, Set, BigInt, Promise, URLSearchParams, setTimeout };
 vm.runInNewContext(bundle, sandbox);
 const api = sandbox.module.exports;
@@ -148,6 +148,24 @@ for (let i = 0; i < 600; i++) sunTestWorld.advance(1 / 30, { thrust: false, brak
 for (const arr of [sunTestWorld.sky.sun_pose, sunTestWorld.sky.sun_eyes, sunTestWorld.sky.sun_face]) {
   for (const v of arr) assert.ok(Number.isFinite(v), "Cute sun state finite");
 }
+// Idle independence vs pod-reactive facing
+const sky15 = api.createSkyState();
+api.updateTimeOfDay(sky15, 15.0);
+const idleL = api.createCuteSunController(), idleR = api.createCuteSunController();
+for (let i = 0; i < 45; i++) {
+  api.updateCuteSun(idleL, sky15, 1 / 30, [-180, -22, 0], [0, 0, 0], false);
+  api.updateCuteSun(idleR, sky15, 1 / 30, [ 180, -22, 0], [0, 0, 0], false);
+}
+assert.ok(!idleL.reacting_to_pod && !idleR.reacting_to_pod, "Idle sun must not react to pod");
+assert.ok(Math.abs(idleL.yaw - idleR.yaw) < 1e-5 && Math.abs(idleL.gaze_x - idleR.gaze_x) < 1e-5, "Idle sun pose/gaze must be independent of pod position");
+const reactL = api.createCuteSunController(), reactR = api.createCuteSunController();
+for (let i = 0; i < 24; i++) {
+  api.updateCuteSun(reactL, sky15, 1 / 30, [-180, -22, 0], [0, 0, 0], i === 0);
+  api.updateCuteSun(reactR, sky15, 1 / 30, [ 180, -22, 0], [0, 0, 0], i === 0);
+}
+assert.ok(reactL.reacting_to_pod && reactR.reacting_to_pod, "Excited sun must react to pod");
+assert.ok(reactL.yaw < -0.1 && reactL.gaze_x < -0.2, "Reacting sun should face left pod");
+assert.ok(reactR.yaw >  0.1 && reactR.gaze_x >  0.2, "Reacting sun should face right pod");
 console.log("[PASS] Day/night cycle palettes, cute 3D sun & sun/moon arcs OK");
 
 // 4e. World physics + dual tracks + 180° turn + vertical/horizontal digging + BVH2/BVH4 checks
