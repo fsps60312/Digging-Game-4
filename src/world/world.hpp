@@ -58,6 +58,8 @@ public:
 	void SetDayCyclePaused(bool paused) { day_cycle_paused_ = paused; }
 	bool SkyEnabled() const { return sky_enabled_; }
 	void SetSkyEnabled(bool enabled) { sky_enabled_ = enabled; }
+	CuteSunController& CuteSun() { return cute_sun_; }
+	const CuteSunController& CuteSun() const { return cute_sun_; }
 
 private:
 	WorldGrid terrain_;
@@ -75,6 +77,8 @@ private:
 	double cloud_time_ = 0.0;
 	float landscape_seed_ = 0.0f;
 	Vec3i soil_texture_{ -1, -1, -1 };
+	CuteSunController cute_sun_{};
+	uint32_t cute_sun_rng_ = 0x51A7F00Du;
 
 	Rng rng_;
 	WorldEvents step_events_;

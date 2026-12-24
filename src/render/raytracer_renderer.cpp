@@ -193,6 +193,14 @@ RenderStats RaytracerRenderer::Render(RenderScene& scene, uint32_t frame_random_
 		static_cast<float>(sky.soil_texture.x),
 		static_cast<float>(sky.soil_texture.y),
 		static_cast<float>(sky.soil_texture.z));
+	gl::Uniform4f(compute_shader_.Uniform("u_sky_sun_sphere"),
+		sky.sun_sphere.x, sky.sun_sphere.y, sky.sun_sphere.z, sky.sun_sphere.w);
+	gl::Uniform4f(compute_shader_.Uniform("u_sky_sun_pose"),
+		sky.sun_pose.x, sky.sun_pose.y, sky.sun_pose.z, sky.sun_pose.w);
+	gl::Uniform4f(compute_shader_.Uniform("u_sky_sun_eyes"),
+		sky.sun_eyes.x, sky.sun_eyes.y, sky.sun_eyes.z, sky.sun_eyes.w);
+	gl::Uniform4f(compute_shader_.Uniform("u_sky_sun_face"),
+		sky.sun_face.x, sky.sun_face.y, sky.sun_face.z, sky.sun_face.w);
 
 	gl::BindImageTexture(0, compute_texture_, 0, GL_FALSE, 0, gl::kWriteOnly, gl::kRgba16f);
 	const GLuint gx = static_cast<GLuint>((width_ + constants::kWorkGroupSizeX - 1) / constants::kWorkGroupSizeX);

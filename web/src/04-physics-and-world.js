@@ -1589,6 +1589,7 @@ class World {
     this.dayCyclePaused = false;
     this.dayCycleSpeed = 24.0 / 240.0;
     this.cloudTime = 0;
+    this.cuteSun = createCuteSunController();
     this.stationsLoaded = 0;
   }
 
@@ -1597,6 +1598,7 @@ class World {
     this.gravels.clear();
     this.fumes.clear();
     this.chimneyAccum = 0;
+    this.cuteSun = createCuteSunController();
     this.pod.resetPose([9.0, -21.0, 0.0]); // drillable Soil right beside MaintenancePlant
     this.camera.reset();
     this.camera.position = [6.0, -14.0, 42.0];
@@ -1685,6 +1687,8 @@ class World {
     this.cloudTime += clampedDt;
     if (!this.dayCyclePaused) this.setTimeOfDay(this.timeOfDay + this.dayCycleSpeed * clampedDt);
     this.sky.cloud_time = this.cloudTime;
+    const diggingSurface = !!(this.pod.diggingCell && this.pod.diggingCell[1] >= -6);
+    updateCuteSun(this.cuteSun, this.sky, clampedDt, this.pod.rb.position, this.pod.rb.velocity, diggingSurface);
     this.camera.updateFollow(this.pod.rb.position, this.pod.rb.velocity, clampedDt);
   }
 

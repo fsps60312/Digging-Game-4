@@ -42,6 +42,50 @@ struct SkyState {
 	float ground_far_z = -90.0f;         // rear ground ends where the nearest hill layer stands
 	float seed = 0.0f;                   // landscape variation offset
 	Vec3i soil_texture{ -1, -1, -1 };    // atlas info (w, h, offset) for the soil back wall
+
+	// Cute 3D Celestial Sun (rendered far behind the alpine mountains; no SSBO ABI change)
+	//   sun_sphere: (x, y, z, radius); w <= 0 hides the cute sun (night / disabled)
+	//   sun_pose:   (head_yaw, head_pitch, head_roll, anim_time)
+	//   sun_eyes:   (gaze_x, gaze_y, blink_l, blink_r); blink 0=open, (0..+1]=blink, [-1..0)=happy '^'
+	//   sun_face:   (mouth_smile, mouth_o, brow_asym, blush_perk)
+	Vec4f sun_sphere{ 707.0f, 484.0f, -2600.0f, 0.0f };
+	Vec4f sun_pose{ 0.0f, 0.0f, 0.0f, 0.0f };
+	Vec4f sun_eyes{ 0.0f, 0.0f, 0.0f, 0.0f };
+	Vec4f sun_face{ 0.15f, 0.0f, 0.0f, 0.15f };
+};
+
+enum class CuteSunMode : int {
+	IdleSmile    = 0,
+	CuriousTilt  = 1,
+	PlayfulWink  = 2,
+	HappySquint  = 3,
+	LookAround   = 4,
+	SurprisedOoh = 5,
+};
+
+struct CuteSunController {
+	float anim_time = 0.0f;
+	int mode = static_cast<int>(CuteSunMode::IdleSmile);
+	float mode_timer = 3.2f;
+	float blink_timer = 2.8f;
+	float blink_phase = 0.0f;
+	float react_cooldown = 0.0f;
+	float tilt_sign = 1.0f;
+	float look_x = 0.0f;
+	float look_y = 0.0f;
+
+	// Smoothed live expression parameters
+	float yaw = 0.0f;
+	float pitch = 0.0f;
+	float roll = 0.0f;
+	float gaze_x = 0.0f;
+	float gaze_y = 0.0f;
+	float blink_l = 0.0f;
+	float blink_r = 0.0f;
+	float mouth_smile = 0.15f;
+	float mouth_o = 0.0f;
+	float brow_asym = 0.0f;
+	float blush_perk = 0.15f;
 };
 
 namespace sky {
@@ -50,8 +94,18 @@ inline constexpr int kHitNone = 0;
 inline constexpr int kHitGround = 1;
 inline constexpr int kHitWall = 2;
 
-// Fills the time-dependent fields (sun / moon / palette / night) for `hours`, keeping geometry fields.
+// Fills the time-dependent fields (sun / moon / palette / night / sun_sphere) for `hours`.
 void UpdateTimeOfDay(SkyState& s, float hours);
+
+// Advances the cute sun's idle, random curious, and pod-reactive facial animations.
+void UpdateCuteSun(CuteSunController& ctrl, float dt, const Vec3f& sun_pos, float surface_y,
+	const Vec3f& pod_pos, const Vec3f& pod_vel, bool exciting_event, uint32_t& rng_state);
+
+// Copies current controller state onto SkyState uniforms/fields.
+void SyncCuteSunToSky(const CuteSunController& ctrl, SkyState& s);
+
+// Deterministically applies one of CuteSunMode (0..5) for tests & visual contact sheets.
+void ApplyCuteSunPreset(SkyState& s, int preset_id);
 
 // 0 at night .. 1 at full day (based on the sun's direct radiance).
 float Daylight(const SkyState& s);

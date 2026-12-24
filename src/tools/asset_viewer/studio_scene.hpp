@@ -88,6 +88,8 @@ struct WorldPngOptions {
 	double look_y_offset = -2.0;
 	double fov_deg = 60.0;
 	bool underground = false; // preset: drop pod & camera into underground caves
+	int sun_expr = -1;        // -1 = default animated idle, 0..5 = force CuteSunMode preset
+	bool sun_sheet = false;   // 2x2 close-up contact sheet of cute sun expressions
 };
 
 int RunHeadlessVerify(std::vector<AssetEntry>& entries, const std::vector<size_t>& targets, bool enable_sbvh);

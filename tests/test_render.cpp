@@ -235,7 +235,56 @@ void TestSkyAndLandscape() {
 	EXPECT_TRUE(rgba_wall[mid_px + 0] > rgba_wall[mid_px + 2] + 10);
 	EXPECT_TRUE(rgba_wall[mid_px + 0] > 20);
 
-	std::cout << "  Verified dawn/noon/sunset/night palettes, ground/soil-wall hits & CPU RT sky parity\n";
+	// Cute 3D Celestial Sun invariants: visible by day, hidden at night, distinct face/expression pixels
+	EXPECT_TRUE(noon.sun_sphere.w > 100.0f);
+	EXPECT_TRUE(dawn.sun_sphere.w > 100.0f);
+	EXPECT_TRUE(sunset.sun_sphere.w > 100.0f);
+	EXPECT_NEAR(night.sun_sphere.w, 0.0, 1e-5);
+
+	SkyState sun_s;
+	sun_s.enabled = true;
+	sun_s.surface_y = -24.0f;
+	sun_s.seed = 478.06f; // matches World default seed where the sun clears the alpine peaks at 15:00
+	sky::UpdateTimeOfDay(sun_s, 15.0f);
+	const Vec3f sc(sun_s.sun_sphere.x, sun_s.sun_sphere.y, sun_s.sun_sphere.z);
+	const float sr = sun_s.sun_sphere.w;
+	const Vec3f b_fwd = SafeNormalize(Vec3f(0.0f, sun_s.surface_y + 10.0f, 40.0f) - sc, Vec3f(0.0f, 0.0f, 1.0f));
+	const Vec3f b_right = SafeNormalize(Cross(Vec3f(0.0f, 1.0f, 0.0f), b_fwd), Vec3f(1.0f, 0.0f, 0.0f));
+	const Vec3f b_up = Cross(b_fwd, b_right);
+	const Vec3f sun_eye(0.0f, -15.0f, 42.0f);
+
+	auto sample_face = [&](float fx, float fy, int preset) {
+		sky::ApplyCuteSunPreset(sun_s, preset);
+		// Override roll/yaw/pitch to 0 so exact local (fx, fy) hits the intended feature
+		sun_s.sun_pose = Vec4f(0.0f, 0.0f, 0.0f, 0.5f);
+		const Vec3f n = SafeNormalize(b_right * fx + b_up * fy + b_fwd * std::sqrt(std::max(1.0f - fx * fx - fy * fy, 0.0f)));
+		const Vec3f pt = sc + n * sr;
+		return sky::Backdrop(sun_s, sun_eye, SafeNormalize(pt - sun_eye));
+	};
+	const Vec3f c_forehead = sample_face(0.0f, 0.55f, static_cast<int>(CuteSunMode::IdleSmile));
+	const Vec3f c_eye      = sample_face(-0.25f, 0.10f, static_cast<int>(CuteSunMode::IdleSmile));
+	const Vec3f c_cheek    = sample_face(0.42f, -0.07f, static_cast<int>(CuteSunMode::HappySquint));
+	const Vec3f c_ooh      = sample_face(0.11f, -0.14f, static_cast<int>(CuteSunMode::SurprisedOoh));
+	const Vec3f c_wink_m   = sample_face(0.11f, -0.14f, static_cast<int>(CuteSunMode::PlayfulWink));
+	EXPECT_TRUE(c_forehead.x > c_eye.x + 0.3f);                                   // bright golden sun vs dark espresso eye
+	EXPECT_TRUE((c_cheek.x - c_cheek.y) > (c_forehead.x - c_forehead.y) + 0.25f); // rosy cheek much redder than forehead gold
+	EXPECT_TRUE(Length(c_ooh - c_wink_m) > 0.4f);                                 // wide grin corner vs golden skin outside 'o'
+
+	// Animated cute sun controller transitions across modes deterministically over 30s
+	CuteSunController ctrl;
+	uint32_t rng_s = 12345u;
+	uint32_t seen_mask = 0u;
+	for (int i = 0; i < 900; ++i) {
+		sky::UpdateCuteSun(ctrl, 1.0f / 30.0f, sc, sun_s.surface_y, Vec3f(0.0f, -22.0f, 0.0f), Vec3f(0.0f), false, rng_s);
+		seen_mask |= (1u << ctrl.mode);
+		EXPECT_TRUE(std::isfinite(ctrl.yaw) && std::isfinite(ctrl.roll) && std::isfinite(ctrl.mouth_o));
+	}
+	int modes_seen = 0;
+	for (int m = 0; m < 6; ++m) if (seen_mask & (1u << m)) ++modes_seen;
+	EXPECT_TRUE(modes_seen >= 3);
+
+	std::cout << "  Verified dawn/noon/sunset/night palettes, ground/soil-wall hits, cute 3D sun & CPU RT sky parity (modes="
+	          << modes_seen << ")\n";
 }
 
 } // namespace dg4_test

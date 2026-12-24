@@ -446,14 +446,27 @@ int RunWorldRenderToPng(const WorldPngOptions& opts) {
 	}
 
 	CpuRaytracer raytracer;
-	auto render_tod = [&](double hours, int w, int h, std::vector<uint8_t>& out_rgba) {
+	auto render_tod = [&](double hours, int w, int h, int expr_override, bool aim_at_sun, std::vector<uint8_t>& out_rgba) {
 		world.SetTimeOfDay(hours);
 		CameraState cam;
 		cam.position = cam_pos;
-		cam.direction = SafeNormalize(look_target - cam_pos, Vec3d(0.0, 0.0, -1.0));
 		cam.up = Vec3d(0.0, 1.0, 0.0);
-		cam.fov = Clamp(opts.fov_deg, 25.0, 105.0) * constants::kDegToRad;
+		if (aim_at_sun) {
+			SkyState tmp_sky;
+			tmp_sky.enabled = true;
+			tmp_sky.surface_y = static_cast<float>(surface_y);
+			sky::UpdateTimeOfDay(tmp_sky, static_cast<float>(hours));
+			const Vec3d sun_c(tmp_sky.sun_sphere.x, tmp_sky.sun_sphere.y, tmp_sky.sun_sphere.z);
+			cam.direction = SafeNormalize(sun_c - cam_pos, Vec3d(0.0, 0.0, -1.0));
+			cam.fov = 13.0 * constants::kDegToRad;
+		} else {
+			cam.direction = SafeNormalize(look_target - cam_pos, Vec3d(0.0, 0.0, -1.0));
+			cam.fov = Clamp(opts.fov_deg, 25.0, 105.0) * constants::kDegToRad;
+		}
 		world.ExtractRenderScene(scene, cam, w, h);
+		if (expr_override >= 0) {
+			sky::ApplyCuteSunPreset(scene.Sky(), expr_override);
+		}
 
 		CpuRenderOptions ropts;
 		ropts.width = w;
@@ -467,9 +480,60 @@ int RunWorldRenderToPng(const WorldPngOptions& opts) {
 	const int out_w = std::max(64, opts.width);
 	const int out_h = std::max(64, opts.height);
 
+	if (opts.sun_sheet) {
+		const int tw = std::max(32, out_w / 2);
+		const int th = std::max(32, out_h / 2);
+		const int sheet_w = tw * 2;
+		const int sheet_h = th * 2;
+		std::vector<uint8_t> sheet(static_cast<size_t>(sheet_w) * static_cast<size_t>(sheet_h) * 4u, 255u);
+
+		struct ExprTile { int expr; int qx; int qy; };
+		const ExprTile tiles[4] = {
+			{ static_cast<int>(CuteSunMode::IdleSmile),    0, 0 },
+			{ static_cast<int>(CuteSunMode::CuriousTilt),  1, 0 },
+			{ static_cast<int>(CuteSunMode::PlayfulWink),  0, 1 },
+			{ static_cast<int>(CuteSunMode::SurprisedOoh), 1, 1 },
+		};
+		for (const ExprTile& et : tiles) {
+			std::vector<uint8_t> tile;
+			render_tod(opts.time_of_day, tw, th, et.expr, true, tile);
+			for (int y = 0; y < th; ++y) {
+				const int dst_y = et.qy * th + y;
+				for (int x = 0; x < tw; ++x) {
+					const int dst_x = et.qx * tw + x;
+					const size_t si = (static_cast<size_t>(y) * static_cast<size_t>(tw) + static_cast<size_t>(x)) * 4u;
+					const size_t di = (static_cast<size_t>(dst_y) * static_cast<size_t>(sheet_w) + static_cast<size_t>(dst_x)) * 4u;
+					sheet[di + 0] = tile[si + 0];
+					sheet[di + 1] = tile[si + 1];
+					sheet[di + 2] = tile[si + 2];
+					sheet[di + 3] = 255u;
+				}
+			}
+		}
+		for (int x = 0; x < sheet_w; ++x) {
+			for (int dy = -1; dy <= 0; ++dy) {
+				const size_t di = (static_cast<size_t>(th + dy) * static_cast<size_t>(sheet_w) + static_cast<size_t>(x)) * 4u;
+				sheet[di + 0] = 24; sheet[di + 1] = 32; sheet[di + 2] = 44; sheet[di + 3] = 255;
+			}
+		}
+		for (int y = 0; y < sheet_h; ++y) {
+			for (int dx = -1; dx <= 0; ++dx) {
+				const size_t di = (static_cast<size_t>(y) * static_cast<size_t>(sheet_w) + static_cast<size_t>(tw + dx)) * 4u;
+				sheet[di + 0] = 24; sheet[di + 1] = 32; sheet[di + 2] = 44; sheet[di + 3] = 255;
+			}
+		}
+		if (!WritePngFile(opts.output_path, sheet_w, sheet_h, sheet, &err)) {
+			std::cerr << "Failed to write PNG '" << opts.output_path << "': " << err << "\n";
+			return 1;
+		}
+		std::cout << "Rendered Cute Sun Expressions sheet (Idle/Curious/Wink/Ooh) -> "
+		          << opts.output_path << " (" << sheet_w << "x" << sheet_h << ")\n";
+		return 0;
+	}
+
 	if (!opts.tod_sheet) {
 		std::vector<uint8_t> rgba;
-		render_tod(opts.time_of_day, out_w, out_h, rgba);
+		render_tod(opts.time_of_day, out_w, out_h, opts.sun_expr, false, rgba);
 		if (!WritePngFile(opts.output_path, out_w, out_h, rgba, &err)) {
 			std::cerr << "Failed to write PNG '" << opts.output_path << "': " << err << "\n";
 			return 1;
@@ -497,7 +561,7 @@ int RunWorldRenderToPng(const WorldPngOptions& opts) {
 
 	for (const TodTile& tt : tiles) {
 		std::vector<uint8_t> tile;
-		render_tod(tt.hours, tw, th, tile);
+		render_tod(tt.hours, tw, th, opts.sun_expr, false, tile);
 		for (int y = 0; y < th; ++y) {
 			const int dst_y = tt.qy * th + y;
 			for (int x = 0; x < tw; ++x) {

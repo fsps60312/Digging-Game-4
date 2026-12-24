@@ -241,18 +241,253 @@ Vec3f ShadeLayer(const SkyState& s, int layer, const Vec3f& p, float h, float di
 	return ApplyAerialHaze(s, col, dist);
 }
 
-// ---------- Sky dome (gradient + sun + stars + moon + self-shadowed cumulus clouds) ----------
-Vec3f SkyDomeColor(const SkyState& s, const Vec3f& d) {
+// ---------- Cute 3D Celestial Sun (mirrored line-for-line in raytrace.comp / WebGL2 / WebGPU) ----------
+float CuteSdEllipse(float px, float py, float rx, float ry) {
+	const float nx = px / rx;
+	const float ny = py / ry;
+	return (std::sqrt(nx * nx + ny * ny) - 1.0f) * std::min(rx, ry);
+}
+
+float CuteSdParabolaArc(float px, float py, float half_w, float k) {
+	const float cx = std::clamp(px, -half_w, half_w);
+	const float cy = k * cx * cx;
+	const float dx = px - cx;
+	const float dy = py - cy;
+	if (std::abs(px) <= half_w) {
+		const float slope = 2.0f * k * cx;
+		return std::abs(dy) / std::sqrt(1.0f + slope * slope);
+	}
+	return std::sqrt(dx * dx + dy * dy);
+}
+
+void EvalCuteSun(const SkyState& s, const Vec3f& o, const Vec3f& d, Vec3f& col, float& sun_mask) {
+	sun_mask = 0.0f;
+	const float R = s.sun_sphere.w;
+	if (R <= 1.0f) return;
+
+	const Vec3f C(s.sun_sphere.x, s.sun_sphere.y, s.sun_sphere.z);
+	const Vec3f oc = o - C;
+	const float b = Dot(oc, d);
+	const float t_closest = -b;
+	if (t_closest <= 0.0f) return;
+
+	const float perp_sq = std::max(Dot(oc, oc) - b * b, 0.0f);
+	const float rho = std::sqrt(perp_sq) / R;
+	if (rho > 3.6f) return;
+
+	const float yaw = s.sun_pose.x;
+	const float pitch = s.sun_pose.y;
+	const float roll = s.sun_pose.z;
+	const float anim_time = s.sun_pose.w;
+	const float gaze_x = s.sun_eyes.x;
+	const float gaze_y = s.sun_eyes.y;
+	const float blink_l = s.sun_eyes.z;
+	const float blink_r = s.sun_eyes.w;
+	const float mouth_smile = s.sun_face.x;
+	const float mouth_o = s.sun_face.y;
+	const float brow_asym = s.sun_face.z;
+	const float blush_perk = s.sun_face.w;
+
+	// Warm golden atmospheric glow halo (fades smoothly to zero before cutoff so no ring appears)
+	const Vec3f halo_tint = Mix(Vec3f(1.0f, 0.86f, 0.42f), s.sun_tint, 0.5f);
+	const float halo_fade = SmoothStep(3.6f, 1.25f, rho);
+	const float halo = (std::exp(-std::max(rho - 0.85f, 0.0f) * 1.75f) * 0.46f
+		+ std::exp(-std::max(rho - 0.95f, 0.0f) * 0.80f) * 0.15f) * halo_fade;
+	col += halo_tint * halo;
+
+	// 3D orthonormal face frame facing the surface world, tilted by (yaw, pitch, roll)
+	const Vec3f base_fwd = SafeNormalize(Vec3f(0.0f, s.surface_y + 10.0f, 40.0f) - C, Vec3f(0.0f, 0.0f, 1.0f));
+	const Vec3f base_right = SafeNormalize(Cross(Vec3f(0.0f, 1.0f, 0.0f), base_fwd), Vec3f(1.0f, 0.0f, 0.0f));
+	const Vec3f base_up = Cross(base_fwd, base_right);
+
+	const float cyw = std::cos(yaw), syw = std::sin(yaw);
+	const Vec3f f1 = base_fwd * cyw + base_right * syw;
+	const Vec3f r1 = base_right * cyw - base_fwd * syw;
+
+	const float cpt = std::cos(pitch), spt = std::sin(pitch);
+	const Vec3f face_fwd = SafeNormalize(f1 * cpt + base_up * spt, base_fwd);
+	const Vec3f u1 = base_up * cpt - f1 * spt;
+
+	const float crl = std::cos(roll), srl = std::sin(roll);
+	const Vec3f face_right = r1 * crl + u1 * srl;
+	const Vec3f face_up = u1 * crl - r1 * srl;
+
+	// 12 animated scalloped golden sunbeam petals
+	if (rho < 1.55f) {
+		const Vec3f q = (o + d * t_closest) - C;
+		const float ang = std::atan2(Dot(q, face_up), Dot(q, face_right));
+		const float phase = ang + anim_time * 0.16f;
+		const float petal = std::pow(0.5f + 0.5f * std::cos(phase * 12.0f), 1.6f);
+		const float breath = 1.0f + 0.045f * std::sin(anim_time * 2.4f + phase * 3.0f) + 0.08f * blush_perk;
+		const float ray_outer = 1.02f + (0.28f * petal + 0.04f) * breath;
+		const float petal_mask = SmoothStep(ray_outer + 0.045f, ray_outer - 0.025f, rho)
+			* SmoothStep(0.88f, 1.01f, rho);
+		if (petal_mask > 0.001f) {
+			const float tip_t = Saturate((rho - 0.96f) / std::max(ray_outer - 0.96f, 0.05f));
+			const Vec3f p_base = Mix(Vec3f(1.0f, 0.72f, 0.24f), s.sun_tint, 0.35f);
+			const Vec3f p_tip  = Mix(Vec3f(1.0f, 0.95f, 0.55f), s.sun_tint, 0.25f);
+			const Vec3f p_col  = Mix(p_base, p_tip, tip_t) * (1.02f + 0.12f * petal);
+			col = Mix(col, p_col, petal_mask * 0.92f);
+			sun_mask = std::max(sun_mask, petal_mask * 0.62f);
+		}
+	}
+
+	// Plump 3D shaded sun sphere + curved expressive face SDFs
+	if (perp_sq < R * R) {
+		const float t_hit = -b - std::sqrt(std::max(R * R - perp_sq, 0.0f));
+		if (t_hit > 0.0f) {
+			const Vec3f P = o + d * t_hit;
+			const Vec3f N = (P - C) * (1.0f / R);
+			const float ndv = std::max(Dot(N, -d), 0.0f);
+
+			const Vec3f key_dir = SafeNormalize(face_fwd * 0.75f + face_up * 0.48f - face_right * 0.42f, face_fwd);
+			const float ndl = std::max(Dot(N, key_dir), 0.0f);
+			const float gran = 0.97f + 0.03f * Fbm2(N.x * 7.5f + anim_time * 0.08f, N.y * 7.5f - anim_time * 0.06f, 2);
+
+			const Vec3f sun_edge = Mix(Vec3f(1.0f, 0.62f, 0.20f), s.sun_tint, 0.25f);
+			const Vec3f sun_mid  = Mix(Vec3f(1.0f, 0.85f, 0.32f), s.sun_tint, 0.25f);
+			const Vec3f sun_warm = Mix(Vec3f(1.0f, 0.97f, 0.68f), s.sun_tint, 0.18f);
+
+			Vec3f sc = Mix(sun_edge, sun_mid, SmoothStep(0.05f, 0.58f, ndv));
+			sc = Mix(sc, sun_warm, SmoothStep(0.42f, 0.96f, ndl) * 0.72f);
+			sc *= gran;
+			sc += Vec3f(1.0f, 0.93f, 0.65f) * (std::pow(1.0f - ndv, 3.0f) * 0.42f);
+
+			// Expressive 3D face mapped across the front hemisphere
+			if (Dot(N, face_fwd) > 0.0f) {
+				const float fx = Dot(N, face_right);
+				const float fy = Dot(N, face_up);
+				const float aa = 0.020f;
+
+				const Vec3f ink(0.24f, 0.11f, 0.05f);
+				const Vec3f cheek_col(1.0f, 0.44f, 0.36f);
+				const Vec3f mouth_in(0.56f, 0.17f, 0.12f);
+				const Vec3f tongue_col(1.0f, 0.52f, 0.52f);
+				const Vec3f shine_col(1.0f, 1.0f, 0.96f);
+
+				// 1. Soft rosy cheeks
+				const float ch_l = CuteSdEllipse(fx + 0.42f, fy + 0.07f, 0.155f, 0.095f);
+				const float ch_r = CuteSdEllipse(fx - 0.42f, fy + 0.07f, 0.155f, 0.095f);
+				const float ch_m = SmoothStep(0.065f, -0.04f, std::min(ch_l, ch_r));
+				sc = Mix(sc, cheek_col, ch_m * (0.48f + 0.34f * blush_perk));
+
+				// 2. Eyes (left/right support open oval + twin catchlights, blink squish, or happy '^' wink)
+				const float gx = gaze_x * 0.055f;
+				const float gy = gaze_y * 0.045f;
+				for (int side = 0; side < 2; ++side) {
+					const float ex = (side == 0) ? -0.25f : 0.25f;
+					const float ey = 0.10f;
+					const float b_val = (side == 0) ? blink_l : blink_r;
+					const float happy_w = Saturate(-b_val);
+					const float squish = Saturate(b_val);
+
+					if (happy_w > 0.01f) {
+						const float lx = fx - ex;
+						const float ly = fy - (ey + 0.045f);
+						const float arc_d = CuteSdParabolaArc(lx, ly, 0.105f, -6.5f) - 0.026f;
+						const float arc_m = SmoothStep(aa, -aa, arc_d);
+						sc = Mix(sc, ink, arc_m * happy_w);
+					}
+					const float open_w = 1.0f - happy_w;
+					if (open_w > 0.01f) {
+						const float ox = fx - (ex + gx);
+						const float oy = fy - (ey + gy);
+						const float ry = Mix(0.112f, 0.018f, squish);
+						const float eye_d = CuteSdEllipse(ox, oy, 0.095f, ry);
+						const float eye_m = SmoothStep(aa, -aa, eye_d);
+						sc = Mix(sc, ink, eye_m * open_w);
+
+						if (squish < 0.55f) {
+							const float shine_fade = 1.0f - SmoothStep(0.15f, 0.55f, squish);
+							const float s1_d = CuteSdEllipse(ox + 0.032f, oy - 0.042f, 0.033f, 0.036f);
+							const float s2_d = CuteSdEllipse(ox - 0.034f, oy + 0.038f, 0.016f, 0.016f);
+							const float s_m = std::max(SmoothStep(0.012f, -0.008f, s1_d), SmoothStep(0.010f, -0.006f, s2_d));
+							sc = Mix(sc, shine_col, s_m * eye_m * shine_fade * open_w);
+						}
+					}
+				}
+
+				// 3. Delicate expressive eyebrows
+				for (int side = 0; side < 2; ++side) {
+					const float bx_c = (side == 0) ? -0.25f : 0.25f;
+					const float by_c = (side == 0)
+						? (0.265f + std::max(-brow_asym, 0.0f) * 0.055f - std::max(brow_asym, 0.0f) * 0.015f)
+						: (0.265f + std::abs(brow_asym) * 0.065f);
+					const float tilt = (side == 0) ? (0.14f * std::max(brow_asym, 0.0f)) : (-0.10f * brow_asym);
+					const float lbx = fx - bx_c;
+					const float lby = fy - (by_c + 0.018f) - tilt * lbx;
+					const float br_d = CuteSdParabolaArc(lbx, lby, 0.082f, -2.6f) - 0.015f;
+					sc = Mix(sc, ink, SmoothStep(0.016f, -0.014f, br_d) * 0.78f);
+				}
+
+				// 4. Mouth: sweet smiling curve / joyful open 'D' grin, morphing cleanly into curious 'o'
+				const float smile_w = 1.0f - SmoothStep(0.06f, 0.36f, mouth_o);
+				if (smile_w > 0.01f) {
+					if (mouth_smile <= 0.06f) {
+						const float m_d = CuteSdParabolaArc(fx, fy + 0.195f, 0.155f, 2.8f) - 0.023f;
+						sc = Mix(sc, ink, SmoothStep(aa, -aa, m_d) * smile_w);
+					} else {
+						const float half_w = 0.165f + 0.025f * mouth_smile;
+						const float u = fx / half_w;
+						const float depth = Mix(0.015f, 0.170f, mouth_smile);
+						const float y_top = -0.115f + 0.024f * u * u;
+						const float y_bot = y_top - depth * std::max(0.0f, 1.0f - u * u);
+						const float inside_x = std::abs(u) <= 1.0f ? 1.0f : 0.0f;
+						const float d_top = (fy - y_top);
+						const float d_bot = (y_bot - fy);
+						const float d_edge = std::abs(fx) - half_w;
+						const float in_sdf = std::max(std::max(d_top, d_bot), d_edge);
+						// Soft ink outline around open grin + berry interior + cute pink tongue peek
+						const float grin_arc = CuteSdParabolaArc(fx, fy + 0.195f, 0.155f, 2.8f) - 0.023f;
+						const float blend_open = SmoothStep(0.06f, 0.25f, mouth_smile);
+						const float out_m = SmoothStep(0.020f, -0.008f, in_sdf) * inside_x;
+						const float fill_m = SmoothStep(-0.004f, -0.022f, in_sdf) * inside_x;
+						const float tng_d = CuteSdEllipse(fx, fy + 0.255f, 0.090f, 0.056f);
+						const float tng_m = SmoothStep(0.014f, -0.012f, tng_d) * fill_m;
+						sc = Mix(sc, ink, SmoothStep(aa, -aa, grin_arc) * (1.0f - blend_open) * smile_w);
+						sc = Mix(sc, ink, out_m * blend_open * smile_w);
+						sc = Mix(sc, mouth_in, fill_m * blend_open * smile_w);
+						sc = Mix(sc, tongue_col, tng_m * blend_open * smile_w);
+					}
+				}
+				const float om_w = SmoothStep(0.18f, 0.52f, mouth_o);
+				if (om_w > 0.01f) {
+					const float o_scale = Mix(0.74f, 1.0f, Saturate((mouth_o - 0.35f) / 0.65f));
+					const float od = CuteSdEllipse(fx, fy + 0.175f, 0.068f * o_scale, 0.082f * o_scale);
+					const float out_m = SmoothStep(0.022f, 0.002f, od);
+					const float fill_m = SmoothStep(0.002f, -0.016f, od);
+					const float tng_d = CuteSdEllipse(fx, fy + 0.175f + 0.045f * o_scale, 0.044f * o_scale, 0.032f * o_scale);
+					const float tng_m = SmoothStep(0.012f, -0.010f, tng_d) * fill_m;
+					sc = Mix(sc, ink, out_m * om_w);
+					sc = Mix(sc, mouth_in, fill_m * om_w);
+					sc = Mix(sc, tongue_col, tng_m * om_w);
+				}
+			}
+
+			const float edge_aa = SmoothStep(1.006f, 0.992f, rho);
+			col = Mix(col, sc, edge_aa);
+			sun_mask = std::max(sun_mask, edge_aa);
+		}
+	}
+}
+
+// ---------- Sky dome (gradient + cute 3D sun + stars + moon + self-shadowed cumulus clouds) ----------
+Vec3f SkyDomeColor(const SkyState& s, const Vec3f& o, const Vec3f& d) {
 	const float up = std::max(d.y, 0.0f);
 	// Smooth Rayleigh-style zenith-to-horizon gradient with subtle horizon glow band
 	Vec3f col = Mix(s.horizon, s.zenith, SmoothStep(0.0f, 1.0f, std::pow(up, 0.46f)));
 	col = Mix(col, s.horizon * 1.08f, std::exp(-up * 9.0f) * 0.25f);
 
-	// Sun glow + Mie scattering halo + crisp disk
+	// Sun glow + Mie scattering halo (+ fallback crisp disk when cute sun sphere is inactive)
 	const float sd = std::max(Dot(d, s.sun_dir), 0.0f);
 	const float sun_vis = SmoothStep(-0.12f, 0.05f, s.sun_dir.y);
-	col += s.sun_tint * (sun_vis * (0.26f * std::pow(sd, 3.5f) + 0.50f * std::pow(sd, 32.0f)));
-	col += s.sun_tint * (sun_vis * 5.5f * SmoothStep(0.99945f, 0.99972f, sd));
+	col += s.sun_tint * (sun_vis * (0.20f * std::pow(sd, 3.5f) + 0.30f * std::pow(sd, 32.0f)));
+	float cute_sun_mask = 0.0f;
+	if (s.sun_sphere.w > 1.0f) {
+		EvalCuteSun(s, o, d, col, cute_sun_mask);
+	} else {
+		col += s.sun_tint * (sun_vis * 5.5f * SmoothStep(0.99945f, 0.99972f, sd));
+	}
 
 	// Rich multi-scale starfield + luminous moon at night/twilight
 	if (s.night > 0.01f && d.y > 0.0f) {
@@ -316,11 +551,15 @@ Vec3f SkyDomeColor(const SkyState& s, const Vec3f& d) {
 		const float n_sun = Fbm2(cu + s.sun_dir.x * 0.09f, cv + s.sun_dir.z * 0.09f, 4);
 		const float density = SmoothStep(0.49f, 0.72f, n);
 		const float horizon_fade = SmoothStep(0.015f, 0.16f, d.y);
-		const float cov = density * horizon_fade * 0.92f;
+		// Let clouds drift softly across the sun without hiding its smiling face
+		const float cov = density * horizon_fade * 0.92f * Mix(1.0f, 0.32f, cute_sun_mask);
 		if (cov > 0.001f) {
 			const float lit = Saturate(0.55f + (n - n_sun) * 3.4f);
 			// Warm silver lining when clouds pass near the sun
-			const float silver = std::pow(sd, 10.0f) * sun_vis * (1.0f - density * 0.55f);
+			const float silver_dot = (s.sun_sphere.w > 1.0f)
+				? std::max(Dot(d, SafeNormalize(Vec3f(s.sun_sphere.x, s.sun_sphere.y, s.sun_sphere.z) - o, s.sun_dir)), 0.0f)
+				: sd;
+			const float silver = std::pow(silver_dot, 10.0f) * sun_vis * (1.0f - density * 0.55f);
 			const Vec3f shadow_tint = Mix(s.zenith * 0.70f + s.horizon * 0.30f, s.cloud_color * 0.58f, 0.55f);
 			Vec3f ccol = Mix(shadow_tint, s.cloud_color * 1.06f, lit);
 			ccol += s.sun_tint * (silver * 0.55f);
@@ -386,8 +625,17 @@ void UpdateTimeOfDay(SkyState& s, float hours) {
 	// station facades are front-lit and their shadows fall back onto the rear ground plane.
 	constexpr float kPi = 3.14159265358979f;
 	const float th = (hours - 6.0f) / 12.0f * kPi;
-	s.sun_dir = SafeNormalize(Vec3f(-std::cos(th), std::sin(th), 0.32f), Vec3f(0.0f, 1.0f, 0.0f));
+	const float s_sin = std::sin(th);
+	const float s_cos = std::cos(th);
+	s.sun_dir = SafeNormalize(Vec3f(-s_cos, s_sin, 0.32f), Vec3f(0.0f, 1.0f, 0.0f));
 	s.sun_color = Mix(a.sun_direct, b.sun_direct, t) * SmoothStep(-0.02f, 0.08f, s.sun_dir.y);
+
+	// Cute 3D sun sphere positioned far behind the alpine mountains across the visible daytime sky arc.
+	const float sun_vis = SmoothStep(5.1f, 5.7f, hours) * (1.0f - SmoothStep(18.3f, 18.9f, hours));
+	const float sx = -1000.0f * s_cos;
+	const float sy = s.surface_y + 395.0f + ((s_sin >= 0.0f) ? (160.0f * s_sin) : (620.0f * s_sin));
+	const float sz = -2600.0f;
+	s.sun_sphere = Vec4f(sx, sy, sz, 128.0f * sun_vis);
 
 	// Moon rises at 18:00, sets at 06:00, framed gracefully in the upper sky behind the landscape.
 	const float mh = std::fmod(hours + 12.0f, 24.0f);
@@ -513,7 +761,175 @@ Vec3f Backdrop(const SkyState& s, const Vec3f& o, const Vec3f& d) {
 			}
 		}
 	}
-	return (d.y >= 0.0f || d.z < -1e-4f) ? SkyDomeColor(s, d) : s.horizon * 0.6f;
+	return (d.y >= 0.0f || d.z < -1e-4f) ? SkyDomeColor(s, o, d) : s.horizon * 0.6f;
+}
+
+void UpdateCuteSun(CuteSunController& ctrl, float dt, const Vec3f& sun_pos, float surface_y,
+	const Vec3f& pod_pos, const Vec3f& pod_vel, bool exciting_event, uint32_t& rng_state) {
+	auto next_unit = [&]() -> float {
+		rng_state = Pcg(rng_state + 0x9E3779B9u);
+		return static_cast<float>(rng_state) * (1.0f / 4294967296.0f);
+	};
+
+	const float step = std::clamp(dt, 0.0f, 0.1f);
+	ctrl.anim_time += step;
+	ctrl.mode_timer -= step;
+	ctrl.blink_timer -= step;
+	ctrl.react_cooldown = std::max(0.0f, ctrl.react_cooldown - step);
+	if (ctrl.blink_phase > 0.0f) ctrl.blink_phase = std::max(0.0f, ctrl.blink_phase - step);
+
+	// Natural blinking every 2.6..5.2 s
+	if (ctrl.blink_timer <= 0.0f) {
+		ctrl.blink_phase = 0.18f;
+		ctrl.blink_timer = 2.6f + 2.6f * next_unit();
+	}
+
+	// Pod-reactive curiosity when player flies high, zips fast, or blasts surface blocks
+	const bool excited = (pod_pos.y > surface_y + 11.0f) || (Length(pod_vel) > 15.0f) || exciting_event;
+	if (excited && ctrl.react_cooldown <= 0.0f && ctrl.mode == static_cast<int>(CuteSunMode::IdleSmile)) {
+		ctrl.mode = (next_unit() < 0.60f)
+			? static_cast<int>(CuteSunMode::SurprisedOoh)
+			: static_cast<int>(CuteSunMode::CuriousTilt);
+		ctrl.tilt_sign = (next_unit() < 0.5f) ? -1.0f : 1.0f;
+		ctrl.mode_timer = 2.0f + 1.2f * next_unit();
+		ctrl.react_cooldown = 4.5f;
+	}
+
+	// Random curious reaction state machine
+	if (ctrl.mode_timer <= 0.0f) {
+		if (ctrl.mode != static_cast<int>(CuteSunMode::IdleSmile)) {
+			ctrl.mode = static_cast<int>(CuteSunMode::IdleSmile);
+			ctrl.mode_timer = 2.6f + 2.6f * next_unit();
+		} else {
+			ctrl.mode = 1 + static_cast<int>(next_unit() * 5.0f) % 5;
+			ctrl.tilt_sign = (next_unit() < 0.5f) ? -1.0f : 1.0f;
+			ctrl.look_x = (next_unit() * 2.0f - 1.0f) * 0.85f;
+			ctrl.look_y = (next_unit() * 2.0f - 1.0f) * 0.55f;
+			ctrl.mode_timer = 1.7f + 1.7f * next_unit();
+		}
+	}
+
+	// Gentle pod-tracking baseline gaze
+	float t_gx = std::clamp((pod_pos.x - sun_pos.x * 0.05f) / 140.0f, -0.8f, 0.8f);
+	float t_gy = std::clamp((pod_pos.y - surface_y - 4.0f) / 40.0f, -0.65f, 0.55f);
+	float t_yaw = t_gx * 0.14f;
+	float t_pitch = t_gy * 0.10f;
+	float t_roll = 0.04f * std::sin(ctrl.anim_time * 0.7f);
+	float t_bl = 0.0f;
+	float t_br = 0.0f;
+	float t_smile = 0.15f;
+	float t_mo = 0.0f;
+	float t_brow = 0.0f;
+	float t_blush = 0.15f;
+
+	switch (static_cast<CuteSunMode>(ctrl.mode)) {
+	case CuteSunMode::IdleSmile:
+		break;
+	case CuteSunMode::CuriousTilt:
+		t_roll = 0.24f * ctrl.tilt_sign;
+		t_yaw = 0.12f * ctrl.tilt_sign;
+		t_smile = 0.0f;
+		t_mo = 0.62f;
+		t_brow = 0.90f * ctrl.tilt_sign;
+		t_blush = 0.45f;
+		break;
+	case CuteSunMode::PlayfulWink:
+		t_roll = -0.14f * ctrl.tilt_sign;
+		t_bl = (ctrl.tilt_sign > 0.0f) ? -1.0f : 0.0f;
+		t_br = (ctrl.tilt_sign > 0.0f) ? 0.0f : -1.0f;
+		t_smile = 0.85f;
+		t_blush = 0.85f;
+		break;
+	case CuteSunMode::HappySquint:
+		t_roll = 0.08f * std::sin(ctrl.anim_time * 3.0f);
+		t_pitch = 0.08f;
+		t_bl = -1.0f;
+		t_br = -1.0f;
+		t_smile = 1.0f;
+		t_blush = 1.0f;
+		break;
+	case CuteSunMode::LookAround:
+		t_gx = ctrl.look_x;
+		t_gy = ctrl.look_y;
+		t_yaw = ctrl.look_x * 0.26f;
+		t_pitch = ctrl.look_y * 0.16f;
+		t_roll = 0.10f * ctrl.tilt_sign;
+		t_brow = -0.55f;
+		t_smile = 0.0f;
+		break;
+	case CuteSunMode::SurprisedOoh:
+		t_pitch = 0.12f;
+		t_roll = 0.08f * ctrl.tilt_sign;
+		t_smile = 0.0f;
+		t_mo = 1.0f;
+		t_brow = -1.0f;
+		t_blush = 0.70f;
+		break;
+	}
+
+	// Overlay natural blink on open eyes
+	if (ctrl.blink_phase > 0.0f) {
+		const float u = 1.0f - (ctrl.blink_phase / 0.18f);
+		const float b_amt = std::sin(u * 3.14159265f);
+		if (t_bl >= 0.0f) t_bl = std::max(t_bl, b_amt);
+		if (t_br >= 0.0f) t_br = std::max(t_br, b_amt);
+	}
+
+	const float k_pose = 1.0f - std::exp(-step * 5.0f);
+	const float k_eye  = 1.0f - std::exp(-step * 18.0f);
+	const float k_face = 1.0f - std::exp(-step * 9.0f);
+	ctrl.yaw         = Mix(ctrl.yaw, t_yaw, k_pose);
+	ctrl.pitch       = Mix(ctrl.pitch, t_pitch, k_pose);
+	ctrl.roll        = Mix(ctrl.roll, t_roll, k_pose);
+	ctrl.gaze_x      = Mix(ctrl.gaze_x, t_gx, k_eye);
+	ctrl.gaze_y      = Mix(ctrl.gaze_y, t_gy, k_eye);
+	ctrl.blink_l     = Mix(ctrl.blink_l, t_bl, k_eye);
+	ctrl.blink_r     = Mix(ctrl.blink_r, t_br, k_eye);
+	ctrl.mouth_smile = Mix(ctrl.mouth_smile, t_smile, k_face);
+	ctrl.mouth_o     = Mix(ctrl.mouth_o, t_mo, k_face);
+	ctrl.brow_asym   = Mix(ctrl.brow_asym, t_brow, k_face);
+	ctrl.blush_perk  = Mix(ctrl.blush_perk, t_blush, k_face);
+}
+
+void SyncCuteSunToSky(const CuteSunController& ctrl, SkyState& s) {
+	s.sun_pose = Vec4f(ctrl.yaw, ctrl.pitch, ctrl.roll, ctrl.anim_time);
+	s.sun_eyes = Vec4f(ctrl.gaze_x, ctrl.gaze_y, ctrl.blink_l, ctrl.blink_r);
+	s.sun_face = Vec4f(ctrl.mouth_smile, ctrl.mouth_o, ctrl.brow_asym, ctrl.blush_perk);
+}
+
+void ApplyCuteSunPreset(SkyState& s, int preset_id) {
+	switch (static_cast<CuteSunMode>(std::clamp(preset_id, 0, 5))) {
+	case CuteSunMode::IdleSmile:
+		s.sun_pose = Vec4f(0.0f, 0.0f, 0.0f, 0.5f);
+		s.sun_eyes = Vec4f(0.0f, -0.1f, 0.0f, 0.0f);
+		s.sun_face = Vec4f(0.42f, 0.0f, 0.0f, 0.35f);
+		break;
+	case CuteSunMode::CuriousTilt:
+		s.sun_pose = Vec4f(0.10f, 0.04f, 0.24f, 1.2f);
+		s.sun_eyes = Vec4f(0.35f, -0.25f, 0.0f, 0.0f);
+		s.sun_face = Vec4f(0.0f, 0.62f, 0.95f, 0.50f);
+		break;
+	case CuteSunMode::PlayfulWink:
+		s.sun_pose = Vec4f(-0.06f, 0.02f, -0.14f, 2.0f);
+		s.sun_eyes = Vec4f(0.0f, -0.05f, -1.0f, 0.0f);
+		s.sun_face = Vec4f(0.90f, 0.0f, 0.0f, 0.90f);
+		break;
+	case CuteSunMode::HappySquint:
+		s.sun_pose = Vec4f(0.0f, 0.06f, 0.06f, 2.6f);
+		s.sun_eyes = Vec4f(0.0f, 0.0f, -1.0f, -1.0f);
+		s.sun_face = Vec4f(1.0f, 0.0f, -0.35f, 1.0f);
+		break;
+	case CuteSunMode::LookAround:
+		s.sun_pose = Vec4f(-0.22f, 0.10f, 0.10f, 3.1f);
+		s.sun_eyes = Vec4f(-0.75f, 0.30f, 0.0f, 0.0f);
+		s.sun_face = Vec4f(0.0f, 0.0f, -0.55f, 0.20f);
+		break;
+	case CuteSunMode::SurprisedOoh:
+		s.sun_pose = Vec4f(0.0f, 0.10f, 0.06f, 3.8f);
+		s.sun_eyes = Vec4f(0.0f, 0.15f, 0.0f, 0.0f);
+		s.sun_face = Vec4f(0.0f, 1.0f, -1.0f, 0.72f);
+		break;
+	}
 }
 
 } // namespace sky

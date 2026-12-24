@@ -24,6 +24,10 @@ struct Uniforms {
   cloud_color: vec4<f32>,
   sky_params: vec4<f32>,  // (night, cloud_time, seed, 0)
   sky_geom: vec4<f32>,    // (surface_y, slab_back_z, ground_far_z, 0)
+  sun_sphere: vec4<f32>,  // (x, y, z, radius)
+  sun_pose: vec4<f32>,    // (yaw, pitch, roll, anim_time)
+  sun_eyes: vec4<f32>,    // (gaze_x, gaze_y, blink_l, blink_r)
+  sun_face: vec4<f32>,    // (mouth_smile, mouth_o, brow_asym, blush_perk)
 };
 
 struct BVH4Node {
@@ -300,14 +304,171 @@ fn sky_shade_layer(layer: i32, p: vec3<f32>, h: f32, dist: f32) -> vec3<f32> {
   return sky_apply_haze(mix(col, u.horizon.xyz, vm), dist);
 }
 
-fn sky_dome_color(d: vec3<f32>) -> vec3<f32> {
+fn sky_cute_sd_ellipse(px: f32, py: f32, rx: f32, ry: f32) -> f32 {
+  let nx = px / rx; let ny = py / ry;
+  return (sqrt(nx * nx + ny * ny) - 1.0) * min(rx, ry);
+}
+fn sky_cute_sd_parabola(px: f32, py: f32, hw: f32, k: f32) -> f32 {
+  let cx = clamp(px, -hw, hw); let cy = k * cx * cx;
+  let dx = px - cx; let dy = py - cy;
+  if (abs(px) <= hw) { let sl = 2.0 * k * cx; return abs(dy) / sqrt(1.0 + sl * sl); }
+  return sqrt(dx * dx + dy * dy);
+}
+fn sky_eval_cute_sun(o: vec3<f32>, d: vec3<f32>, col_in: vec3<f32>) -> vec4<f32> {
+  var col = col_in;
+  var sun_mask: f32 = 0.0;
+  let R = u.sun_sphere.w;
+  if (R <= 1.0) { return vec4<f32>(col, 0.0); }
+  let C = u.sun_sphere.xyz;
+  let oc = o - C;
+  let b = dot(oc, d);
+  if (-b <= 0.0) { return vec4<f32>(col, 0.0); }
+  let perp_sq = max(dot(oc, oc) - b * b, 0.0);
+  let rho = sqrt(perp_sq) / R;
+  if (rho > 3.6) { return vec4<f32>(col, 0.0); }
+
+  let yaw = u.sun_pose.x; let pitch = u.sun_pose.y; let roll = u.sun_pose.z; let anim_t = u.sun_pose.w;
+  let gaze_x = u.sun_eyes.x; let gaze_y = u.sun_eyes.y; let blink_l = u.sun_eyes.z; let blink_r = u.sun_eyes.w;
+  let m_smile = u.sun_face.x; let m_o = u.sun_face.y; let brow_a = u.sun_face.z; let blush_p = u.sun_face.w;
+
+  let halo_tint = mix(vec3<f32>(1.0, 0.86, 0.42), u.sun_tint.xyz, 0.5);
+  let halo_fade = smoothstep(3.6, 1.25, rho);
+  col += halo_tint * ((exp(-max(rho - 0.85, 0.0) * 1.75) * 0.46 + exp(-max(rho - 0.95, 0.0) * 0.80) * 0.15) * halo_fade);
+
+  let tw = vec3<f32>(0.0, u.sky_geom.x + 10.0, 40.0) - C;
+  let b_fwd = select(vec3<f32>(0.0, 0.0, 1.0), tw / length(tw), length(tw) > 1e-6);
+  let br = cross(vec3<f32>(0.0, 1.0, 0.0), b_fwd);
+  let b_right = select(vec3<f32>(1.0, 0.0, 0.0), br / length(br), length(br) > 1e-6);
+  let b_up = cross(b_fwd, b_right);
+
+  let cyw = cos(yaw); let syw = sin(yaw);
+  let f1 = b_fwd * cyw + b_right * syw; let r1 = b_right * cyw - b_fwd * syw;
+  let cpt = cos(pitch); let spt = sin(pitch);
+  let ff = f1 * cpt + b_up * spt;
+  let f_fwd = select(b_fwd, ff / length(ff), length(ff) > 1e-6);
+  let u1 = b_up * cpt - f1 * spt;
+  let crl = cos(roll); let srl = sin(roll);
+  let f_right = r1 * crl + u1 * srl; let f_up = u1 * crl - r1 * srl;
+
+  if (rho < 1.55) {
+    let q = (o + d * (-b)) - C;
+    let ph = atan2(dot(q, f_up), dot(q, f_right)) + anim_t * 0.16;
+    let pet = pow(0.5 + 0.5 * cos(ph * 12.0), 1.6);
+    let breath = 1.0 + 0.045 * sin(anim_t * 2.4 + ph * 3.0) + 0.08 * blush_p;
+    let r_out = 1.02 + (0.28 * pet + 0.04) * breath;
+    let pm = smoothstep(r_out + 0.045, r_out - 0.025, rho) * smoothstep(0.88, 1.01, rho);
+    if (pm > 0.001) {
+      let tt = clamp((rho - 0.96) / max(r_out - 0.96, 0.05), 0.0, 1.0);
+      let pc = mix(mix(vec3<f32>(1.0, 0.72, 0.24), u.sun_tint.xyz, 0.35),
+                   mix(vec3<f32>(1.0, 0.95, 0.55), u.sun_tint.xyz, 0.25), tt) * (1.02 + 0.12 * pet);
+      col = mix(col, pc, pm * 0.92);
+      sun_mask = max(sun_mask, pm * 0.62);
+    }
+  }
+  if (perp_sq < R * R) {
+    let t_hit = -b - sqrt(max(R * R - perp_sq, 0.0));
+    if (t_hit > 0.0) {
+      let N = ((o + d * t_hit) - C) / R;
+      let ndv = max(dot(N, -d), 0.0);
+      let kr = f_fwd * 0.75 + f_up * 0.48 - f_right * 0.42;
+      let ndl = max(dot(N, select(f_fwd, kr / length(kr), length(kr) > 1e-6)), 0.0);
+      let gran = 0.97 + 0.03 * sky_fbm2(N.x * 7.5 + anim_t * 0.08, N.y * 7.5 - anim_t * 0.06, 2);
+      var sc = mix(mix(vec3<f32>(1.0, 0.62, 0.20), u.sun_tint.xyz, 0.25),
+                   mix(vec3<f32>(1.0, 0.85, 0.32), u.sun_tint.xyz, 0.25), smoothstep(0.05, 0.58, ndv));
+      sc = mix(sc, mix(vec3<f32>(1.0, 0.97, 0.68), u.sun_tint.xyz, 0.18), smoothstep(0.42, 0.96, ndl) * 0.72) * gran;
+      sc += vec3<f32>(1.0, 0.93, 0.65) * (pow(1.0 - ndv, 3.0) * 0.42);
+      if (dot(N, f_fwd) > 0.0) {
+        let fx = dot(N, f_right); let fy = dot(N, f_up);
+        let aa: f32 = 0.020;
+        let ink = vec3<f32>(0.24, 0.11, 0.05); let cheek_c = vec3<f32>(1.0, 0.44, 0.36);
+        let mouth_in = vec3<f32>(0.56, 0.17, 0.12); let tongue_c = vec3<f32>(1.0, 0.52, 0.52);
+        let shine_c = vec3<f32>(1.0, 1.0, 0.96);
+        let ch_m = smoothstep(0.065, -0.04, min(sky_cute_sd_ellipse(fx + 0.42, fy + 0.07, 0.155, 0.095),
+                                                sky_cute_sd_ellipse(fx - 0.42, fy + 0.07, 0.155, 0.095)));
+        sc = mix(sc, cheek_c, ch_m * (0.48 + 0.34 * blush_p));
+        let gx = gaze_x * 0.055; let gy = gaze_y * 0.045;
+        for (var side: i32 = 0; side < 2; side++) {
+          let ex = select(0.25, -0.25, side == 0);
+          let bv = select(blink_r, blink_l, side == 0);
+          let hw = clamp(-bv, 0.0, 1.0); let sq = clamp(bv, 0.0, 1.0);
+          if (hw > 0.01) {
+            let ad = sky_cute_sd_parabola(fx - ex, fy - 0.145, 0.105, -6.5) - 0.026;
+            sc = mix(sc, ink, smoothstep(aa, -aa, ad) * hw);
+          }
+          let ow = 1.0 - hw;
+          if (ow > 0.01) {
+            let ox = fx - (ex + gx); let oy = fy - (0.10 + gy);
+            let em = smoothstep(aa, -aa, sky_cute_sd_ellipse(ox, oy, 0.095, mix(0.112, 0.018, sq)));
+            sc = mix(sc, ink, em * ow);
+            if (sq < 0.55) {
+              let sm = max(smoothstep(0.012, -0.008, sky_cute_sd_ellipse(ox + 0.032, oy - 0.042, 0.033, 0.036)),
+                           smoothstep(0.010, -0.006, sky_cute_sd_ellipse(ox - 0.034, oy + 0.038, 0.016, 0.016)));
+              sc = mix(sc, shine_c, sm * em * (1.0 - smoothstep(0.15, 0.55, sq)) * ow);
+            }
+          }
+        }
+        for (var side: i32 = 0; side < 2; side++) {
+          let bx_c = select(0.25, -0.25, side == 0);
+          let by_c = select(0.265 + abs(brow_a) * 0.065, 0.265 + max(-brow_a, 0.0) * 0.055 - max(brow_a, 0.0) * 0.015, side == 0);
+          let tl = select(-0.10 * brow_a, 0.14 * max(brow_a, 0.0), side == 0);
+          let lbx = fx - bx_c;
+          let bd = sky_cute_sd_parabola(lbx, fy - (by_c + 0.018) - tl * lbx, 0.082, -2.6) - 0.015;
+          sc = mix(sc, ink, smoothstep(0.016, -0.014, bd) * 0.78);
+        }
+        let sw = 1.0 - smoothstep(0.06, 0.36, m_o);
+        if (sw > 0.01) {
+          if (m_smile <= 0.06) {
+            sc = mix(sc, ink, smoothstep(aa, -aa, sky_cute_sd_parabola(fx, fy + 0.195, 0.155, 2.8) - 0.023) * sw);
+          } else {
+            let hmw = 0.165 + 0.025 * m_smile; let uu = fx / hmw;
+            let yt = -0.115 + 0.024 * uu * uu; let yb = yt - mix(0.015, 0.170, m_smile) * max(0.0, 1.0 - uu * uu);
+            let ix = select(0.0, 1.0, abs(uu) <= 1.0);
+            let isd = max(max(fy - yt, yb - fy), abs(fx) - hmw);
+            let ga = sky_cute_sd_parabola(fx, fy + 0.195, 0.155, 2.8) - 0.023;
+            let bo = smoothstep(0.06, 0.25, m_smile);
+            let om = smoothstep(0.020, -0.008, isd) * ix;
+            let fm = smoothstep(-0.004, -0.022, isd) * ix;
+            let tm = smoothstep(0.014, -0.012, sky_cute_sd_ellipse(fx, fy + 0.255, 0.090, 0.056)) * fm;
+            sc = mix(sc, ink, smoothstep(aa, -aa, ga) * (1.0 - bo) * sw);
+            sc = mix(sc, ink, om * bo * sw);
+            sc = mix(sc, mouth_in, fm * bo * sw);
+            sc = mix(sc, tongue_c, tm * bo * sw);
+          }
+        }
+        let ow = smoothstep(0.18, 0.52, m_o);
+        if (ow > 0.01) {
+          let os = mix(0.74, 1.0, clamp((m_o - 0.35) / 0.65, 0.0, 1.0));
+          let od = sky_cute_sd_ellipse(fx, fy + 0.175, 0.068 * os, 0.082 * os);
+          let fm = smoothstep(0.002, -0.016, od);
+          let tm = smoothstep(0.012, -0.010, sky_cute_sd_ellipse(fx, fy + 0.175 + 0.045 * os, 0.044 * os, 0.032 * os)) * fm;
+          sc = mix(sc, ink, smoothstep(0.022, 0.002, od) * ow);
+          sc = mix(sc, mouth_in, fm * ow);
+          sc = mix(sc, tongue_c, tm * ow);
+        }
+      }
+      let eaa = smoothstep(1.006, 0.992, rho);
+      col = mix(col, sc, eaa);
+      sun_mask = max(sun_mask, eaa);
+    }
+  }
+  return vec4<f32>(col, sun_mask);
+}
+
+fn sky_dome_color(o: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
   let up_y = max(d.y, 0.0);
   var col = mix(u.horizon.xyz, u.zenith.xyz, smoothstep(0.0, 1.0, pow(up_y, 0.46)));
   col = mix(col, u.horizon.xyz * 1.08, exp(-up_y * 9.0) * 0.25);
   let sdot = max(dot(d, u.sun_dir.xyz), 0.0);
   let sv = smoothstep(-0.12, 0.05, u.sun_dir.y);
-  col += u.sun_tint.xyz * (sv * (0.26 * pow(sdot, 3.5) + 0.50 * pow(sdot, 32.0)));
-  col += u.sun_tint.xyz * (sv * 5.5 * smoothstep(0.99945, 0.99972, sdot));
+  col += u.sun_tint.xyz * (sv * (0.20 * pow(sdot, 3.5) + 0.30 * pow(sdot, 32.0)));
+  var cute_sun_mask: f32 = 0.0;
+  if (u.sun_sphere.w > 1.0) {
+    let cs = sky_eval_cute_sun(o, d, col);
+    col = cs.xyz;
+    cute_sun_mask = cs.w;
+  } else {
+    col += u.sun_tint.xyz * (sv * 5.5 * smoothstep(0.99945, 0.99972, sdot));
+  }
   let night = u.sky_params.x;
   if (night > 0.01 && d.y > 0.0) {
     let ef = smoothstep(0.01, 0.14, d.y);
@@ -344,10 +505,15 @@ fn sky_dome_color(d: vec3<f32>) -> vec3<f32> {
     let n = sky_fbm2(cu, cv, 5);
     let ns = sky_fbm2(cu + u.sun_dir.x * 0.09, cv + u.sun_dir.z * 0.09, 4);
     let dens = smoothstep(0.49, 0.72, n);
-    let cov = dens * smoothstep(0.015, 0.16, d.y) * 0.92;
+    let cov = dens * smoothstep(0.015, 0.16, d.y) * 0.92 * mix(1.0, 0.32, cute_sun_mask);
     if (cov > 0.001) {
       let lit = clamp(0.55 + (n - ns) * 3.4, 0.0, 1.0);
-      let silver = pow(sdot, 10.0) * sv * (1.0 - dens * 0.55);
+      var silver_dot = sdot;
+      if (u.sun_sphere.w > 1.0) {
+        let ts = u.sun_sphere.xyz - o;
+        if (length(ts) > 1e-6) { silver_dot = max(dot(d, ts / length(ts)), 0.0); }
+      }
+      let silver = pow(silver_dot, 10.0) * sv * (1.0 - dens * 0.55);
       let sh = mix(u.zenith.xyz * 0.70 + u.horizon.xyz * 0.30, u.cloud_color.xyz * 0.58, 0.55);
       let cc = mix(sh, u.cloud_color.xyz * 1.06, lit) + u.sun_tint.xyz * (silver * 0.55);
       col = mix(col, mix(u.horizon.xyz, cc, smoothstep(0.02, 0.24, d.y)), cov);
@@ -367,7 +533,7 @@ fn sky_backdrop(o: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
       if (p.y < h) { return sky_shade_layer(layer, p, h, t); }
     }
   }
-  return select(u.horizon.xyz * 0.6, sky_dome_color(d), d.y >= 0.0 || d.z < -1e-4);
+  return select(u.horizon.xyz * 0.6, sky_dome_color(o, d), d.y >= 0.0 || d.z < -1e-4);
 }
 
 // ============================================================================
@@ -706,11 +872,11 @@ class WebGPURenderer {
     this.blitPipeline = blitPipeline;
     this.destroyed = false;
 
-    this.uniformRaw = new ArrayBuffer(368);
+    this.uniformRaw = new ArrayBuffer(432);
     this.uniformF32 = new Float32Array(this.uniformRaw);
     this.uniformU32 = new Uint32Array(this.uniformRaw);
     this.bufUniform = device.createBuffer({
-      size: 368,
+      size: 432,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
     this.bufBVH = null; this.bufGeom = null; this.bufAttr = null; this.bufMtl = null;
@@ -891,6 +1057,10 @@ class WebGPURenderer {
     f[80] = sky.cloud_color[0]; f[81] = sky.cloud_color[1]; f[82] = sky.cloud_color[2]; f[83] = 0;
     f[84] = sky.night;          f[85] = sky.cloud_time;     f[86] = sky.seed;           f[87] = 0;
     f[88] = sky.surface_y;      f[89] = sky.slab_back_z;    f[90] = sky.ground_far_z;   f[91] = 0;
+    f[92] = sky.sun_sphere[0];  f[93] = sky.sun_sphere[1];  f[94] = sky.sun_sphere[2];  f[95] = sky.sun_sphere[3];
+    f[96] = sky.sun_pose[0];    f[97] = sky.sun_pose[1];    f[98] = sky.sun_pose[2];    f[99] = sky.sun_pose[3];
+    f[100]= sky.sun_eyes[0];    f[101]= sky.sun_eyes[1];    f[102]= sky.sun_eyes[2];    f[103]= sky.sun_eyes[3];
+    f[104]= sky.sun_face[0];    f[105]= sky.sun_face[1];    f[106]= sky.sun_face[2];    f[107]= sky.sun_face[3];
     device.queue.writeBuffer(this.bufUniform, 0, this.uniformRaw);
 
     const enc = device.createCommandEncoder();

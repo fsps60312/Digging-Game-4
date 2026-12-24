@@ -43,6 +43,10 @@ uniform vec3  u_sky_horizon;
 uniform vec3  u_sky_cloud_color;
 uniform vec4  u_sky_params; // (night, cloud_time, seed, 0)
 uniform vec4  u_sky_geom;   // (surface_y, slab_back_z, ground_far_z, 0)
+uniform vec4  u_sky_sun_sphere;
+uniform vec4  u_sky_sun_pose;
+uniform vec4  u_sky_sun_eyes;
+uniform vec4  u_sky_sun_face;
 
 out vec4 fragColor;
 
@@ -273,14 +277,166 @@ vec3 SkyShadeLayer(int layer, vec3 p, float h, float dist) {
   return SkyApplyAerialHaze(mix(col, u_sky_horizon, vm), dist);
 }
 
-vec3 SkyDomeColor(vec3 d) {
+float SkyCuteSdEllipse(float px, float py, float rx, float ry) {
+  float nx = px / rx, ny = py / ry;
+  return (sqrt(nx * nx + ny * ny) - 1.0) * min(rx, ry);
+}
+float SkyCuteSdParabolaArc(float px, float py, float hw, float k) {
+  float cx = clamp(px, -hw, hw), cy = k * cx * cx, dx = px - cx, dy = py - cy;
+  if (abs(px) <= hw) { float sl = 2.0 * k * cx; return abs(dy) / sqrt(1.0 + sl * sl); }
+  return sqrt(dx * dx + dy * dy);
+}
+void SkyEvalCuteSun(vec3 o, vec3 d, inout vec3 col, out float sunMask) {
+  sunMask = 0.0;
+  float R = u_sky_sun_sphere.w;
+  if (R <= 1.0) return;
+  vec3 C = u_sky_sun_sphere.xyz;
+  vec3 oc = o - C;
+  float b = dot(oc, d);
+  if (-b <= 0.0) return;
+  float perpSq = max(dot(oc, oc) - b * b, 0.0);
+  float rho = sqrt(perpSq) / R;
+  if (rho > 3.6) return;
+
+  float yaw = u_sky_sun_pose.x, pitch = u_sky_sun_pose.y, roll = u_sky_sun_pose.z, animT = u_sky_sun_pose.w;
+  float gazeX = u_sky_sun_eyes.x, gazeY = u_sky_sun_eyes.y, blinkL = u_sky_sun_eyes.z, blinkR = u_sky_sun_eyes.w;
+  float mSmile = u_sky_sun_face.x, mO = u_sky_sun_face.y, browA = u_sky_sun_face.z, blushP = u_sky_sun_face.w;
+
+  vec3 haloTint = mix(vec3(1.0, 0.86, 0.42), u_sky_sun_tint, 0.5);
+  float haloFade = smoothstep(3.6, 1.25, rho);
+  col += haloTint * ((exp(-max(rho - 0.85, 0.0) * 1.75) * 0.46 + exp(-max(rho - 0.95, 0.0) * 0.80) * 0.15) * haloFade);
+
+  vec3 tw = vec3(0.0, u_sky_geom.x + 10.0, 40.0) - C;
+  float twL = length(tw);
+  vec3 bFwd = twL > 1e-6 ? tw / twL : vec3(0.0, 0.0, 1.0);
+  vec3 br = cross(vec3(0.0, 1.0, 0.0), bFwd);
+  float brL = length(br);
+  vec3 bRight = brL > 1e-6 ? br / brL : vec3(1.0, 0.0, 0.0);
+  vec3 bUp = cross(bFwd, bRight);
+
+  float cyw = cos(yaw), syw = sin(yaw);
+  vec3 f1 = bFwd * cyw + bRight * syw, r1 = bRight * cyw - bFwd * syw;
+  float cpt = cos(pitch), spt = sin(pitch);
+  vec3 ff = f1 * cpt + bUp * spt;
+  float ffL = length(ff);
+  vec3 fFwd = ffL > 1e-6 ? ff / ffL : bFwd;
+  vec3 u1 = bUp * cpt - f1 * spt;
+  float crl = cos(roll), srl = sin(roll);
+  vec3 fRight = r1 * crl + u1 * srl, fUp = u1 * crl - r1 * srl;
+
+  if (rho < 1.55) {
+    vec3 q = (o + d * (-b)) - C;
+    float ph = atan(dot(q, fUp), dot(q, fRight)) + animT * 0.16;
+    float pet = pow(0.5 + 0.5 * cos(ph * 12.0), 1.6);
+    float breath = 1.0 + 0.045 * sin(animT * 2.4 + ph * 3.0) + 0.08 * blushP;
+    float rOut = 1.02 + (0.28 * pet + 0.04) * breath;
+    float pm = smoothstep(rOut + 0.045, rOut - 0.025, rho) * smoothstep(0.88, 1.01, rho);
+    if (pm > 0.001) {
+      float tt = clamp((rho - 0.96) / max(rOut - 0.96, 0.05), 0.0, 1.0);
+      vec3 pc = mix(mix(vec3(1.0, 0.72, 0.24), u_sky_sun_tint, 0.35),
+                    mix(vec3(1.0, 0.95, 0.55), u_sky_sun_tint, 0.25), tt) * (1.02 + 0.12 * pet);
+      col = mix(col, pc, pm * 0.92);
+      sunMask = max(sunMask, pm * 0.62);
+    }
+  }
+  if (perpSq < R * R) {
+    float tHit = -b - sqrt(max(R * R - perpSq, 0.0));
+    if (tHit > 0.0) {
+      vec3 N = ((o + d * tHit) - C) / R;
+      float ndv = max(dot(N, -d), 0.0);
+      vec3 kr = fFwd * 0.75 + fUp * 0.48 - fRight * 0.42;
+      float kl = length(kr);
+      float ndl = max(dot(N, kl > 1e-6 ? kr / kl : fFwd), 0.0);
+      float gran = 0.97 + 0.03 * SkyFbm2(N.x * 7.5 + animT * 0.08, N.y * 7.5 - animT * 0.06, 2);
+      vec3 sc = mix(mix(vec3(1.0, 0.62, 0.20), u_sky_sun_tint, 0.25),
+                    mix(vec3(1.0, 0.85, 0.32), u_sky_sun_tint, 0.25), smoothstep(0.05, 0.58, ndv));
+      sc = mix(sc, mix(vec3(1.0, 0.97, 0.68), u_sky_sun_tint, 0.18), smoothstep(0.42, 0.96, ndl) * 0.72) * gran;
+      sc += vec3(1.0, 0.93, 0.65) * (pow(1.0 - ndv, 3.0) * 0.42);
+      if (dot(N, fFwd) > 0.0) {
+        float fx = dot(N, fRight), fy = dot(N, fUp);
+        const float aa = 0.020;
+        vec3 ink = vec3(0.24, 0.11, 0.05), cheekC = vec3(1.0, 0.44, 0.36);
+        vec3 mouthIn = vec3(0.56, 0.17, 0.12), tongueC = vec3(1.0, 0.52, 0.52), shineC = vec3(1.0, 1.0, 0.96);
+        float chM = smoothstep(0.065, -0.04, min(SkyCuteSdEllipse(fx + 0.42, fy + 0.07, 0.155, 0.095),
+                                                 SkyCuteSdEllipse(fx - 0.42, fy + 0.07, 0.155, 0.095)));
+        sc = mix(sc, cheekC, chM * (0.48 + 0.34 * blushP));
+        float gx = gazeX * 0.055, gy = gazeY * 0.045;
+        for (int side = 0; side < 2; side++) {
+          float ex = side == 0 ? -0.25 : 0.25;
+          float bv = side == 0 ? blinkL : blinkR;
+          float hw = clamp(-bv, 0.0, 1.0), sq = clamp(bv, 0.0, 1.0);
+          if (hw > 0.01) {
+            float ad = SkyCuteSdParabolaArc(fx - ex, fy - 0.145, 0.105, -6.5) - 0.026;
+            sc = mix(sc, ink, smoothstep(aa, -aa, ad) * hw);
+          }
+          float ow = 1.0 - hw;
+          if (ow > 0.01) {
+            float ox = fx - (ex + gx), oy = fy - (0.10 + gy);
+            float em = smoothstep(aa, -aa, SkyCuteSdEllipse(ox, oy, 0.095, mix(0.112, 0.018, sq)));
+            sc = mix(sc, ink, em * ow);
+            if (sq < 0.55) {
+              float sm = max(smoothstep(0.012, -0.008, SkyCuteSdEllipse(ox + 0.032, oy - 0.042, 0.033, 0.036)),
+                             smoothstep(0.010, -0.006, SkyCuteSdEllipse(ox - 0.034, oy + 0.038, 0.016, 0.016)));
+              sc = mix(sc, shineC, sm * em * (1.0 - smoothstep(0.15, 0.55, sq)) * ow);
+            }
+          }
+        }
+        for (int side = 0; side < 2; side++) {
+          float bxC = side == 0 ? -0.25 : 0.25;
+          float byC = side == 0 ? (0.265 + max(-browA, 0.0) * 0.055 - max(browA, 0.0) * 0.015) : (0.265 + abs(browA) * 0.065);
+          float tl = side == 0 ? (0.14 * max(browA, 0.0)) : (-0.10 * browA);
+          float lbx = fx - bxC;
+          float bd = SkyCuteSdParabolaArc(lbx, fy - (byC + 0.018) - tl * lbx, 0.082, -2.6) - 0.015;
+          sc = mix(sc, ink, smoothstep(0.016, -0.014, bd) * 0.78);
+        }
+        float sw = 1.0 - smoothstep(0.06, 0.36, mO);
+        if (sw > 0.01) {
+          if (mSmile <= 0.06) {
+            sc = mix(sc, ink, smoothstep(aa, -aa, SkyCuteSdParabolaArc(fx, fy + 0.195, 0.155, 2.8) - 0.023) * sw);
+          } else {
+            float hmw = 0.165 + 0.025 * mSmile, u = fx / hmw;
+            float yt = -0.115 + 0.024 * u * u, yb = yt - mix(0.015, 0.170, mSmile) * max(0.0, 1.0 - u * u);
+            float ix = abs(u) <= 1.0 ? 1.0 : 0.0;
+            float isd = max(max(fy - yt, yb - fy), abs(fx) - hmw);
+            float ga = SkyCuteSdParabolaArc(fx, fy + 0.195, 0.155, 2.8) - 0.023;
+            float bo = smoothstep(0.06, 0.25, mSmile);
+            float om = smoothstep(0.020, -0.008, isd) * ix;
+            float fm = smoothstep(-0.004, -0.022, isd) * ix;
+            float tm = smoothstep(0.014, -0.012, SkyCuteSdEllipse(fx, fy + 0.255, 0.090, 0.056)) * fm;
+            sc = mix(sc, ink, smoothstep(aa, -aa, ga) * (1.0 - bo) * sw);
+            sc = mix(sc, ink, om * bo * sw);
+            sc = mix(sc, mouthIn, fm * bo * sw);
+            sc = mix(sc, tongueC, tm * bo * sw);
+          }
+        }
+        float ow = smoothstep(0.18, 0.52, mO);
+        if (ow > 0.01) {
+          float os = mix(0.74, 1.0, clamp((mO - 0.35) / 0.65, 0.0, 1.0));
+          float od = SkyCuteSdEllipse(fx, fy + 0.175, 0.068 * os, 0.082 * os);
+          float fm = smoothstep(0.002, -0.016, od);
+          float tm = smoothstep(0.012, -0.010, SkyCuteSdEllipse(fx, fy + 0.175 + 0.045 * os, 0.044 * os, 0.032 * os)) * fm;
+          sc = mix(sc, ink, smoothstep(0.022, 0.002, od) * ow);
+          sc = mix(sc, mouthIn, fm * ow);
+          sc = mix(sc, tongueC, tm * ow);
+        }
+      }
+      float eaa = smoothstep(1.006, 0.992, rho);
+      col = mix(col, sc, eaa);
+      sunMask = max(sunMask, eaa);
+    }
+  }
+}
+
+vec3 SkyDomeColor(vec3 o, vec3 d) {
   float upY = max(d.y, 0.0);
   vec3 col = mix(u_sky_horizon, u_sky_zenith, smoothstep(0.0, 1.0, pow(upY, 0.46)));
   col = mix(col, u_sky_horizon * 1.08, exp(-upY * 9.0) * 0.25);
   float sd = max(dot(d, u_sky_sun_dir), 0.0);
   float sv = smoothstep(-0.12, 0.05, u_sky_sun_dir.y);
-  col += u_sky_sun_tint * (sv * (0.26 * pow(sd, 3.5) + 0.50 * pow(sd, 32.0)));
-  col += u_sky_sun_tint * (sv * 5.5 * smoothstep(0.99945, 0.99972, sd));
+  col += u_sky_sun_tint * (sv * (0.20 * pow(sd, 3.5) + 0.30 * pow(sd, 32.0)));
+  float cuteSunMask = 0.0;
+  if (u_sky_sun_sphere.w > 1.0) SkyEvalCuteSun(o, d, col, cuteSunMask);
+  else col += u_sky_sun_tint * (sv * 5.5 * smoothstep(0.99945, 0.99972, sd));
   float night = u_sky_params.x;
   if (night > 0.01 && d.y > 0.0) {
     float ef = smoothstep(0.01, 0.14, d.y);
@@ -317,10 +473,12 @@ vec3 SkyDomeColor(vec3 d) {
     float n = SkyFbm2(cu, cv, 5);
     float ns = SkyFbm2(cu + u_sky_sun_dir.x * 0.09, cv + u_sky_sun_dir.z * 0.09, 4);
     float dens = smoothstep(0.49, 0.72, n);
-    float cov = dens * smoothstep(0.015, 0.16, d.y) * 0.92;
+    float cov = dens * smoothstep(0.015, 0.16, d.y) * 0.92 * mix(1.0, 0.32, cuteSunMask);
     if (cov > 0.001) {
       float lit = clamp(0.55 + (n - ns) * 3.4, 0.0, 1.0);
-      float silver = pow(sd, 10.0) * sv * (1.0 - dens * 0.55);
+      float sDot = sd;
+      if (u_sky_sun_sphere.w > 1.0) { vec3 ts = u_sky_sun_sphere.xyz - o; float tl = length(ts); if (tl > 1e-6) sDot = max(dot(d, ts / tl), 0.0); }
+      float silver = pow(sDot, 10.0) * sv * (1.0 - dens * 0.55);
       vec3 sh = mix(u_sky_zenith * 0.70 + u_sky_horizon * 0.30, u_sky_cloud_color * 0.58, 0.55);
       vec3 cc = mix(sh, u_sky_cloud_color * 1.06, lit) + u_sky_sun_tint * (silver * 0.55);
       col = mix(col, mix(u_sky_horizon, cc, smoothstep(0.02, 0.24, d.y)), cov);
@@ -340,7 +498,7 @@ vec3 SkyBackdrop(vec3 o, vec3 d) {
       if (p.y < h) return SkyShadeLayer(layer, p, h, t);
     }
   }
-  return (d.y >= 0.0 || d.z < -1e-4) ? SkyDomeColor(d) : u_sky_horizon * 0.6;
+  return (d.y >= 0.0 || d.z < -1e-4) ? SkyDomeColor(o, d) : u_sky_horizon * 0.6;
 }
 
 // ============================================================================
@@ -676,7 +834,8 @@ class WebGL2Renderer {
       skyEnabled: loc("u_sky_enabled"), sunDir: loc("u_sky_sun_dir"), sunColor: loc("u_sky_sun_color"),
       sunTint: loc("u_sky_sun_tint"), moonDir: loc("u_sky_moon_dir"), moonColor: loc("u_sky_moon_color"),
       ambient: loc("u_sky_ambient"), zenith: loc("u_sky_zenith"), horizon: loc("u_sky_horizon"),
-      cloudColor: loc("u_sky_cloud_color"), skyParams: loc("u_sky_params"), skyGeom: loc("u_sky_geom")
+      cloudColor: loc("u_sky_cloud_color"), skyParams: loc("u_sky_params"), skyGeom: loc("u_sky_geom"),
+      sunSphere: loc("u_sky_sun_sphere"), sunPose: loc("u_sky_sun_pose"), sunEyes: loc("u_sky_sun_eyes"), sunFace: loc("u_sky_sun_face")
     };
     this.syncTextures(world);
   }
@@ -818,6 +977,10 @@ class WebGL2Renderer {
     gl.uniform3f(this.u.cloudColor, sky.cloud_color[0], sky.cloud_color[1], sky.cloud_color[2]);
     gl.uniform4f(this.u.skyParams,  sky.night, sky.cloud_time, sky.seed, 0.0);
     gl.uniform4f(this.u.skyGeom,    sky.surface_y, sky.slab_back_z, sky.ground_far_z, 0.0);
+    gl.uniform4f(this.u.sunSphere,  sky.sun_sphere[0], sky.sun_sphere[1], sky.sun_sphere[2], sky.sun_sphere[3]);
+    gl.uniform4f(this.u.sunPose,    sky.sun_pose[0],   sky.sun_pose[1],   sky.sun_pose[2],   sky.sun_pose[3]);
+    gl.uniform4f(this.u.sunEyes,    sky.sun_eyes[0],   sky.sun_eyes[1],   sky.sun_eyes[2],   sky.sun_eyes[3]);
+    gl.uniform4f(this.u.sunFace,    sky.sun_face[0],   sky.sun_face[1],   sky.sun_face[2],   sky.sun_face[3]);
 
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
