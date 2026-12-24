@@ -158,14 +158,24 @@ for (let i = 0; i < 45; i++) {
 }
 assert.ok(!idleL.reacting_to_pod && !idleR.reacting_to_pod, "Idle sun must not react to pod");
 assert.ok(Math.abs(idleL.yaw - idleR.yaw) < 1e-5 && Math.abs(idleL.gaze_x - idleR.gaze_x) < 1e-5, "Idle sun pose/gaze must be independent of pod position");
-const reactL = api.createCuteSunController(), reactR = api.createCuteSunController();
-for (let i = 0; i < 24; i++) {
-  api.updateCuteSun(reactL, sky15, 1 / 30, [-180, -22, 0], [0, 0, 0], i === 0);
-  api.updateCuteSun(reactR, sky15, 1 / 30, [ 180, -22, 0], [0, 0, 0], i === 0);
+const react15 = api.createCuteSunController();
+for (let i = 0; i < 30; i++) {
+  api.updateCuteSun(react15, sky15, 1 / 30, [9, -21, 0], [0, 0, 0], i === 0);
 }
-assert.ok(reactL.reacting_to_pod && reactR.reacting_to_pod, "Excited sun must react to pod");
-assert.ok(reactL.yaw < -0.1 && reactL.gaze_x < -0.2, "Reacting sun should face left pod");
-assert.ok(reactR.yaw >  0.1 && reactR.gaze_x >  0.2, "Reacting sun should face right pod");
+assert.ok(react15.reacting_to_pod, "Excited sun at 15:00 must react to pod");
+assert.ok(react15.yaw < -0.35 && react15.pitch < -0.25 && react15.gaze_x < -0.5 && react15.gaze_y < -0.4,
+  "15:00 sun should turn visibly down-left toward spawn pod");
+
+const sky12 = api.createSkyState();
+api.updateTimeOfDay(sky12, 12.0);
+const reactL = api.createCuteSunController(), reactR = api.createCuteSunController();
+for (let i = 0; i < 30; i++) {
+  api.updateCuteSun(reactL, sky12, 1 / 30, [-180, -22, 0], [0, 0, 0], i === 0);
+  api.updateCuteSun(reactR, sky12, 1 / 30, [ 180, -22, 0], [0, 0, 0], i === 0);
+}
+assert.ok(reactL.reacting_to_pod && reactR.reacting_to_pod, "Excited noon sun must react to pod");
+assert.ok(reactL.yaw < -0.1 && reactL.gaze_x < -0.15 && reactL.pitch < -0.25, "Noon sun should face left pod");
+assert.ok(reactR.yaw >  0.1 && reactR.gaze_x >  0.15 && reactR.pitch < -0.25, "Noon sun should face right pod");
 console.log("[PASS] Day/night cycle palettes, cute 3D sun & sun/moon arcs OK");
 
 // 4e. World physics + dual tracks + 180° turn + vertical/horizontal digging + BVH2/BVH4 checks

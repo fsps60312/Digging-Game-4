@@ -466,6 +466,15 @@ int RunWorldRenderToPng(const WorldPngOptions& opts) {
 		world.ExtractRenderScene(scene, cam, w, h);
 		if (expr_override >= 0) {
 			sky::ApplyCuteSunPreset(scene.Sky(), expr_override);
+		} else if (opts.sun_react) {
+			CuteSunController react_ctrl;
+			uint32_t react_rng = 0x12345678u;
+			const Vec3f sp(scene.Sky().sun_sphere.x, scene.Sky().sun_sphere.y, scene.Sky().sun_sphere.z);
+			const Vec3f pp(world.PlayerPod().Body().position);
+			for (int i = 0; i < 30; ++i) {
+				sky::UpdateCuteSun(react_ctrl, 1.0f / 30.0f, sp, static_cast<float>(surface_y), pp, Vec3f(0.0f), i == 0, react_rng);
+			}
+			sky::SyncCuteSunToSky(react_ctrl, scene.Sky());
 		}
 
 		CpuRenderOptions ropts;

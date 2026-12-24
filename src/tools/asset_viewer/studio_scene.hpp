@@ -90,6 +90,7 @@ struct WorldPngOptions {
 	bool underground = false; // preset: drop pod & camera into underground caves
 	int sun_expr = -1;        // -1 = default animated idle, 0..5 = force CuteSunMode preset
 	bool sun_sheet = false;   // 2x2 close-up contact sheet of cute sun expressions
+	bool sun_react = false;   // trigger pod-reactive facing for visual verification
 };
 
 int RunHeadlessVerify(std::vector<AssetEntry>& entries, const std::vector<size_t>& targets, bool enable_sbvh);

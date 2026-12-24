@@ -296,16 +296,28 @@ void TestSkyAndLandscape() {
 	EXPECT_NEAR(idle_l.gaze_x, idle_r.gaze_x, 1e-5);
 	EXPECT_NEAR(idle_l.gaze_y, idle_r.gaze_y, 1e-5);
 
-	// Pod-reactive facing: sun turns its face & eyes toward the pod when reacting
+	// Pod-reactive facing at Afternoon 15:00 (sun upper-right -> turns visibly down-left toward spawn pod)
+	CuteSunController react_15;
+	uint32_t rng_15 = 888u;
+	for (int i = 0; i < 30; ++i) {
+		sky::UpdateCuteSun(react_15, 1.0f / 30.0f, sc, sun_s.surface_y, Vec3f(9.0f, -21.0f, 0.0f), Vec3f(0.0f), i == 0, rng_15);
+	}
+	EXPECT_TRUE(react_15.reacting_to_pod);
+	EXPECT_TRUE(react_15.yaw < -0.35f && react_15.pitch < -0.25f);
+	EXPECT_TRUE(react_15.gaze_x < -0.5f && react_15.gaze_y < -0.4f);
+
+	// Pod-reactive facing at Noon 12:00 (pod left vs right of overhead sun)
+	sky::UpdateTimeOfDay(sun_s, 12.0f);
+	const Vec3f sc12(sun_s.sun_sphere.x, sun_s.sun_sphere.y, sun_s.sun_sphere.z);
 	CuteSunController react_l, react_r;
 	rng_l = 888u; rng_r = 888u;
-	for (int i = 0; i < 24; ++i) {
-		sky::UpdateCuteSun(react_l, 1.0f / 30.0f, sc, sun_s.surface_y, Vec3f(-180.0f, -22.0f, 0.0f), Vec3f(0.0f), i == 0, rng_l);
-		sky::UpdateCuteSun(react_r, 1.0f / 30.0f, sc, sun_s.surface_y, Vec3f( 180.0f, -22.0f, 0.0f), Vec3f(0.0f), i == 0, rng_r);
+	for (int i = 0; i < 30; ++i) {
+		sky::UpdateCuteSun(react_l, 1.0f / 30.0f, sc12, sun_s.surface_y, Vec3f(-180.0f, -22.0f, 0.0f), Vec3f(0.0f), i == 0, rng_l);
+		sky::UpdateCuteSun(react_r, 1.0f / 30.0f, sc12, sun_s.surface_y, Vec3f( 180.0f, -22.0f, 0.0f), Vec3f(0.0f), i == 0, rng_r);
 	}
 	EXPECT_TRUE(react_l.reacting_to_pod && react_r.reacting_to_pod);
-	EXPECT_TRUE(react_l.yaw < -0.1f && react_l.gaze_x < -0.2f);
-	EXPECT_TRUE(react_r.yaw >  0.1f && react_r.gaze_x >  0.2f);
+	EXPECT_TRUE(react_l.yaw < -0.1f && react_l.gaze_x < -0.15f && react_l.pitch < -0.25f);
+	EXPECT_TRUE(react_r.yaw >  0.1f && react_r.gaze_x >  0.15f && react_r.pitch < -0.25f);
 
 	std::cout << "  Verified dawn/noon/sunset/night palettes, ground/soil-wall hits, cute 3D sun & CPU RT sky parity (modes="
 	          << modes_seen << ")\n";

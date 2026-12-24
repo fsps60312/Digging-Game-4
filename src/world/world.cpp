@@ -183,7 +183,7 @@ StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, 
 			-1000.0f * std::cos(th),
 			surface_y + 395.0f + ((s_sin >= 0.0f) ? (160.0f * s_sin) : (620.0f * s_sin)),
 			-2600.0f);
-		bool surface_exciting = false;
+		bool surface_exciting = (pod_.DiggingCell().has_value() && pod_.DiggingCell()->y >= -6);
 		for (const auto& ev : last_frame_events_.blocks_destroyed) {
 			if (ev.cell.y >= -6) { surface_exciting = true; break; }
 		}

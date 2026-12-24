@@ -66,6 +66,8 @@ int main(int argc, char** argv) {
 			world_opts.tod_sheet = true;
 		} else if (arg == "--sun-sheet") {
 			world_opts.sun_sheet = true;
+		} else if (arg == "--sun-react") {
+			world_opts.sun_react = true;
 		} else if (arg == "--sun-expr" && i + 1 < argc) {
 			world_opts.sun_expr = std::clamp(std::atoi(argv[++i]), 0, 5);
 		} else if (arg == "--time" && i + 1 < argc) {
@@ -135,6 +137,7 @@ int main(int argc, char** argv) {
 		          << "  --world-png <file>    Render full World vista (sky, landscape, stations, caves)\n"
 		          << "  --tod-sheet           With --world-png: 2x2 Dawn/Noon/Sunset/Night sheet\n"
 		          << "  --sun-sheet           With --world-png: 2x2 Cute Sun expression close-ups\n"
+		          << "  --sun-react           With --world-png: trigger pod-reactive sun facing\n"
 		          << "  --sun-expr <0..5>     With --world-png: force Cute Sun expression preset\n"
 		          << "  --time H              With --world-png: time of day in hours [0..24)\n"
 		          << "  --cam-x/y/z V --look-y-offset V --underground\n"

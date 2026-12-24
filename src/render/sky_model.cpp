@@ -784,16 +784,18 @@ void UpdateCuteSun(CuteSunController& ctrl, float dt, const Vec3f& sun_pos, floa
 		ctrl.blink_timer = 2.6f + 2.6f * next_unit();
 	}
 
-	// Pod-reactive curiosity when player flies high, zips fast, or blasts surface blocks
-	const bool excited = (pod_pos.y > surface_y + 11.0f) || (Length(pod_vel) > 15.0f) || exciting_event;
-	if (excited && ctrl.react_cooldown <= 0.0f && ctrl.mode == static_cast<int>(CuteSunMode::IdleSmile)) {
+	// Pod-reactive curiosity when player flies above ground, moves briskly, or digs near the surface
+	const bool excited = (pod_pos.y > surface_y + 4.5f) || (Length(pod_vel) > 6.5f) || exciting_event;
+	const bool can_interrupt = (ctrl.mode == static_cast<int>(CuteSunMode::IdleSmile)) ||
+	                           (ctrl.mode == static_cast<int>(CuteSunMode::LookAround));
+	if (excited && ctrl.react_cooldown <= 0.0f && can_interrupt) {
 		ctrl.mode = (next_unit() < 0.60f)
 			? static_cast<int>(CuteSunMode::SurprisedOoh)
 			: static_cast<int>(CuteSunMode::CuriousTilt);
 		ctrl.reacting_to_pod = true;
 		ctrl.tilt_sign = (next_unit() < 0.5f) ? -1.0f : 1.0f;
-		ctrl.mode_timer = 2.0f + 1.2f * next_unit();
-		ctrl.react_cooldown = 4.5f;
+		ctrl.mode_timer = 2.4f + 1.2f * next_unit();
+		ctrl.react_cooldown = 3.0f;
 	}
 
 	// Random curious reaction state machine
@@ -871,17 +873,12 @@ void UpdateCuteSun(CuteSunController& ctrl, float dt, const Vec3f& sun_pos, floa
 
 	// Only turn face & eyes toward the pod when actively reacting to it
 	if (ctrl.reacting_to_pod) {
-		const Vec3f base_fwd = SafeNormalize(Vec3f(0.0f, surface_y + 10.0f, 40.0f) - sun_pos, Vec3f(0.0f, 0.0f, 1.0f));
-		const Vec3f base_right = SafeNormalize(Cross(Vec3f(0.0f, 1.0f, 0.0f), base_fwd), Vec3f(1.0f, 0.0f, 0.0f));
-		const Vec3f base_up = Cross(base_fwd, base_right);
-		const Vec3f to_pod = SafeNormalize(pod_pos - sun_pos, base_fwd);
-		const float px = Dot(to_pod, base_right);
-		const float py = Dot(to_pod, base_up);
-		const float pz = std::max(Dot(to_pod, base_fwd), 0.1f);
-		t_yaw   = std::clamp(std::atan2(px, pz) * 3.5f, -0.45f, 0.45f);
-		t_pitch = std::clamp(std::atan2(py, pz) * 3.5f - 0.06f, -0.35f, 0.28f);
-		t_gx    = std::clamp(px * 8.0f, -0.85f, 0.85f);
-		t_gy    = std::clamp(py * 8.0f - 0.15f, -0.75f, 0.55f);
+		const float dx = pod_pos.x - sun_pos.x;
+		const float dy = pod_pos.y - sun_pos.y;
+		t_yaw   = std::clamp(std::atan2(dx, 950.0f) * 0.85f, -0.52f, 0.52f);
+		t_pitch = std::clamp(std::atan2(dy, 950.0f) * 0.85f, -0.46f, 0.35f);
+		t_gx    = std::clamp(dx / 900.0f, -0.88f, 0.88f);
+		t_gy    = std::clamp(dy / 700.0f, -0.78f, 0.65f);
 	}
 
 	// Overlay natural blink on open eyes

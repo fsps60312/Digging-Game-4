@@ -129,13 +129,14 @@ function updateCuteSun(ctrl, sky, dt, podPos, podVel, excitingEvent) {
   }
 
   const speed = Math.hypot(podVel[0], podVel[1], podVel[2] || 0);
-  const excited = (podPos[1] > sky.surface_y + 11.0) || (speed > 15.0) || excitingEvent;
-  if (excited && ctrl.react_cooldown <= 0.0 && ctrl.mode === 0) {
+  const excited = (podPos[1] > sky.surface_y + 4.5) || (speed > 6.5) || excitingEvent;
+  const canInterrupt = (ctrl.mode === 0) || (ctrl.mode === 4);
+  if (excited && ctrl.react_cooldown <= 0.0 && canInterrupt) {
     ctrl.mode = nextUnit() < 0.60 ? 5 : 1;
     ctrl.reacting_to_pod = true;
     ctrl.tilt_sign = nextUnit() < 0.5 ? -1.0 : 1.0;
-    ctrl.mode_timer = 2.0 + 1.2 * nextUnit();
-    ctrl.react_cooldown = 4.5;
+    ctrl.mode_timer = 2.4 + 1.2 * nextUnit();
+    ctrl.react_cooldown = 3.0;
   }
 
   if (ctrl.mode_timer <= 0.0) {
@@ -183,17 +184,12 @@ function updateCuteSun(ctrl, sky, dt, podPos, podVel, excitingEvent) {
   // Only turn face & eyes toward the pod when actively reacting to it
   if (ctrl.reacting_to_pod) {
     const sp = sky.sun_sphere;
-    const baseFwd = v3SafeNorm([0.0 - sp[0], sky.surface_y + 10.0 - sp[1], 40.0 - sp[2]], [0, 0, 1]);
-    const baseRight = v3SafeNorm(v3Cross([0, 1, 0], baseFwd), [1, 0, 0]);
-    const baseUp = v3Cross(baseFwd, baseRight);
-    const toPod = v3SafeNorm([podPos[0] - sp[0], podPos[1] - sp[1], (podPos[2] || 0) - sp[2]], baseFwd);
-    const px = v3Dot(toPod, baseRight);
-    const py = v3Dot(toPod, baseUp);
-    const pz = Math.max(v3Dot(toPod, baseFwd), 0.1);
-    tYaw   = clamp(Math.atan2(px, pz) * 3.5, -0.45, 0.45);
-    tPitch = clamp(Math.atan2(py, pz) * 3.5 - 0.06, -0.35, 0.28);
-    tGx    = clamp(px * 8.0, -0.85, 0.85);
-    tGy    = clamp(py * 8.0 - 0.15, -0.75, 0.55);
+    const dx = podPos[0] - sp[0];
+    const dy = podPos[1] - sp[1];
+    tYaw   = clamp(Math.atan2(dx, 950.0) * 0.85, -0.52, 0.52);
+    tPitch = clamp(Math.atan2(dy, 950.0) * 0.85, -0.46, 0.35);
+    tGx    = clamp(dx / 900.0, -0.88, 0.88);
+    tGy    = clamp(dy / 700.0, -0.78, 0.65);
   }
 
   if (ctrl.blink_phase > 0.0) {
