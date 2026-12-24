@@ -668,25 +668,12 @@ void SkyEvalCuteSun(in vec3 o, in vec3 d, inout vec3 col, out float sun_mask) {
 		+ exp(-max(rho - 0.95f, 0.0f) * 0.80f) * 0.15f) * halo_fade;
 	col += halo_tint * halo;
 
-	vec3 to_world = vec3(0.0f, u_sky_geom.x + 10.0f, 40.0f) - C;
-	float tw_len = length(to_world);
-	vec3 base_fwd = (tw_len > 1e-6f) ? (to_world / tw_len) : vec3(0.0f, 0.0f, 1.0f);
-	vec3 br_raw = cross(vec3(0.0f, 1.0f, 0.0f), base_fwd);
-	float br_len = length(br_raw);
-	vec3 base_right = (br_len > 1e-6f) ? (br_raw / br_len) : vec3(1.0f, 0.0f, 0.0f);
-	vec3 base_up = cross(base_fwd, base_right);
-
 	float cyw = cos(yaw), syw = sin(yaw);
-	vec3 f1 = base_fwd * cyw + base_right * syw;
-	vec3 r1 = base_right * cyw - base_fwd * syw;
-
 	float cpt = cos(pitch), spt = sin(pitch);
-	vec3 ff_raw = f1 * cpt + base_up * spt;
-	float ff_len = length(ff_raw);
-	vec3 face_fwd = (ff_len > 1e-6f) ? (ff_raw / ff_len) : base_fwd;
-	vec3 u1 = base_up * cpt - f1 * spt;
-
 	float crl = cos(roll), srl = sin(roll);
+	vec3 r1 = vec3(cyw, 0.0f, -syw);
+	vec3 face_fwd = vec3(syw * cpt, spt, cyw * cpt);
+	vec3 u1 = vec3(-syw * spt, cpt, -cyw * spt);
 	vec3 face_right = r1 * crl + u1 * srl;
 	vec3 face_up = u1 * crl - r1 * srl;
 

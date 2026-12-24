@@ -335,19 +335,12 @@ fn sky_eval_cute_sun(o: vec3<f32>, d: vec3<f32>, col_in: vec3<f32>) -> vec4<f32>
   let halo_fade = smoothstep(3.6, 1.25, rho);
   col += halo_tint * ((exp(-max(rho - 0.85, 0.0) * 1.75) * 0.46 + exp(-max(rho - 0.95, 0.0) * 0.80) * 0.15) * halo_fade);
 
-  let tw = vec3<f32>(0.0, u.sky_geom.x + 10.0, 40.0) - C;
-  let b_fwd = select(vec3<f32>(0.0, 0.0, 1.0), tw / length(tw), length(tw) > 1e-6);
-  let br = cross(vec3<f32>(0.0, 1.0, 0.0), b_fwd);
-  let b_right = select(vec3<f32>(1.0, 0.0, 0.0), br / length(br), length(br) > 1e-6);
-  let b_up = cross(b_fwd, b_right);
-
   let cyw = cos(yaw); let syw = sin(yaw);
-  let f1 = b_fwd * cyw + b_right * syw; let r1 = b_right * cyw - b_fwd * syw;
   let cpt = cos(pitch); let spt = sin(pitch);
-  let ff = f1 * cpt + b_up * spt;
-  let f_fwd = select(b_fwd, ff / length(ff), length(ff) > 1e-6);
-  let u1 = b_up * cpt - f1 * spt;
   let crl = cos(roll); let srl = sin(roll);
+  let r1 = vec3<f32>(cyw, 0.0, -syw);
+  let f_fwd = vec3<f32>(syw * cpt, spt, cyw * cpt);
+  let u1 = vec3<f32>(-syw * spt, cpt, -cyw * spt);
   let f_right = r1 * crl + u1 * srl; let f_up = u1 * crl - r1 * srl;
 
   if (rho < 1.55) {

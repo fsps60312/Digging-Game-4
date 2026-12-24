@@ -306,22 +306,10 @@ void SkyEvalCuteSun(vec3 o, vec3 d, inout vec3 col, out float sunMask) {
   float haloFade = smoothstep(3.6, 1.25, rho);
   col += haloTint * ((exp(-max(rho - 0.85, 0.0) * 1.75) * 0.46 + exp(-max(rho - 0.95, 0.0) * 0.80) * 0.15) * haloFade);
 
-  vec3 tw = vec3(0.0, u_sky_geom.x + 10.0, 40.0) - C;
-  float twL = length(tw);
-  vec3 bFwd = twL > 1e-6 ? tw / twL : vec3(0.0, 0.0, 1.0);
-  vec3 br = cross(vec3(0.0, 1.0, 0.0), bFwd);
-  float brL = length(br);
-  vec3 bRight = brL > 1e-6 ? br / brL : vec3(1.0, 0.0, 0.0);
-  vec3 bUp = cross(bFwd, bRight);
-
-  float cyw = cos(yaw), syw = sin(yaw);
-  vec3 f1 = bFwd * cyw + bRight * syw, r1 = bRight * cyw - bFwd * syw;
-  float cpt = cos(pitch), spt = sin(pitch);
-  vec3 ff = f1 * cpt + bUp * spt;
-  float ffL = length(ff);
-  vec3 fFwd = ffL > 1e-6 ? ff / ffL : bFwd;
-  vec3 u1 = bUp * cpt - f1 * spt;
-  float crl = cos(roll), srl = sin(roll);
+  float cyw = cos(yaw), syw = sin(yaw), cpt = cos(pitch), spt = sin(pitch), crl = cos(roll), srl = sin(roll);
+  vec3 r1 = vec3(cyw, 0.0, -syw);
+  vec3 fFwd = vec3(syw * cpt, spt, cyw * cpt);
+  vec3 u1 = vec3(-syw * spt, cpt, -cyw * spt);
   vec3 fRight = r1 * crl + u1 * srl, fUp = u1 * crl - r1 * srl;
 
   if (rho < 1.55) {

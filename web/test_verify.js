@@ -158,24 +158,32 @@ for (let i = 0; i < 45; i++) {
 }
 assert.ok(!idleL.reacting_to_pod && !idleR.reacting_to_pod, "Idle sun must not react to pod");
 assert.ok(Math.abs(idleL.yaw - idleR.yaw) < 1e-5 && Math.abs(idleL.gaze_x - idleR.gaze_x) < 1e-5, "Idle sun pose/gaze must be independent of pod position");
+const dotFwdToPod = (ctrl, sp, pp) => {
+  const cp = Math.cos(ctrl.pitch);
+  const fx = Math.sin(ctrl.yaw) * cp, fy = Math.sin(ctrl.pitch), fz = Math.cos(ctrl.yaw) * cp;
+  const dx = pp[0] - sp[0], dy = pp[1] - sp[1], dz = pp[2] - sp[2];
+  const dl = Math.hypot(dx, dy, dz);
+  return (fx * dx + fy * dy + fz * dz) / dl;
+};
 const react15 = api.createCuteSunController();
-for (let i = 0; i < 30; i++) {
+for (let i = 0; i < 45; i++) {
   api.updateCuteSun(react15, sky15, 1 / 30, [9, -21, 0], [0, 0, 0], i === 0);
 }
 assert.ok(react15.reacting_to_pod, "Excited sun at 15:00 must react to pod");
-assert.ok(react15.yaw < -0.35 && react15.pitch < -0.25 && react15.gaze_x < -0.5 && react15.gaze_y < -0.4,
-  "15:00 sun should turn visibly down-left toward spawn pod");
+assert.ok(dotFwdToPod(react15, sky15.sun_sphere, [9, -21, 0]) > 0.999,
+  "15:00 sun face_fwd must align directly along dir(pod - sun)");
 
 const sky12 = api.createSkyState();
 api.updateTimeOfDay(sky12, 12.0);
 const reactL = api.createCuteSunController(), reactR = api.createCuteSunController();
-for (let i = 0; i < 30; i++) {
+for (let i = 0; i < 45; i++) {
   api.updateCuteSun(reactL, sky12, 1 / 30, [-180, -22, 0], [0, 0, 0], i === 0);
   api.updateCuteSun(reactR, sky12, 1 / 30, [ 180, -22, 0], [0, 0, 0], i === 0);
 }
 assert.ok(reactL.reacting_to_pod && reactR.reacting_to_pod, "Excited noon sun must react to pod");
-assert.ok(reactL.yaw < -0.1 && reactL.gaze_x < -0.15 && reactL.pitch < -0.25, "Noon sun should face left pod");
-assert.ok(reactR.yaw >  0.1 && reactR.gaze_x >  0.15 && reactR.pitch < -0.25, "Noon sun should face right pod");
+assert.ok(reactL.yaw < 0 && reactR.yaw > 0, "Noon sun yaw sign should match pod side");
+assert.ok(dotFwdToPod(reactL, sky12.sun_sphere, [-180, -22, 0]) > 0.999, "Noon sun must face left pod exactly");
+assert.ok(dotFwdToPod(reactR, sky12.sun_sphere, [ 180, -22, 0]) > 0.999, "Noon sun must face right pod exactly");
 console.log("[PASS] Day/night cycle palettes, cute 3D sun & sun/moon arcs OK");
 
 // 4e. World physics + dual tracks + 180° turn + vertical/horizontal digging + BVH2/BVH4 checks

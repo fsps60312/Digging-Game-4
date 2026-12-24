@@ -248,9 +248,9 @@ void TestSkyAndLandscape() {
 	sky::UpdateTimeOfDay(sun_s, 15.0f);
 	const Vec3f sc(sun_s.sun_sphere.x, sun_s.sun_sphere.y, sun_s.sun_sphere.z);
 	const float sr = sun_s.sun_sphere.w;
-	const Vec3f b_fwd = SafeNormalize(Vec3f(0.0f, sun_s.surface_y + 10.0f, 40.0f) - sc, Vec3f(0.0f, 0.0f, 1.0f));
-	const Vec3f b_right = SafeNormalize(Cross(Vec3f(0.0f, 1.0f, 0.0f), b_fwd), Vec3f(1.0f, 0.0f, 0.0f));
-	const Vec3f b_up = Cross(b_fwd, b_right);
+	const Vec3f b_fwd(0.0f, 0.0f, 1.0f);
+	const Vec3f b_right(1.0f, 0.0f, 0.0f);
+	const Vec3f b_up(0.0f, 1.0f, 0.0f);
 	const Vec3f sun_eye(0.0f, -15.0f, 42.0f);
 
 	auto sample_face = [&](float fx, float fy, int preset) {
@@ -296,28 +296,35 @@ void TestSkyAndLandscape() {
 	EXPECT_NEAR(idle_l.gaze_x, idle_r.gaze_x, 1e-5);
 	EXPECT_NEAR(idle_l.gaze_y, idle_r.gaze_y, 1e-5);
 
-	// Pod-reactive facing at Afternoon 15:00 (sun upper-right -> turns visibly down-left toward spawn pod)
+	// Pod-reactive facing: face_fwd must align directly along dir(pod.pos - sun.pos)
+	auto ctrl_fwd = [](const CuteSunController& c) {
+		const float cp = std::cos(c.pitch);
+		return Vec3f(std::sin(c.yaw) * cp, std::sin(c.pitch), std::cos(c.yaw) * cp);
+	};
 	CuteSunController react_15;
 	uint32_t rng_15 = 888u;
-	for (int i = 0; i < 30; ++i) {
-		sky::UpdateCuteSun(react_15, 1.0f / 30.0f, sc, sun_s.surface_y, Vec3f(9.0f, -21.0f, 0.0f), Vec3f(0.0f), i == 0, rng_15);
+	const Vec3f pod_15(9.0f, -21.0f, 0.0f);
+	for (int i = 0; i < 45; ++i) {
+		sky::UpdateCuteSun(react_15, 1.0f / 30.0f, sc, sun_s.surface_y, pod_15, Vec3f(0.0f), i == 0, rng_15);
 	}
 	EXPECT_TRUE(react_15.reacting_to_pod);
-	EXPECT_TRUE(react_15.yaw < -0.35f && react_15.pitch < -0.25f);
-	EXPECT_TRUE(react_15.gaze_x < -0.5f && react_15.gaze_y < -0.4f);
+	EXPECT_TRUE(Dot(ctrl_fwd(react_15), SafeNormalize(pod_15 - sc)) > 0.999f);
 
 	// Pod-reactive facing at Noon 12:00 (pod left vs right of overhead sun)
 	sky::UpdateTimeOfDay(sun_s, 12.0f);
 	const Vec3f sc12(sun_s.sun_sphere.x, sun_s.sun_sphere.y, sun_s.sun_sphere.z);
+	const Vec3f pod_l(-180.0f, -22.0f, 0.0f);
+	const Vec3f pod_r( 180.0f, -22.0f, 0.0f);
 	CuteSunController react_l, react_r;
 	rng_l = 888u; rng_r = 888u;
-	for (int i = 0; i < 30; ++i) {
-		sky::UpdateCuteSun(react_l, 1.0f / 30.0f, sc12, sun_s.surface_y, Vec3f(-180.0f, -22.0f, 0.0f), Vec3f(0.0f), i == 0, rng_l);
-		sky::UpdateCuteSun(react_r, 1.0f / 30.0f, sc12, sun_s.surface_y, Vec3f( 180.0f, -22.0f, 0.0f), Vec3f(0.0f), i == 0, rng_r);
+	for (int i = 0; i < 45; ++i) {
+		sky::UpdateCuteSun(react_l, 1.0f / 30.0f, sc12, sun_s.surface_y, pod_l, Vec3f(0.0f), i == 0, rng_l);
+		sky::UpdateCuteSun(react_r, 1.0f / 30.0f, sc12, sun_s.surface_y, pod_r, Vec3f(0.0f), i == 0, rng_r);
 	}
 	EXPECT_TRUE(react_l.reacting_to_pod && react_r.reacting_to_pod);
-	EXPECT_TRUE(react_l.yaw < -0.1f && react_l.gaze_x < -0.15f && react_l.pitch < -0.25f);
-	EXPECT_TRUE(react_r.yaw >  0.1f && react_r.gaze_x >  0.15f && react_r.pitch < -0.25f);
+	EXPECT_TRUE(react_l.yaw < 0.0f && react_r.yaw > 0.0f);
+	EXPECT_TRUE(Dot(ctrl_fwd(react_l), SafeNormalize(pod_l - sc12)) > 0.999f);
+	EXPECT_TRUE(Dot(ctrl_fwd(react_r), SafeNormalize(pod_r - sc12)) > 0.999f);
 
 	std::cout << "  Verified dawn/noon/sunset/night palettes, ground/soil-wall hits, cute 3D sun & CPU RT sky parity (modes="
 	          << modes_seen << ")\n";

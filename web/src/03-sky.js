@@ -181,15 +181,14 @@ function updateCuteSun(ctrl, sky, dt, podPos, podVel, excitingEvent) {
     tSmile = 0.0; tMo = 1.0; tBrow = -1.0; tBlush = 0.70;
   }
 
-  // Only turn face & eyes toward the pod when actively reacting to it
+  // Only turn face directly along dir(pod.pos - sun.pos) when actively reacting to it
   if (ctrl.reacting_to_pod) {
     const sp = sky.sun_sphere;
-    const dx = podPos[0] - sp[0];
-    const dy = podPos[1] - sp[1];
-    tYaw   = clamp(Math.atan2(dx, 950.0) * 0.85, -0.52, 0.52);
-    tPitch = clamp(Math.atan2(dy, 950.0) * 0.85, -0.46, 0.35);
-    tGx    = clamp(dx / 900.0, -0.88, 0.88);
-    tGy    = clamp(dy / 700.0, -0.78, 0.65);
+    const toPod = v3SafeNorm([podPos[0] - sp[0], podPos[1] - sp[1], (podPos[2] || 0) - sp[2]], [0, 0, 1]);
+    tYaw   = Math.atan2(toPod[0], Math.max(toPod[2], 1e-4));
+    tPitch = Math.asin(clamp(toPod[1], -0.95, 0.95));
+    tGx    = clamp((tYaw - ctrl.yaw) * 2.5, -0.75, 0.75);
+    tGy    = clamp((tPitch - ctrl.pitch) * 2.5, -0.65, 0.65);
   }
 
   if (ctrl.blink_phase > 0.0) {

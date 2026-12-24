@@ -295,22 +295,15 @@ void EvalCuteSun(const SkyState& s, const Vec3f& o, const Vec3f& d, Vec3f& col, 
 		+ std::exp(-std::max(rho - 0.95f, 0.0f) * 0.80f) * 0.15f) * halo_fade;
 	col += halo_tint * halo;
 
-	// 3D orthonormal face frame facing the surface world, tilted by (yaw, pitch, roll)
-	const Vec3f base_fwd = SafeNormalize(Vec3f(0.0f, s.surface_y + 10.0f, 40.0f) - C, Vec3f(0.0f, 0.0f, 1.0f));
-	const Vec3f base_right = SafeNormalize(Cross(Vec3f(0.0f, 1.0f, 0.0f), base_fwd), Vec3f(1.0f, 0.0f, 0.0f));
-	const Vec3f base_up = Cross(base_fwd, base_right);
-
+	// World-space 3D orthonormal face frame (yaw=pitch=roll=0 faces +Z; reacting sets face_fwd = dir(pod - sun))
 	const float cyw = std::cos(yaw), syw = std::sin(yaw);
-	const Vec3f f1 = base_fwd * cyw + base_right * syw;
-	const Vec3f r1 = base_right * cyw - base_fwd * syw;
-
 	const float cpt = std::cos(pitch), spt = std::sin(pitch);
-	const Vec3f face_fwd = SafeNormalize(f1 * cpt + base_up * spt, base_fwd);
-	const Vec3f u1 = base_up * cpt - f1 * spt;
-
 	const float crl = std::cos(roll), srl = std::sin(roll);
+	const Vec3f r1(cyw, 0.0f, -syw);
+	const Vec3f face_fwd(syw * cpt, spt, cyw * cpt);
+	const Vec3f u1(-syw * spt, cpt, -cyw * spt);
 	const Vec3f face_right = r1 * crl + u1 * srl;
-	const Vec3f face_up = u1 * crl - r1 * srl;
+	const Vec3f face_up    = u1 * crl - r1 * srl;
 
 	// 12 animated scalloped golden sunbeam petals
 	if (rho < 1.55f) {
@@ -871,14 +864,14 @@ void UpdateCuteSun(CuteSunController& ctrl, float dt, const Vec3f& sun_pos, floa
 		break;
 	}
 
-	// Only turn face & eyes toward the pod when actively reacting to it
+	// Only turn face directly along dir(pod.pos - sun.pos) when actively reacting to it
 	if (ctrl.reacting_to_pod) {
-		const float dx = pod_pos.x - sun_pos.x;
-		const float dy = pod_pos.y - sun_pos.y;
-		t_yaw   = std::clamp(std::atan2(dx, 950.0f) * 0.85f, -0.52f, 0.52f);
-		t_pitch = std::clamp(std::atan2(dy, 950.0f) * 0.85f, -0.46f, 0.35f);
-		t_gx    = std::clamp(dx / 900.0f, -0.88f, 0.88f);
-		t_gy    = std::clamp(dy / 700.0f, -0.78f, 0.65f);
+		const Vec3f to_pod = SafeNormalize(pod_pos - sun_pos, Vec3f(0.0f, 0.0f, 1.0f));
+		t_yaw   = std::atan2(to_pod.x, std::max(to_pod.z, 1e-4f));
+		t_pitch = std::asin(std::clamp(to_pod.y, -0.95f, 0.95f));
+		// Eyes lead the head slightly while turning, then lock straight onto the pod
+		t_gx    = std::clamp((t_yaw - ctrl.yaw) * 2.5f, -0.75f, 0.75f);
+		t_gy    = std::clamp((t_pitch - ctrl.pitch) * 2.5f, -0.65f, 0.65f);
 	}
 
 	// Overlay natural blink on open eyes

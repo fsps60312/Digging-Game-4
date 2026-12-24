@@ -1435,12 +1435,11 @@ function updateCuteSun(ctrl, sky, dt, podPos, podVel, excitingEvent) {
   }
   if (ctrl.reacting_to_pod) {
     const sp = sky.sun_sphere;
-    const dx = podPos[0] - sp[0];
-    const dy = podPos[1] - sp[1];
-    tYaw   = clamp(Math.atan2(dx, 950.0) * 0.85, -0.52, 0.52);
-    tPitch = clamp(Math.atan2(dy, 950.0) * 0.85, -0.46, 0.35);
-    tGx    = clamp(dx / 900.0, -0.88, 0.88);
-    tGy    = clamp(dy / 700.0, -0.78, 0.65);
+    const toPod = v3SafeNorm([podPos[0] - sp[0], podPos[1] - sp[1], (podPos[2] || 0) - sp[2]], [0, 0, 1]);
+    tYaw   = Math.atan2(toPod[0], Math.max(toPod[2], 1e-4));
+    tPitch = Math.asin(clamp(toPod[1], -0.95, 0.95));
+    tGx    = clamp((tYaw - ctrl.yaw) * 2.5, -0.75, 0.75);
+    tGy    = clamp((tPitch - ctrl.pitch) * 2.5, -0.65, 0.65);
   }
   if (ctrl.blink_phase > 0.0) {
     const u = 1.0 - (ctrl.blink_phase / 0.18);
@@ -3341,21 +3340,10 @@ void SkyEvalCuteSun(vec3 o, vec3 d, inout vec3 col, out float sunMask) {
   vec3 haloTint = mix(vec3(1.0, 0.86, 0.42), u_sky_sun_tint, 0.5);
   float haloFade = smoothstep(3.6, 1.25, rho);
   col += haloTint * ((exp(-max(rho - 0.85, 0.0) * 1.75) * 0.46 + exp(-max(rho - 0.95, 0.0) * 0.80) * 0.15) * haloFade);
-  vec3 tw = vec3(0.0, u_sky_geom.x + 10.0, 40.0) - C;
-  float twL = length(tw);
-  vec3 bFwd = twL > 1e-6 ? tw / twL : vec3(0.0, 0.0, 1.0);
-  vec3 br = cross(vec3(0.0, 1.0, 0.0), bFwd);
-  float brL = length(br);
-  vec3 bRight = brL > 1e-6 ? br / brL : vec3(1.0, 0.0, 0.0);
-  vec3 bUp = cross(bFwd, bRight);
-  float cyw = cos(yaw), syw = sin(yaw);
-  vec3 f1 = bFwd * cyw + bRight * syw, r1 = bRight * cyw - bFwd * syw;
-  float cpt = cos(pitch), spt = sin(pitch);
-  vec3 ff = f1 * cpt + bUp * spt;
-  float ffL = length(ff);
-  vec3 fFwd = ffL > 1e-6 ? ff / ffL : bFwd;
-  vec3 u1 = bUp * cpt - f1 * spt;
-  float crl = cos(roll), srl = sin(roll);
+  float cyw = cos(yaw), syw = sin(yaw), cpt = cos(pitch), spt = sin(pitch), crl = cos(roll), srl = sin(roll);
+  vec3 r1 = vec3(cyw, 0.0, -syw);
+  vec3 fFwd = vec3(syw * cpt, spt, cyw * cpt);
+  vec3 u1 = vec3(-syw * spt, cpt, -cyw * spt);
   vec3 fRight = r1 * crl + u1 * srl, fUp = u1 * crl - r1 * srl;
   if (rho < 1.55) {
     vec3 q = (o + d * (-b)) - C;
@@ -4301,18 +4289,12 @@ fn sky_eval_cute_sun(o: vec3<f32>, d: vec3<f32>, col_in: vec3<f32>) -> vec4<f32>
   let halo_tint = mix(vec3<f32>(1.0, 0.86, 0.42), u.sun_tint.xyz, 0.5);
   let halo_fade = smoothstep(3.6, 1.25, rho);
   col += halo_tint * ((exp(-max(rho - 0.85, 0.0) * 1.75) * 0.46 + exp(-max(rho - 0.95, 0.0) * 0.80) * 0.15) * halo_fade);
-  let tw = vec3<f32>(0.0, u.sky_geom.x + 10.0, 40.0) - C;
-  let b_fwd = select(vec3<f32>(0.0, 0.0, 1.0), tw / length(tw), length(tw) > 1e-6);
-  let br = cross(vec3<f32>(0.0, 1.0, 0.0), b_fwd);
-  let b_right = select(vec3<f32>(1.0, 0.0, 0.0), br / length(br), length(br) > 1e-6);
-  let b_up = cross(b_fwd, b_right);
   let cyw = cos(yaw); let syw = sin(yaw);
-  let f1 = b_fwd * cyw + b_right * syw; let r1 = b_right * cyw - b_fwd * syw;
   let cpt = cos(pitch); let spt = sin(pitch);
-  let ff = f1 * cpt + b_up * spt;
-  let f_fwd = select(b_fwd, ff / length(ff), length(ff) > 1e-6);
-  let u1 = b_up * cpt - f1 * spt;
   let crl = cos(roll); let srl = sin(roll);
+  let r1 = vec3<f32>(cyw, 0.0, -syw);
+  let f_fwd = vec3<f32>(syw * cpt, spt, cyw * cpt);
+  let u1 = vec3<f32>(-syw * spt, cpt, -cyw * spt);
   let f_right = r1 * crl + u1 * srl; let f_up = u1 * crl - r1 * srl;
   if (rho < 1.55) {
     let q = (o + d * (-b)) - C;
