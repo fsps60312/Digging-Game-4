@@ -5,22 +5,22 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 
 namespace dg4 {
 namespace {
 
-constexpr float kMeshHalfX   = 920.0f;
-constexpr int   kChunksX     = 8;
-constexpr int   kColsPerChunk = 13;
-constexpr int   kTotalColsX  = kChunksX * kColsPerChunk; // 104 columns (~17.7 m spacing)
-constexpr int   kShelfRows   = 3;                        // [-2.5..-4.5, -4.5..-16, -16..-36]
-constexpr int   kTerrainRows = 40;                       // [-36..-1050] non-uniform density
-constexpr int   kTotalRowsZ  = kShelfRows + kTerrainRows;
+constexpr int kColsPerChunk = 14;  // ~16.4 m vertex spacing over 230 m chunk width
+constexpr int kShelfRows    = 3;   // [-2.5..-4.5, -4.5..-16, -16..-36]
+constexpr int kTerrainRows  = 44;  // [-36..-1550] non-uniform density
+constexpr int kTotalRowsZ   = kShelfRows + kTerrainRows;
 
-constexpr int kBiomeTexW = 512;
-constexpr int kBiomeTexH = 256;
+// Same horizontal texel density as legacy 512 / 1840 m (64 / 230 m); fixed 4.5 MiB static pool.
+constexpr int kChunkTexW = 64;
+constexpr int kChunkTexH = 256;
 
 constexpr float kWallTileSize = 18.0f; // 3x3 grid of 6m blocks
+constexpr double kMaxViewHalfX = 1600.0; // Guarantees <= 15 chunks <= 18 LRU slots in one frame
 
 inline float Fract(float x) { return x - std::floor(x); }
 inline float Mix(float a, float b, float t) { return a + (b - a) * t; }
@@ -36,29 +36,45 @@ inline uint32_t Pcg(uint32_t v) {
 	const uint32_t word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
 	return (word >> 22u) ^ word;
 }
-inline float Hash2(int32_t x, int32_t y) {
-	return static_cast<float>(Pcg(static_cast<uint32_t>(x) ^ Pcg(static_cast<uint32_t>(y) + 0x9E3779B9u))) *
-		(1.0f / 4294967296.0f);
+
+// 64-bit coordinate-safe hash keyed by 64-bit world seed so biome textures never repeat or quantize at large X.
+inline double Hash2D(int64_t ix, int64_t iy, uint32_t s_lo, uint32_t s_hi, uint32_t salt) {
+	const uint64_t ux = static_cast<uint64_t>(ix);
+	const uint64_t uy = static_cast<uint64_t>(iy);
+	uint32_t h = Pcg(static_cast<uint32_t>(ux) ^ salt);
+	h = Pcg(h ^ static_cast<uint32_t>(ux >> 32));
+	h = Pcg(h ^ (static_cast<uint32_t>(uy) + 0x9E3779B9u));
+	h = Pcg(h ^ static_cast<uint32_t>(uy >> 32));
+	h = Pcg(h ^ s_lo);
+	h = Pcg(h ^ s_hi);
+	return static_cast<double>(h) * (1.0 / 4294967296.0);
 }
-float Noise2(float x, float y) {
-	const float ix = std::floor(x), iy = std::floor(y);
-	const float fx = x - ix, fy = y - iy;
-	const float ux = fx * fx * (3.0f - 2.0f * fx);
-	const float uy = fy * fy * (3.0f - 2.0f * fy);
-	const int32_t xi = static_cast<int32_t>(ix), yi = static_cast<int32_t>(iy);
-	return Mix(Mix(Hash2(xi, yi), Hash2(xi + 1, yi), ux),
-	           Mix(Hash2(xi, yi + 1), Hash2(xi + 1, yi + 1), ux), uy);
+
+float Noise2D(double x, double y, uint32_t s_lo, uint32_t s_hi, uint32_t salt) {
+	const double ix_d = std::floor(x), iy_d = std::floor(y);
+	const double fx = x - ix_d, fy = y - iy_d;
+	const double ux = fx * fx * (3.0 - 2.0 * fx);
+	const double uy = fy * fy * (3.0 - 2.0 * fy);
+	const int64_t xi = static_cast<int64_t>(ix_d), yi = static_cast<int64_t>(iy_d);
+	const double a = Hash2D(xi, yi, s_lo, s_hi, salt);
+	const double b = Hash2D(xi + 1, yi, s_lo, s_hi, salt);
+	const double c = Hash2D(xi, yi + 1, s_lo, s_hi, salt);
+	const double d = Hash2D(xi + 1, yi + 1, s_lo, s_hi, salt);
+	const double ab = a + (b - a) * ux;
+	const double cd = c + (d - c) * ux;
+	return static_cast<float>(ab + (cd - ab) * uy);
 }
-float Fbm2(float x, float y, int octaves) {
-	float sum = 0.0f, amp = 0.5f, norm = 0.0f;
+
+float Fbm2D(double x, double y, uint32_t s_lo, uint32_t s_hi, uint32_t salt, int octaves) {
+	double sum = 0.0, amp = 0.5, norm = 0.0;
 	for (int o = 0; o < octaves; ++o) {
-		sum += amp * Noise2(x, y);
+		sum += amp * static_cast<double>(Noise2D(x, y, s_lo, s_hi, salt + static_cast<uint32_t>(o) * 0x1003u));
 		norm += amp;
-		x = x * 2.02f + 13.7f;
-		y = y * 2.02f + 7.3f;
-		amp *= 0.5f;
+		x = x * 2.02 + 13.7;
+		y = y * 2.02 + 7.3;
+		amp *= 0.5;
 	}
-	return sum / norm;
+	return static_cast<float>(sum / norm);
 }
 
 inline float CurvedSeaY(float sea_y0, float z) {
@@ -136,95 +152,38 @@ void EmitClippedAboveSea(std::vector<Triangle>& out, const ClipVert& a, const Cl
 } // namespace
 
 void FarLandscapeMesh::Init(RenderScene& scene, float surface_y, float slab_back_z, float ground_far_z,
-	float seed, const Vec3i& soil_tex) {
+	uint64_t terrain_seed, const Vec3i& soil_tex) {
 	surface_y_ = surface_y;
 	slab_back_z_ = slab_back_z;
 	ground_far_z_ = ground_far_z;
+	terrain_seed_ = terrain_seed;
+	frame_counter_ = 1;
+	chunk_to_slot_.clear();
 
-	SkyState ts;
-	ts.enabled = true;
-	ts.surface_y = surface_y;
-	ts.slab_back_z = slab_back_z;
-	ts.ground_far_z = ground_far_z;
-	ts.seed = seed;
+	// 1. Pre-register 16 fixed-size procedural texture & material slots (reused in-place by LRU cache).
+	scratch_px_.assign(static_cast<size_t>(kChunkTexW) * static_cast<size_t>(kChunkTexH), Vec4f(0.24f, 0.40f, 0.14f, 1.0f));
+	slots_.clear();
+	slots_.resize(kMaxChunkSlots);
+	for (size_t i = 0; i < kMaxChunkSlots; ++i) {
+		char tex_buf[32];
+		char mtl_buf[32];
+		std::snprintf(tex_buf, sizeof(tex_buf), "far_landscape_tex_%02zu", i);
+		std::snprintf(mtl_buf, sizeof(mtl_buf), "far_landscape_slot_%02zu", i);
+		slots_[i].tex_name = tex_buf;
+		const Vec3i tex_info = scene.RegisterProceduralTexture(slots_[i].tex_name, kChunkTexW, kChunkTexH, scratch_px_);
 
-	const float sea_y0 = surface_y + sky::kSeaLevelOffset;
-	const float z_near = slab_back_z;
-	const float z_far = sky::kTerrainFarZ;
-
-	// 1. Bake 512x256 biome + meadow shelf + shoreline foam albedo texture.
-	std::vector<Vec4f> biome_px(static_cast<size_t>(kBiomeTexW) * static_cast<size_t>(kBiomeTexH));
-	for (int iy = 0; iy < kBiomeTexH; ++iy) {
-		const float v = static_cast<float>(iy) / static_cast<float>(kBiomeTexH - 1);
-		const float z = Mix(z_near, z_far, v);
-		const float sea_y = CurvedSeaY(sea_y0, z);
-		for (int ix = 0; ix < kBiomeTexW; ++ix) {
-			const float u = static_cast<float>(ix) / static_cast<float>(kBiomeTexW - 1);
-			const float x = Mix(-kMeshHalfX, kMeshHalfX, u);
-
-			Vec3f albedo;
-			if (z > ground_far_z) {
-				// Flat rear station meadow shelf matching legacy AnalyticAlbedo look.
-				const float n1 = Fbm2(x * 0.055f, z * 0.055f, 3);
-				const float n2 = Noise2(x * 0.45f, z * 0.45f);
-				Vec3f g = Mix(Vec3f(0.22f, 0.38f, 0.13f), Vec3f(0.36f, 0.46f, 0.17f), n1);
-				g = Mix(g, Vec3f(0.43f, 0.35f, 0.22f), SmoothStep(0.64f, 0.78f, Fbm2(x * 0.022f + 5.0f, z * 0.022f, 3)));
-				g *= 0.88f + 0.24f * n2;
-				g = Mix(g, Vec3f(0.40f, 0.28f, 0.17f) * (0.9f + 0.2f * n2), SmoothStep(slab_back_z - 1.8f, slab_back_z - 0.2f, z));
-				const float far_blend = SmoothStep(ground_far_z + 12.0f, ground_far_z, z);
-				albedo = Mix(g, Vec3f(0.22f, 0.39f, 0.13f), far_blend * 0.65f);
-			} else {
-				const float eps = 3.5f;
-				const float hc = sky::TerrainHeight(ts, x, z);
-				const float hl = sky::TerrainHeight(ts, x - eps, z);
-				const float hr = sky::TerrainHeight(ts, x + eps, z);
-				const float hd = sky::TerrainHeight(ts, x, z - eps);
-				const float hu = sky::TerrainHeight(ts, x, z + eps);
-				const Vec3f n = SafeNormalize(Vec3f(hl - hr, 2.0f * eps, hd - hu), Vec3f(0.0f, 1.0f, 0.0f));
-
-				const float rel = hc - surface_y;
-				const float alt_sea = hc - sea_y;
-				const float slope = 1.0f - std::clamp(n.y, 0.0f, 1.0f);
-				const float tex_n = Fbm2(x * 0.045f + seed, z * 0.045f + 3.0f, 3);
-				const float fine_n = Noise2(x * 0.22f, z * 0.22f);
-
-				const Vec3f shore = Mix(Vec3f(0.46f, 0.40f, 0.28f), Vec3f(0.32f, 0.30f, 0.28f), SmoothStep(0.28f, 0.60f, slope));
-				const Vec3f meadow = Mix(Vec3f(0.22f, 0.39f, 0.13f), Vec3f(0.34f, 0.46f, 0.17f), tex_n);
-				const Vec3f forest = Mix(Vec3f(0.12f, 0.25f, 0.14f), Vec3f(0.21f, 0.35f, 0.17f), tex_n);
-				const Vec3f granite = Mix(Vec3f(0.33f, 0.33f, 0.38f), Vec3f(0.51f, 0.47f, 0.45f), tex_n);
-				const Vec3f snow = Vec3f(0.94f, 0.96f, 1.0f);
-
-				albedo = Mix(shore, meadow, SmoothStep(1.8f, 9.5f, alt_sea));
-				const float shelf_blend = 1.0f - SmoothStep(0.0f, 22.0f, ground_far_z - z);
-				albedo = Mix(albedo, meadow, shelf_blend * 0.85f);
-				albedo = Mix(albedo, forest, SmoothStep(4.0f, 16.0f, rel) * (1.0f - SmoothStep(0.42f, 0.66f, slope)));
-				const float rock_mask = std::max(SmoothStep(28.0f, 52.0f, rel + (tex_n - 0.5f) * 18.0f), SmoothStep(0.34f, 0.58f, slope));
-				albedo = Mix(albedo, granite, rock_mask);
-				const float snow_elev = rel + (tex_n - 0.5f) * 22.0f + n.y * 18.0f - slope * 32.0f;
-				albedo = Mix(albedo, snow, SmoothStep(54.0f, 74.0f, snow_elev) * SmoothStep(34.0f, 52.0f, rel));
-				albedo *= (0.90f + 0.18f * fine_n);
-
-				// Crisp white surf foam ribbon along the exact waterline.
-				const float foam = (1.0f - SmoothStep(0.0f, 1.55f, std::max(alt_sea, 0.0f))) *
-					(0.65f + 0.35f * Noise2(x * 0.25f, z * 0.25f));
-				if (alt_sea < 2.2f) {
-					albedo = Mix(albedo, Vec3f(0.90f, 0.95f, 0.99f), Saturate(foam * 0.85f));
-				}
-			}
-			biome_px[static_cast<size_t>(iy) * static_cast<size_t>(kBiomeTexW) + static_cast<size_t>(ix)] =
-				Vec4f(albedo.x, albedo.y, albedo.z, 1.0f);
-		}
+		Material terrain_mtl;
+		terrain_mtl.diffuse = Vec3f(1.0f);
+		terrain_mtl.ambient = Vec3f(0.5f);
+		terrain_mtl.specular = Vec3f(0.04f);
+		terrain_mtl.specular_exp = 8.0f;
+		terrain_mtl.diffuse_texture = tex_info;
+		terrain_mtl.alpha = 1.0f;
+		slots_[i].material_id = scene.RegisterMaterial(mtl_buf, terrain_mtl);
+		slots_[i].occupied = false;
+		slots_[i].last_used_frame = 0;
+		slots_[i].tris.clear();
 	}
-
-	const Vec3i biome_tex = scene.RegisterProceduralTexture("far_landscape_albedo", kBiomeTexW, kBiomeTexH, biome_px);
-	Material terrain_mtl;
-	terrain_mtl.diffuse = Vec3f(1.0f);
-	terrain_mtl.ambient = Vec3f(0.5f);
-	terrain_mtl.specular = Vec3f(0.04f);
-	terrain_mtl.specular_exp = 8.0f;
-	terrain_mtl.diffuse_texture = biome_tex;
-	terrain_mtl.alpha = 1.0f;
-	terrain_mtl_id_ = scene.RegisterMaterial("far_landscape_terrain", terrain_mtl);
 
 	// 2. Bake 150x150 darkened 3x3 tiled Soil.png texture for the underground cave back wall.
 	constexpr int kWallTexRes = 150;
@@ -237,7 +196,8 @@ void FarLandscapeMesh::Init(RenderScene& scene, float surface_y, float slab_back
 			if (has_soil) {
 				const int sx = ix % soil_tex.x;
 				const int sy = iy % soil_tex.y;
-				const size_t idx = static_cast<size_t>(soil_tex.z) + static_cast<size_t>(sy) * static_cast<size_t>(soil_tex.x) + static_cast<size_t>(sx);
+				const size_t idx = static_cast<size_t>(soil_tex.z) +
+					static_cast<size_t>(sy) * static_cast<size_t>(soil_tex.x) + static_cast<size_t>(sx);
 				if (idx < atlas.size()) c = Vec3f(atlas[idx].x, atlas[idx].y, atlas[idx].z);
 			}
 			c *= 0.52f;
@@ -255,21 +215,169 @@ void FarLandscapeMesh::Init(RenderScene& scene, float surface_y, float slab_back
 	wall_mtl.alpha = 1.0f;
 	soil_wall_mtl_id_ = scene.RegisterMaterial("soil_back_wall", wall_mtl);
 
-	// 3. Build Z row table: flat shelf [-2.5, -4.5, -16, -36] + curved-density terrain rows [-36..-1050].
+	initialized_ = true;
+
+	// 3. Pre-warm the initial 8 chunks spanning [-920, +920] around spawn.
+	for (int64_t ix = -4; ix <= 3; ++ix) {
+		EnsureChunk(scene, ix);
+	}
+}
+
+void FarLandscapeMesh::SetSeed(uint64_t terrain_seed) {
+	if (terrain_seed_ == terrain_seed && !chunk_to_slot_.empty()) return;
+	terrain_seed_ = terrain_seed;
+	chunk_to_slot_.clear();
+	for (ChunkSlot& slot : slots_) {
+		slot.occupied = false;
+		slot.last_used_frame = 0;
+		slot.tris.clear();
+	}
+}
+
+size_t FarLandscapeMesh::EnsureChunk(RenderScene& scene, int64_t chunk_ix) {
+	auto it = chunk_to_slot_.find(chunk_ix);
+	if (it != chunk_to_slot_.end()) {
+		slots_[it->second].last_used_frame = frame_counter_;
+		return it->second;
+	}
+
+	// Pick an unoccupied slot or evict the least-recently-used slot.
+	size_t target = 0;
+	bool found_free = false;
+	for (size_t i = 0; i < slots_.size(); ++i) {
+		if (!slots_[i].occupied) {
+			target = i;
+			found_free = true;
+			break;
+		}
+	}
+	if (!found_free) {
+		uint64_t oldest = slots_[0].last_used_frame;
+		for (size_t i = 1; i < slots_.size(); ++i) {
+			if (slots_[i].last_used_frame < oldest) {
+				oldest = slots_[i].last_used_frame;
+				target = i;
+			}
+		}
+		chunk_to_slot_.erase(slots_[target].chunk_ix);
+	}
+
+	ChunkSlot& slot = slots_[target];
+	slot.occupied = true;
+	slot.chunk_ix = chunk_ix;
+	slot.last_used_frame = frame_counter_;
+	slot.tris.clear();
+	chunk_to_slot_[chunk_ix] = target;
+
+	SkyState ts;
+	ts.enabled = true;
+	ts.surface_y = surface_y_;
+	ts.slab_back_z = slab_back_z_;
+	ts.ground_far_z = ground_far_z_;
+	ts.terrain_seed = terrain_seed_;
+
+	const uint32_t s_lo = static_cast<uint32_t>(terrain_seed_);
+	const uint32_t s_hi = static_cast<uint32_t>(terrain_seed_ >> 32);
+	const double x0 = static_cast<double>(chunk_ix) * kChunkWidth;
+	const double x1 = static_cast<double>(chunk_ix + 1) * kChunkWidth;
+	const float sea_y0 = surface_y_ + sky::kSeaLevelOffset;
+	const float z_near = slab_back_z_;
+	const float z_far = sky::kTerrainFarZ;
+
+	// 1. Bake 64x256 biome + meadow shelf + shoreline foam albedo texture (exact chunk edges for zero seam).
+	for (int iy = 0; iy < kChunkTexH; ++iy) {
+		const float v = static_cast<float>(iy) / static_cast<float>(kChunkTexH - 1);
+		const float z = Mix(z_near, z_far, v);
+		const float sea_y = CurvedSeaY(sea_y0, z);
+		for (int ix = 0; ix < kChunkTexW; ++ix) {
+			const double u = static_cast<double>(ix) / static_cast<double>(kChunkTexW - 1);
+			const double x = x0 + (x1 - x0) * u;
+
+			Vec3f albedo;
+			if (z > ground_far_z_) {
+				const float n1 = Fbm2D(x * 0.055, static_cast<double>(z) * 0.055, s_lo, s_hi, 0x301u, 3);
+				const float n2 = Noise2D(x * 0.45, static_cast<double>(z) * 0.45, s_lo, s_hi, 0x317u);
+				Vec3f g = Mix(Vec3f(0.22f, 0.38f, 0.13f), Vec3f(0.36f, 0.46f, 0.17f), n1);
+				g = Mix(g, Vec3f(0.43f, 0.35f, 0.22f),
+					SmoothStep(0.64f, 0.78f, Fbm2D(x * 0.022 + 5.0, static_cast<double>(z) * 0.022, s_lo, s_hi, 0x331u, 3)));
+				g *= 0.88f + 0.24f * n2;
+				g = Mix(g, Vec3f(0.40f, 0.28f, 0.17f) * (0.9f + 0.2f * n2),
+					SmoothStep(slab_back_z_ - 1.8f, slab_back_z_ - 0.2f, z));
+				const float far_blend = SmoothStep(ground_far_z_ + 12.0f, ground_far_z_, z);
+				albedo = Mix(g, Vec3f(0.22f, 0.39f, 0.13f), far_blend * 0.65f);
+			} else {
+				const double eps = 3.5;
+				const float hc = sky::TerrainHeight(ts, x, static_cast<double>(z));
+				const float hl = sky::TerrainHeight(ts, x - eps, static_cast<double>(z));
+				const float hr = sky::TerrainHeight(ts, x + eps, static_cast<double>(z));
+				const float hd = sky::TerrainHeight(ts, x, static_cast<double>(z) - eps);
+				const float hu = sky::TerrainHeight(ts, x, static_cast<double>(z) + eps);
+				const Vec3f n = SafeNormalize(Vec3f(hl - hr, static_cast<float>(2.0 * eps), hd - hu), Vec3f(0.0f, 1.0f, 0.0f));
+
+				const float rel = hc - surface_y_;
+				const float alt_sea = hc - sea_y;
+				const float slope = 1.0f - std::clamp(n.y, 0.0f, 1.0f);
+				const float tex_n = Fbm2D(x * 0.045, static_cast<double>(z) * 0.045 + 3.0, s_lo, s_hi, 0x401u, 3);
+				const float fine_n = Noise2D(x * 0.22, static_cast<double>(z) * 0.22, s_lo, s_hi, 0x419u);
+
+				const Vec3f beach = Vec3f(0.74f, 0.66f, 0.48f);
+				const Vec3f coast_rock = Vec3f(0.30f, 0.29f, 0.31f);
+				const Vec3f shore = Mix(beach, coast_rock, SmoothStep(0.22f, 0.36f, slope));
+				const Vec3f meadow = Mix(Vec3f(0.22f, 0.40f, 0.13f), Vec3f(0.38f, 0.47f, 0.18f), tex_n);
+				const Vec3f dry_grass = Vec3f(0.46f, 0.41f, 0.24f);
+				const Vec3f plain = Mix(meadow, dry_grass, SmoothStep(0.62f, 0.80f, tex_n) * (1.0f - SmoothStep(4.0f, 20.0f, rel)));
+				const Vec3f steppe = Vec3f(0.30f, 0.42f, 0.18f);
+				const float strata = 0.5f + 0.5f * std::sin(rel * 0.65f + tex_n * 2.5f);
+				const Vec3f sandstone = Mix(Vec3f(0.42f, 0.35f, 0.28f), Vec3f(0.55f, 0.45f, 0.34f), strata);
+				const Vec3f forest = Mix(Vec3f(0.11f, 0.25f, 0.14f), Vec3f(0.21f, 0.36f, 0.17f), tex_n);
+				const Vec3f granite = Mix(Vec3f(0.32f, 0.33f, 0.39f), Vec3f(0.52f, 0.49f, 0.48f), tex_n);
+				const Vec3f snow = Vec3f(0.95f, 0.97f, 1.0f);
+
+				albedo = Mix(shore, plain, SmoothStep(2.2f, 8.5f, alt_sea));
+				const float shelf_blend = 1.0f - SmoothStep(0.0f, 24.0f, ground_far_z_ - z);
+				albedo = Mix(albedo, meadow, shelf_blend * 0.85f);
+				albedo = Mix(albedo, forest, SmoothStep(5.0f, 19.0f, rel) * (1.0f - SmoothStep(0.38f, 0.60f, slope)));
+				// Elevated plateau / mesa flat steppe tops + stratified sandstone escarpment walls.
+				const float plateau_top = SmoothStep(18.0f, 26.0f, rel) * (1.0f - SmoothStep(56.0f, 68.0f, rel)) *
+					(1.0f - SmoothStep(0.12f, 0.20f, slope));
+				const float escarpment = SmoothStep(10.0f, 20.0f, rel) * (1.0f - SmoothStep(52.0f, 66.0f, rel)) *
+					SmoothStep(0.30f, 0.44f, slope);
+				albedo = Mix(albedo, steppe, plateau_top * 0.78f);
+				albedo = Mix(albedo, sandstone, escarpment * 0.82f);
+				// Alpine granite crags & slope-masked glacier snowcaps.
+				const float rock_mask = std::max(SmoothStep(40.0f, 58.0f, rel + (tex_n - 0.5f) * 16.0f), SmoothStep(0.42f, 0.60f, slope));
+				albedo = Mix(albedo, granite, rock_mask);
+				const float snow_elev = rel + (tex_n - 0.5f) * 18.0f + n.y * 16.0f - slope * 38.0f;
+				albedo = Mix(albedo, snow, SmoothStep(60.0f, 78.0f, snow_elev) * SmoothStep(44.0f, 62.0f, rel) * (1.0f - SmoothStep(0.48f, 0.66f, slope)));
+				albedo *= (0.90f + 0.18f * fine_n);
+
+				const float foam = (1.0f - SmoothStep(0.0f, 1.65f, std::max(alt_sea, 0.0f))) *
+					(0.65f + 0.35f * Noise2D(x * 0.25, static_cast<double>(z) * 0.25, s_lo, s_hi, 0x433u));
+				if (alt_sea < 2.4f) {
+					albedo = Mix(albedo, Vec3f(0.90f, 0.95f, 0.99f), Saturate(foam * 0.85f));
+				}
+			}
+			scratch_px_[static_cast<size_t>(iy) * static_cast<size_t>(kChunkTexW) + static_cast<size_t>(ix)] =
+				Vec4f(albedo.x, albedo.y, albedo.z, 1.0f);
+		}
+	}
+	// Overwrites pre-allocated slot in-place; TexturePixels().size() never grows!
+	scene.RegisterProceduralTexture(slot.tex_name, kChunkTexW, kChunkTexH, scratch_px_);
+
+	// 2. Build Z row table & vertex grid (shared exact edge coordinates across adjacent chunks).
 	std::vector<float> zs;
 	zs.reserve(kTotalRowsZ + 1);
-	zs.push_back(slab_back_z);
-	zs.push_back(slab_back_z - 2.0f);
-	zs.push_back(Mix(slab_back_z - 2.0f, ground_far_z, 0.36f));
-	zs.push_back(ground_far_z);
+	zs.push_back(slab_back_z_);
+	zs.push_back(slab_back_z_ - 2.0f);
+	zs.push_back(Mix(slab_back_z_ - 2.0f, ground_far_z_, 0.36f));
+	zs.push_back(ground_far_z_);
 	for (int r = 1; r <= kTerrainRows; ++r) {
 		const float tv = static_cast<float>(r) / static_cast<float>(kTerrainRows);
-		const float zv = ground_far_z + (z_far - ground_far_z) * (0.35f * tv + 0.65f * tv * tv);
+		const float zv = ground_far_z_ + (z_far - ground_far_z_) * (0.35f * tv + 0.65f * tv * tv);
 		zs.push_back(zv);
 	}
 
-	// Precompute vertex grid (positions, smooth normals, UVs, height above sea).
-	const int cols = kTotalColsX + 1;
+	const int cols = kColsPerChunk + 1;
 	const int rows = static_cast<int>(zs.size());
 	std::vector<ClipVert> grid(static_cast<size_t>(cols) * static_cast<size_t>(rows));
 	for (int rz = 0; rz < rows; ++rz) {
@@ -278,73 +386,66 @@ void FarLandscapeMesh::Init(RenderScene& scene, float surface_y, float slab_back
 		const float sea_y = CurvedSeaY(sea_y0, z);
 		const bool is_shelf = (rz <= kShelfRows);
 		for (int cx = 0; cx < cols; ++cx) {
-			const float uv_u = static_cast<float>(cx) / static_cast<float>(kTotalColsX);
-			const float x = Mix(-kMeshHalfX, kMeshHalfX, uv_u);
+			const double uv_u = static_cast<double>(cx) / static_cast<double>(kColsPerChunk);
+			const double x = (cx == kColsPerChunk) ? x1 : (x0 + (x1 - x0) * uv_u);
 			ClipVert cv;
 			if (is_shelf) {
-				cv.p = Vec3d(x, surface_y, z);
+				cv.p = Vec3d(x, surface_y_, z);
 				cv.n = Vec3f(0.0f, 1.0f, 0.0f);
-				cv.h_above_sea = surface_y - sea_y;
+				cv.h_above_sea = surface_y_ - sea_y;
 			} else {
-				const float h = sky::TerrainHeight(ts, x, z);
-				const float eps = 3.0f;
-				const float hl = sky::TerrainHeight(ts, x - eps, z);
-				const float hr = sky::TerrainHeight(ts, x + eps, z);
-				const float hd = sky::TerrainHeight(ts, x, z - eps);
-				const float hu = sky::TerrainHeight(ts, x, z + eps);
+				const double eps = 3.0;
+				const float h = sky::TerrainHeight(ts, x, static_cast<double>(z));
+				const float hl = sky::TerrainHeight(ts, x - eps, static_cast<double>(z));
+				const float hr = sky::TerrainHeight(ts, x + eps, static_cast<double>(z));
+				const float hd = sky::TerrainHeight(ts, x, static_cast<double>(z) - eps);
+				const float hu = sky::TerrainHeight(ts, x, static_cast<double>(z) + eps);
 				cv.p = Vec3d(x, h, z);
-				cv.n = SafeNormalize(Vec3f(hl - hr, 2.0f * eps, hd - hu), Vec3f(0.0f, 1.0f, 0.0f));
+				cv.n = SafeNormalize(Vec3f(hl - hr, static_cast<float>(2.0 * eps), hd - hu), Vec3f(0.0f, 1.0f, 0.0f));
 				cv.h_above_sea = h - sea_y;
 			}
-			cv.uv = Vec2f(uv_u, uv_v);
+			cv.uv = Vec2f(static_cast<float>(uv_u), uv_v);
 			grid[static_cast<size_t>(rz) * static_cast<size_t>(cols) + static_cast<size_t>(cx)] = cv;
 		}
 	}
 
-	// 4. Split into 8 X-chunks and clip every triangle against sea_y(z).
-	chunks_.clear();
-	chunks_.resize(kChunksX);
-	for (int ch = 0; ch < kChunksX; ++ch) {
-		const int c0 = ch * kColsPerChunk;
-		const int c1 = c0 + kColsPerChunk;
-		TerrainChunk& tc = chunks_[static_cast<size_t>(ch)];
-		tc.x_min = Mix(-kMeshHalfX, kMeshHalfX, static_cast<float>(c0) / static_cast<float>(kTotalColsX));
-		tc.x_max = Mix(-kMeshHalfX, kMeshHalfX, static_cast<float>(c1) / static_cast<size_t>(kTotalColsX));
-
-		for (int rz = 0; rz < rows - 1; ++rz) {
-			for (int cx = c0; cx < c1; ++cx) {
-				const ClipVert& v00 = grid[static_cast<size_t>(rz) * static_cast<size_t>(cols) + static_cast<size_t>(cx)];
-				const ClipVert& v10 = grid[static_cast<size_t>(rz) * static_cast<size_t>(cols) + static_cast<size_t>(cx + 1)];
-				const ClipVert& v01 = grid[static_cast<size_t>(rz + 1) * static_cast<size_t>(cols) + static_cast<size_t>(cx)];
-				const ClipVert& v11 = grid[static_cast<size_t>(rz + 1) * static_cast<size_t>(cols) + static_cast<size_t>(cx + 1)];
-				EmitClippedAboveSea(tc.tris, v00, v01, v11, terrain_mtl_id_);
-				EmitClippedAboveSea(tc.tris, v00, v11, v10, terrain_mtl_id_);
-			}
+	// 3. Emit shoreline-clipped triangles against curved ocean sea_y(z).
+	for (int rz = 0; rz < rows - 1; ++rz) {
+		for (int cx = 0; cx < kColsPerChunk; ++cx) {
+			const ClipVert& v00 = grid[static_cast<size_t>(rz) * static_cast<size_t>(cols) + static_cast<size_t>(cx)];
+			const ClipVert& v10 = grid[static_cast<size_t>(rz) * static_cast<size_t>(cols) + static_cast<size_t>(cx + 1)];
+			const ClipVert& v01 = grid[static_cast<size_t>(rz + 1) * static_cast<size_t>(cols) + static_cast<size_t>(cx)];
+			const ClipVert& v11 = grid[static_cast<size_t>(rz + 1) * static_cast<size_t>(cols) + static_cast<size_t>(cx + 1)];
+			EmitClippedAboveSea(slot.tris, v00, v01, v11, slot.material_id);
+			EmitClippedAboveSea(slot.tris, v00, v11, v10, slot.material_id);
 		}
 	}
 
-	initialized_ = true;
+	return target;
 }
 
 size_t FarLandscapeMesh::TotalTerrainTriangleCount() const {
 	size_t n = 0;
-	for (const auto& c : chunks_) n += c.tris.size();
+	for (const ChunkSlot& s : slots_) {
+		if (s.occupied) n += s.tris.size();
+	}
 	return n;
 }
 
-void FarLandscapeMesh::EmitVisible(std::vector<Triangle>& out, const XYBounds& visible, const CameraState& cam) const {
+void FarLandscapeMesh::EmitVisible(RenderScene& scene, std::vector<Triangle>& out, const XYBounds& visible, const CameraState& cam) {
 	if (!initialized_) return;
+	++frame_counter_;
 
-	// 1. Emit visible 3D terrain + meadow shelf chunks overlapping the far horizontal frustum.
+	// 1. Stream visible 230 m chunks on demand around arbitrary camera X (capped so a frame never evicts itself).
 	const double dist_far = std::max(120.0, cam.position.z - static_cast<double>(sky::kTerrainFarZ));
-	const double half_x = std::tan(cam.fov * 0.5) * dist_far + 180.0;
-	const float vx0 = static_cast<float>(cam.position.x - half_x);
-	const float vx1 = static_cast<float>(cam.position.x + half_x);
+	const double half_x = std::min(kMaxViewHalfX, std::tan(cam.fov * 0.5) * dist_far + 180.0);
+	const int64_t ix0 = static_cast<int64_t>(std::floor((cam.position.x - half_x) / kChunkWidth));
+	const int64_t ix1 = static_cast<int64_t>(std::floor((cam.position.x + half_x) / kChunkWidth));
 
-	for (const TerrainChunk& tc : chunks_) {
-		if (tc.x_max >= vx0 && tc.x_min <= vx1) {
-			out.insert(out.end(), tc.tris.begin(), tc.tris.end());
-		}
+	for (int64_t ix = ix0; ix <= ix1; ++ix) {
+		const size_t slot_idx = EnsureChunk(scene, ix);
+		const auto& ts = slots_[slot_idx].tris;
+		out.insert(out.end(), ts.begin(), ts.end());
 	}
 
 	// 2. Emit recessed 18x18 m tiled soil back-wall quads strictly below y = surface_y.

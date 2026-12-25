@@ -154,11 +154,11 @@ vec3 SampleBlockTile(int tileId, vec2 uv) {
 }
 
 vec3 SkyApplyAerialHaze(vec3 col, float dist) {
-  return mix(col, u_sky_horizon, 1.0 - exp(-dist * 0.00095));
+  return mix(col, u_sky_horizon, 1.0 - exp(-dist * 0.00072));
 }
 
 const float SKY_SEA_LEVEL_OFFSET = -4.0;
-const float SKY_TERRAIN_FAR_Z    = -1050.0;
+const float SKY_TERRAIN_FAR_Z    = -1550.0;
 const float SKY_OCEAN_CYL_RADIUS = 6371000.0;
 const float SKY_SUN_SCALE_TO_GPU = 100.0 / 7177528027.0;
 

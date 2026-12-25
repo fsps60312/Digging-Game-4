@@ -27,6 +27,9 @@ int main(int argc, char** argv) {
 			cfg.vsync = false;
 		} else if (arg == "--no-sbvh") {
 			cfg.enable_sbvh = false;
+		} else if (arg == "--seed" && i + 1 < argc) {
+			cfg.world_seed = std::strtoull(argv[++i], nullptr, 0);
+			cfg.has_explicit_seed = true;
 		} else if (arg == "--assets" && i + 1 < argc) {
 			cli_assets = argv[++i];
 		} else if (arg == "--shaders" && i + 1 < argc) {
@@ -44,6 +47,7 @@ int main(int argc, char** argv) {
 			          << "  --height N     Window height (default 720)\n"
 			          << "  --vsync        Enable VSync\n"
 			          << "  --no-sbvh      Disable SBVH spatial splits (object SAH only)\n"
+			          << "  --seed N       Use explicit 64-bit world & terrain seed (decimal or 0x...)\n"
 			          << "  --assets DIR   Assets directory (auto-detected if omitted)\n"
 			          << "  --shaders DIR  Shaders directory (auto-detected if omitted)\n"
 			          << "  --log FILE     Diagnostic log file path (default <root>/digging_game.log)\n"

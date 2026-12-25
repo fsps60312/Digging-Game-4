@@ -71,75 +71,168 @@ float Fbm2(float x, float y, int octaves) {
 	return sum / norm;
 }
 
-float Ridge2(float x, float y, int octaves) {
-	float sum = 0.0f, amp = 0.5f, norm = 0.0f;
+// ---------- Real 3D Background Terrain & Curved Ocean (>90 deg Earth Curve) ----------
+// Continuous non-repeating arbitrary-X deterministic heightfield seamlessly joining the flat
+// station shelf at ground_far_z with isotropic 2D domain-warped organic mountain massifs,
+// curving bays, and 1D Voronoi-jittered coastal peaks opening onto the >90-deg curved ocean.
+inline uint32_t Hash2DCoordU32(int64_t ix, int64_t iy, uint32_t s_lo, uint32_t s_hi, uint32_t salt) {
+	const uint64_t ux = static_cast<uint64_t>(ix);
+	const uint64_t uy = static_cast<uint64_t>(iy);
+	uint32_t h = Pcg(static_cast<uint32_t>(ux) ^ salt);
+	h = Pcg(h ^ static_cast<uint32_t>(ux >> 32));
+	h = Pcg(h ^ (static_cast<uint32_t>(uy) + 0x9E3779B9u));
+	h = Pcg(h ^ static_cast<uint32_t>(uy >> 32));
+	h = Pcg(h ^ s_lo);
+	h = Pcg(h ^ s_hi);
+	return h;
+}
+inline double Hash2DCoord(int64_t ix, int64_t iy, uint32_t s_lo, uint32_t s_hi, uint32_t salt) {
+	return static_cast<double>(Hash2DCoordU32(ix, iy, s_lo, s_hi, salt)) * (1.0 / 4294967296.0);
+}
+double Noise2D(double x, double y, uint32_t s_lo, uint32_t s_hi, uint32_t salt) {
+	const double ix_d = std::floor(x), iy_d = std::floor(y);
+	const double fx = x - ix_d, fy = y - iy_d;
+	const double ux = fx * fx * (3.0 - 2.0 * fx);
+	const double uy = fy * fy * (3.0 - 2.0 * fy);
+	const int64_t xi = static_cast<int64_t>(ix_d), yi = static_cast<int64_t>(iy_d);
+	const double a = Hash2DCoord(xi, yi, s_lo, s_hi, salt);
+	const double b = Hash2DCoord(xi + 1, yi, s_lo, s_hi, salt);
+	const double c = Hash2DCoord(xi, yi + 1, s_lo, s_hi, salt);
+	const double d = Hash2DCoord(xi + 1, yi + 1, s_lo, s_hi, salt);
+	const double ab = a + (b - a) * ux;
+	const double cd = c + (d - c) * ux;
+	return ab + (cd - ab) * uy;
+}
+double Fbm2D(double x, double y, uint32_t s_lo, uint32_t s_hi, uint32_t salt, int octaves) {
+	double sum = 0.0, amp = 0.5, norm = 0.0;
 	for (int o = 0; o < octaves; ++o) {
-		const float r = 1.0f - std::abs(Noise2(x, y) * 2.0f - 1.0f);
-		sum += amp * r * r;
+		sum += amp * Noise2D(x, y, s_lo, s_hi, salt + static_cast<uint32_t>(o) * 0x1003u);
 		norm += amp;
-		const float nx = x * 1.95f - y * 0.45f + 11.3f;
-		const float ny = x * 0.45f + y * 1.95f + 5.7f;
-		x = nx;
-		y = ny;
-		amp *= 0.5f;
+		x = x * 2.02 + 13.7;
+		y = y * 2.02 + 7.3;
+		amp *= 0.5;
 	}
 	return sum / norm;
 }
-
-// ---------- Real 3D Background Terrain & Curved Ocean (>90 deg Earth Curve) ----------
-// Continuous deterministic heightfield seamlessly joining the flat station shelf at ground_far_z
-// with isotropic 2D domain-warped organic mountain massifs, curving bays, and wide sunrise/sunset
-// coastal passes opening onto the >90-deg curved ocean horizon at kOceanCurveZ.
-float TerrainGauss(float dx, float dz, float rx, float rz) {
-	const float u = dx / rx;
-	const float v = dz / rz;
+double Ridge2D(double x, double y, uint32_t s_lo, uint32_t s_hi, uint32_t salt, int octaves) {
+	double sum = 0.0, amp = 0.5, norm = 0.0;
+	for (int o = 0; o < octaves; ++o) {
+		const double r = 1.0 - std::abs(Noise2D(x, y, s_lo, s_hi, salt + static_cast<uint32_t>(o) * 0x2017u) * 2.0 - 1.0);
+		sum += amp * r * r;
+		norm += amp;
+		const double nx = x * 1.95 - y * 0.45 + 11.3;
+		const double ny = x * 0.45 + y * 1.95 + 5.7;
+		x = nx;
+		y = ny;
+		amp *= 0.5;
+	}
+	return sum / norm;
+}
+inline double SmoothStepD(double e0, double e1, double x) {
+	const double t = std::clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+	return t * t * (3.0 - 2.0 * t);
+}
+inline double TerrainGaussD(double dx, double dz, double rx, double rz) {
+	const double u = dx / rx;
+	const double v = dz / rz;
 	return std::exp(-(u * u + v * v));
 }
 
-float EvalTerrainHeightRaw(float surface_y, float ground_far_z, float sd, float x, float z) {
-	const float sea_y = surface_y + kSeaLevelOffset;
-	const float depth_t = std::max(ground_far_z - z, 0.0f);
+float EvalTerrainHeightRaw(double surface_y, double ground_far_z, uint64_t terrain_seed, double x, double z) {
+	const double sea_y = surface_y + static_cast<double>(kSeaLevelOffset);
+	const double depth_t = std::max(ground_far_z - z, 0.0);
 	// C1 seamless blend at z = ground_far_z (zero step/slope seam with station meadow shelf).
-	const float land_start = SmoothStep(0.0f, 50.0f, depth_t);
-	if (land_start <= 0.0f) return surface_y;
+	const double land_start = SmoothStepD(0.0, 55.0, depth_t);
+	if (land_start <= 0.0) return static_cast<float>(surface_y);
+
+	const uint64_t eff_seed = terrain_seed ^ 0x81F33556F40E429DULL;
+	const uint32_t s_lo = static_cast<uint32_t>(eff_seed);
+	const uint32_t s_hi = static_cast<uint32_t>(eff_seed >> 32);
 
 	// Strong isotropic 2D domain warp for natural curved fjords & coastlines (zero straight walls).
-	const float wx = x + 62.0f * (Fbm2(x * 0.0032f + sd * 0.7f + 3.1f, z * 0.0032f + 7.4f, 2) - 0.5f);
-	const float wz = z + 62.0f * (Fbm2(x * 0.0032f + sd * 1.1f + 19.7f, z * 0.0032f + 2.3f, 2) - 0.5f);
+	const double wx = x + 78.0 * (Fbm2D(x * 0.0024 + 3.1, z * 0.0024 + 7.4, s_lo, s_hi, 0x11u, 2) - 0.5);
+	const double wz = z + 78.0 * (Fbm2D(x * 0.0024 + 19.7, z * 0.0024 + 2.3, s_lo, s_hi, 0x29u, 2) - 0.5);
 
-	// Natural meandering coastline behind the mountain range (z ~ -470..-830).
-	const float coast_n = (Fbm2(wx * 0.0036f + sd + 13.0f, wz * 0.0036f + 9.0f, 3) - 0.5f) * 190.0f;
-	const float coast_falloff = 1.0f - SmoothStep(430.0f, 790.0f, depth_t + coast_n);
+	// Mostly distant ocean (z ~ -720..-1380) with occasional (~12-15%) close coastal coves (z ~ -280..-500).
+	const double bay_macro = Fbm2D(wx * 0.0014 + 5.2, wz * 0.0012 + 1.7, s_lo, s_hi, 0x35u, 2);
+	const double cove_raw  = Fbm2D(wx * 0.00095 + 91.3, wz * 0.00075 + 14.2, s_lo, s_hi, 0x3Du, 2);
+	const double cove_inlet = SmoothStepD(0.68, 0.85, cove_raw);
+	const double coast_det = Fbm2D(wx * 0.0038 + 13.0, wz * 0.0038 + 9.0, s_lo, s_hi, 0x43u, 3);
+	const double coast_dist = 960.0 + (bay_macro - 0.5) * 420.0 - cove_inlet * 540.0 + (coast_det - 0.5) * 180.0;
+	const double coast_falloff = 1.0 - SmoothStepD(coast_dist - 180.0, coast_dist + 200.0, depth_t);
+	const double bay_open = std::max(SmoothStepD(0.54, 0.26, bay_macro), cove_inlet);
 
-	// Rolling meadow shelf slopes organically down into coastal beaches & sea.
-	const float meadow_fade = SmoothStep(180.0f, 560.0f, depth_t + coast_n * 0.65f);
-	const float base_h = Mix(surface_y, sea_y - 10.0f, meadow_fade);
+	// Coastal plain & gentle sandy beach terrace sloping smoothly into the curved sea.
+	const double plain_slope = SmoothStepD(std::max(110.0, coast_dist * 0.26), coast_dist + 40.0, depth_t);
+	double base_h = surface_y + ((sea_y - 12.0) - surface_y) * plain_slope;
+	const double beach_band = (1.0 - std::abs(SmoothStepD(sea_y - 2.0, sea_y + 6.0, base_h) * 2.0 - 1.0)) * (0.4 + 0.6 * bay_open);
+	base_h += beach_band * 1.8;
 
-	// Hero twin snow-capped alpine massifs framing the left/right edges (x ~ +-235, az ~ +-26 deg)
-	// with a modest central headland (x ~ -6). Wide ocean passes near x ~ +-117 (az ~ +-14.2 deg)
-	// stay low so sunrise (06:00) & sunset (18:00) visibly cross the 12.87 km curved ocean horizon!
-	float massifs =
-		0.98f * TerrainGauss(wx + 235.0f, wz + 435.0f, 58.0f, 160.0f) +
-		0.96f * TerrainGauss(wx - 232.0f, wz + 440.0f, 58.0f, 160.0f) +
-		0.90f * TerrainGauss(wx + 430.0f, wz + 480.0f, 82.0f, 185.0f) +
-		0.90f * TerrainGauss(wx - 435.0f, wz + 475.0f, 82.0f, 185.0f) +
-		0.58f * TerrainGauss(wx + 6.0f,   wz + 475.0f, 40.0f, 125.0f);
-	if (std::abs(wx) > 520.0f) {
-		const float wrap_x = std::fmod(wx + 520.0f, 1040.0f);
-		const float wx_p = ((wrap_x < 0.0f) ? (wrap_x + 1040.0f) : wrap_x) - 520.0f;
-		massifs += 0.80f * TerrainGauss(wx_p, wz + 495.0f, 120.0f, 185.0f);
-	}
-	const float peak_mask = std::min(1.0f, massifs);
+	// Regional landform weights: plains, rolling hills, terraced plateaus/mesas, alpine mountain chains.
+	const double reg_hill = Fbm2D(wx * 0.0019 + 41.0, wz * 0.0022 + 12.0, s_lo, s_hi, 0x51u, 2);
+	const double reg_plat = Fbm2D(wx * 0.0021 + 73.0, wz * 0.0021 + 29.0, s_lo, s_hi, 0x57u, 3);
+	const double reg_mtn  = Fbm2D(wx * 0.0015 + 17.0, wz * 0.0016 + 61.0, s_lo, s_hi, 0x5Du, 2);
 
-	const float foot = 26.0f * Fbm2(wx * 0.0085f + sd * 1.3f + 11.0f, wz * 0.0085f + 23.0f, 3) * SmoothStep(45.0f, 210.0f, depth_t) * coast_falloff;
-	const float alpine = 118.0f * (0.45f + 0.55f * Ridge2(wx * 0.0052f + sd * 1.9f + 5.0f, wz * 0.0052f + 17.0f, 4)) * peak_mask * coast_falloff;
-	const float detail = 9.0f * (Ridge2(wx * 0.0185f + sd * 2.3f + 31.0f, wz * 0.0185f + 13.0f, 2) - 0.45f) * peak_mask * coast_falloff;
-	// Gentle pass carving along sunrise/sunset coastal straits so the horizon opens onto water.
-	const float strait_low = (1.0f - peak_mask) * SmoothStep(120.0f, 340.0f, depth_t) * 8.0f;
+	// 1. Rolling hills (mid-ground).
+	const double hill_n = Fbm2D(wx * 0.0068 + 11.0, wz * 0.0068 + 23.0, s_lo, s_hi, 0x61u, 3);
+	const double hill_env = SmoothStepD(50.0, 220.0, depth_t) * coast_falloff * (1.0 - 0.55 * bay_open);
+	const double hills = (10.0 + 30.0 * SmoothStepD(0.28, 0.72, reg_hill)) * (hill_n * hill_n * 1.35) * hill_env;
 
-	float h = base_h + foot * (0.35f + 0.65f * peak_mask) + alpine + detail - strait_low;
-	h = Mix(sea_y - 10.0f, h, coast_falloff);
-	return Mix(surface_y, h, land_start);
+	// 2. Terraced plateaus / mesas (flat elevated top, steep escarpment walls).
+	const double p_raw = SmoothStepD(0.52, 0.74, reg_plat) * SmoothStepD(110.0, 290.0, depth_t) * coast_falloff * (1.0 - 0.75 * bay_open);
+	const double p_wall = SmoothStepD(0.14, 0.38, p_raw);
+	const double p_bench = SmoothStepD(0.66, 0.84, p_raw);
+	const double plateau = (36.0 * p_wall + 16.0 * p_bench) * (0.90 + 0.10 * Fbm2D(wx * 0.014, wz * 0.014, s_lo, s_hi, 0x6Bu, 2));
+
+	// 3. Two layered Voronoi mountain belts with angled ridge spurs (never wraps or repeats across X).
+	auto eval_belt = [&](double cell_w, double present_p, double z_min, double z_span,
+		double rx0, double rx_s, double rz0, double rz_s, double amp0, double amp_s,
+		uint32_t salt_base, double spur_p) {
+		const int64_t bci = static_cast<int64_t>(std::floor(wx / cell_w));
+		double acc = 0.0;
+		for (int64_t dc = -2; dc <= 2; ++dc) {
+			const int64_t ci = bci + dc;
+			if (Hash2DCoord(ci, 0, s_lo, s_hi, salt_base + 1u) >= present_p) continue;
+			const double hx   = Hash2DCoord(ci, 0, s_lo, s_hi, salt_base + 2u);
+			const double hz   = Hash2DCoord(ci, 0, s_lo, s_hi, salt_base + 3u);
+			const double hrx  = Hash2DCoord(ci, 0, s_lo, s_hi, salt_base + 4u);
+			const double hrz  = Hash2DCoord(ci, 0, s_lo, s_hi, salt_base + 5u);
+			const double hamp = Hash2DCoord(ci, 0, s_lo, s_hi, salt_base + 6u);
+			const double cx = (static_cast<double>(ci) + 0.14 + 0.72 * hx) * cell_w;
+			const double cz = -(z_min + z_span * hz);
+			const double rx = rx0 + rx_s * hrx;
+			const double rz = rz0 + rz_s * hrz;
+			const double amp = amp0 + amp_s * hamp;
+			acc += amp * TerrainGaussD(wx - cx, wz - cz, rx, rz);
+			if (Hash2DCoord(ci, 0, s_lo, s_hi, salt_base + 7u) < spur_p) {
+				const double ang = Hash2DCoord(ci, 0, s_lo, s_hi, salt_base + 8u) * 6.283185307179586;
+				const double dist_s = 55.0 + 55.0 * Hash2DCoord(ci, 0, s_lo, s_hi, salt_base + 9u);
+				const double sdx = std::cos(ang) * dist_s;
+				const double sdz = std::sin(ang) * dist_s * 0.75;
+				acc += (0.68 * amp) * TerrainGaussD(wx - (cx + sdx), wz - (cz + sdz), rx * 0.74, rz * 0.76);
+				if (Hash2DCoord(ci, 0, s_lo, s_hi, salt_base + 10u) < 0.55) {
+					acc += (0.50 * amp) * TerrainGaussD(wx - (cx - sdx * 0.9), wz - (cz - sdz * 0.8), rx * 0.68, rz * 0.72);
+				}
+			}
+		}
+		return acc;
+	};
+
+	const double belt_mid = eval_belt(250.0, 0.74, 340.0, 260.0, 46.0, 32.0, 105.0, 50.0, 0.36, 0.44, 0xA00u, 0.55);
+	const double belt_far = eval_belt(230.0, 0.84, 620.0, 380.0, 56.0, 40.0, 145.0, 70.0, 0.62, 0.48, 0xB00u, 0.72);
+	const double ridge_chain = Ridge2D(wx * 0.0028 + 5.0, wz * 0.0028 + 17.0, s_lo, s_hi, 0x83u, 4);
+	const double ridge_fine  = Ridge2D(wx * 0.0115 + 31.0, wz * 0.0115 + 13.0, s_lo, s_hi, 0x97u, 2);
+	const double bay_suppress = 1.0 - 0.76 * bay_open;
+	const double chain_mask = SmoothStepD(0.46, 0.82, reg_mtn) * SmoothStepD(200.0, 540.0, depth_t) * bay_suppress;
+	const double peak_mask = std::min(1.25, (belt_mid + belt_far) * (0.40 + 0.60 * bay_suppress) + 0.55 * chain_mask);
+
+	const double alpine = 128.0 * (0.34 + 0.66 * ridge_chain) * std::pow(peak_mask, 1.10) * coast_falloff;
+	const double detail = 11.0 * (ridge_fine - 0.42) * std::min(1.0, peak_mask) * coast_falloff;
+	const double strait_low = (1.0 - std::min(1.0, peak_mask)) * bay_open * SmoothStepD(160.0, 480.0, depth_t) * 10.0;
+
+	double h = base_h + hills + plateau + alpine + detail - strait_low;
+	h = (sea_y - 12.0) + (h - (sea_y - 12.0)) * coast_falloff;
+	return static_cast<float>(surface_y + (h - surface_y) * land_start);
 }
 
 Vec3f ShadeCurvedOcean(const SkyState& s, const Vec3f& o, const Vec3f& d, const Vec3f& p, float dist, bool curved) {
@@ -739,8 +832,15 @@ Vec3f ComputeSunPosition(float surface_y, float hours) {
 	return Vec3f(ComputeSunPositionD(surface_y, hours));
 }
 
-float TerrainHeight(const SkyState& s, float x, float z) {
-	return EvalTerrainHeightRaw(s.surface_y, s.ground_far_z, s.seed, x, z);
+float CloudSeedFromWorldSeed(uint64_t world_seed) {
+	const uint32_t lo = static_cast<uint32_t>(world_seed);
+	const uint32_t hi = static_cast<uint32_t>(world_seed >> 32);
+	const uint32_t h = Pcg(lo ^ Pcg(hi + 0x9E3779B9u));
+	return static_cast<float>(h & 0x00FFFFFFu) * (1024.0f / 16777216.0f);
+}
+
+float TerrainHeight(const SkyState& s, double x, double z) {
+	return EvalTerrainHeightRaw(static_cast<double>(s.surface_y), static_cast<double>(s.ground_far_z), s.terrain_seed, x, z);
 }
 
 bool IntersectCurvedOcean(const SkyState& s, const Vec3f& o, const Vec3f& d, float max_t, float& out_t, bool& out_curved) {
@@ -874,7 +974,7 @@ bool SunReaches(const SkyState& s, const Vec3f& p) {
 }
 
 Vec3f ApplyAerialHaze(const SkyState& s, const Vec3f& col, float dist) {
-	const float fog = 1.0f - std::exp(-dist * 0.00095f);
+	const float fog = 1.0f - std::exp(-dist * 0.00072f);
 	return Mix(col, s.horizon, fog);
 }
 

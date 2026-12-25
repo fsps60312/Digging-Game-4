@@ -439,12 +439,12 @@ bool SkySunReaches(in vec3 p) {
 }
 
 vec3 SkyApplyAerialHaze(in vec3 col, in float dist) {
-	float fog = 1.0f - exp(-dist * 0.00095f);
+	float fog = 1.0f - exp(-dist * 0.00072f);
 	return mix(col, u_sky_horizon, fog);
 }
 
 const float SKY_SEA_LEVEL_OFFSET    = -4.0f;
-const float SKY_TERRAIN_FAR_Z       = -1050.0f;
+const float SKY_TERRAIN_FAR_Z       = -1550.0f;
 const float SKY_OCEAN_CYL_RADIUS    = 6371000.0f;
 const float SKY_SUN_SCALE_TO_GPU    = 100.0f / 7177528027.0f;
 

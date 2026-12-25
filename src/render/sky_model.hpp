@@ -47,7 +47,8 @@ struct SkyState {
 	float surface_y = -24.0f;            // top of the surface row / flat station shelf height
 	float slab_back_z = -2.5f;           // back face of the 2.5D block slab
 	float ground_far_z = -36.0f;         // flat shelf ends where the real 3D terrain begins
-	float seed = 42.17f;                 // fixed deterministic seed for 3D terrain generation
+	float seed = 42.17f;                 // float32-safe cloud/sky drift seed derived from terrain_seed
+	uint64_t terrain_seed = 0x20261223CAFEBABEULL; // save-ready 64-bit world seed for arbitrary-X terrain
 	Vec3i soil_texture{ -1, -1, -1 };    // atlas info (w, h, offset) for the soil back wall
 
 	// Cute 3D Celestial Sun (real 1 AU concentric orbit behind the 6,371 km ocean cylinder).
@@ -158,9 +159,10 @@ namespace sky {
 //     and horizon dip physically consistent for all horizontal world coordinates x in (-inf, +inf).
 //   - No analytic ground/wall or raymarched terrain: FarLandscapeMesh emits genuine 3D triangles.
 //   - Only the 6,371 km curved ocean cylinder + 1 AU Cute Sun / sky dome live in the miss shader.
-inline constexpr float  kFixedTerrainSeed     = 42.17f;
-inline constexpr float  kSeaLevelOffset       = -4.0f;
-inline constexpr float  kTerrainFarZ          = -1050.0f;
+inline constexpr uint64_t kDefaultTerrainSeed   = 0x20261223CAFEBABEULL;
+inline constexpr float    kFixedTerrainSeed     = 42.17f;
+inline constexpr float    kSeaLevelOffset       = -4.0f;
+inline constexpr float  kTerrainFarZ          = -1550.0f;
 inline constexpr float  kOceanCylinderRadius  = 6371000.0f;
 inline constexpr double kSunAltitudeMeters    = 149600000000.0;
 inline constexpr double kSunOrbitRadiusMeters = static_cast<double>(kOceanCylinderRadius) + kSunAltitudeMeters;
@@ -179,8 +181,11 @@ Vec3d ComputeSunPositionD(float surface_y, float hours);
 // Convenience float wrapper (prefer ComputeSunPositionD for exact direction math at 1 AU).
 Vec3f ComputeSunPosition(float surface_y, float hours);
 
-// Deterministic continuous 3D background terrain heightfield h(x, z).
-float TerrainHeight(const SkyState& s, float x, float z);
+// Maps a 64-bit world seed to a float32-safe sky/cloud drift seed in [0, 1024).
+float CloudSeedFromWorldSeed(uint64_t world_seed);
+
+// Deterministic arbitrary-X, non-repeating 3D background terrain heightfield h(x, z).
+float TerrainHeight(const SkyState& s, double x, double z);
 
 // Analytically-cancelled intersection with the horizontal Earth-radius cylindrical ocean.
 bool IntersectCurvedOcean(const SkyState& s, const Vec3f& o, const Vec3f& d, float max_t, float& out_t, bool& out_curved);

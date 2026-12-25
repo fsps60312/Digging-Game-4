@@ -28,7 +28,20 @@ async function bootDiggingGame4(defaultAssetBases) {
   const customBase = params.get("assets") || window.DG4_ASSET_BASE_URL;
   const assetBases = customBase ? [customBase] : defaultAssetBases;
 
-  const world = new World();
+  let startupSeed = 0x20261223CAFEBABEn;
+  const seedParam = params.get("seed");
+  if (seedParam) {
+    try { startupSeed = BigInt(seedParam); } catch (e) { /* ignore invalid seed */ }
+  } else if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+    const arr = new Uint32Array(2);
+    crypto.getRandomValues(arr);
+    startupSeed = (BigInt(arr[0]) << 32n) | BigInt(arr[1]);
+  } else {
+    startupSeed = (BigInt(Date.now()) << 20n) ^ BigInt(Math.floor(Math.random() * 0xFFFFFFFF));
+  }
+  if (startupSeed === 0n) startupSeed = 0x20261223CAFEBABEn;
+
+  const world = new World(startupSeed);
   const loader = new AssetLoader(assetBases, 6);
   let renderer = null;
   let webgpuSupported = !!navigator.gpu;

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <random>
 
 namespace dg4 {
 
@@ -70,6 +71,20 @@ int GameApp::Run(const AppConfig& config) {
 		return 1;
 	}
 	renderer_.Bvh().enable_sbvh = config.enable_sbvh;
+
+	uint64_t startup_seed = config.world_seed;
+	if (!config.has_explicit_seed) {
+		std::random_device rd;
+		const uint64_t r0 = static_cast<uint64_t>(rd());
+		const uint64_t r1 = static_cast<uint64_t>(rd());
+		const uint64_t t_ns = static_cast<uint64_t>(
+			std::chrono::high_resolution_clock::now().time_since_epoch().count());
+		startup_seed = ((r0 << 32) ^ r1) ^ (t_ns * 0x9E3779B97F4A7C15ULL);
+		if (startup_seed == 0) startup_seed = sky::kDefaultTerrainSeed;
+	}
+	world_.ResetSimulation(startup_seed);
+	DG4_LOG_INFO("WORLD", "World seed = ", world_.WorldSeed(),
+		(config.has_explicit_seed ? " (explicit --seed)" : " (random startup seed)"));
 
 	world_.InitRenderResources(scene_, config.asset_dir);
 

@@ -197,9 +197,10 @@ void TestSkyAndLandscape() {
 	//   - CpuRaytracer hits recessed brown soil back wall triangles directly via BVH4
 	RenderScene mesh_scene;
 	FarLandscapeMesh landscape;
-	landscape.Init(mesh_scene, noon.surface_y, noon.slab_back_z, noon.ground_far_z, sky::kFixedTerrainSeed, Vec3i(-1, -1, -1));
+	landscape.Init(mesh_scene, noon.surface_y, noon.slab_back_z, noon.ground_far_z, sky::kDefaultTerrainSeed, Vec3i(-1, -1, -1));
 	EXPECT_TRUE(landscape.IsInitialized());
 	EXPECT_TRUE(landscape.TotalTerrainTriangleCount() > 500u);
+	const size_t initial_atlas_size = mesh_scene.TexturePixels().size();
 	const double sea_y0 = static_cast<double>(noon.surface_y + sky::kSeaLevelOffset);
 	for (size_t ci = 0; ci < landscape.ChunkCount(); ++ci) {
 		for (const Triangle& t : landscape.ChunkTriangles(ci)) {
@@ -242,13 +243,63 @@ void TestSkyAndLandscape() {
 	mesh_scene.BeginFrame();
 	mesh_scene.Camera().position = Vec3d(0.0, -45.0, 20.0);
 	mesh_scene.Camera().direction = Vec3d(0.0, 0.0, -1.0);
-	landscape.EmitVisible(mesh_scene.Triangles(), XYBounds{ -40.0, 40.0, -70.0, -10.0 }, mesh_scene.Camera());
+	landscape.EmitVisible(mesh_scene, mesh_scene.Triangles(), XYBounds{ -40.0, 40.0, -70.0, -10.0 }, mesh_scene.Camera());
 	mesh_scene.AddLight({ Vec3d(0.0, -45.0, 10.0), 400.0 });
 	sky::UpdateTimeOfDay(mesh_scene.Sky(), 12.0f);
 	rt.Render(mesh_scene, ropts, rgba_wall);
 	const size_t mid_px = (18u * 48u + 24u) * 4u;
 	EXPECT_TRUE(rgba_wall[mid_px + 0] > rgba_wall[mid_px + 2] + 10);
 	EXPECT_TRUE(rgba_wall[mid_px + 0] > 20);
+
+	// Arbitrary-X non-repeating terrain streaming, LRU eviction round-trip determinism & fixed GPU atlas size
+	{
+		std::vector<Triangle> origin_tris;
+		CameraState cam0;
+		cam0.position = Vec3d(0.0, 10.0, 42.0);
+		cam0.direction = Vec3d(0.0, 0.0, -1.0);
+		landscape.EmitVisible(mesh_scene, origin_tris, XYBounds{ -40.0, 40.0, -10.0, 40.0 }, cam0);
+		EXPECT_TRUE(!origin_tris.empty());
+
+		// Stream far-off coordinates (including x = -1255, -50000, +123456) and force full LRU eviction
+		for (double cx : { -1255.0, -10000.0, -12000.0, -14000.0, -16000.0, -18000.0, -20000.0, -50000.0, 123456.0 }) {
+			std::vector<Triangle> far_tris;
+			CameraState cf;
+			cf.position = Vec3d(cx, 10.0, 42.0);
+			cf.direction = Vec3d(0.0, 0.0, -1.0);
+			landscape.EmitVisible(mesh_scene, far_tris, XYBounds{ cx - 40.0, cx + 40.0, -10.0, 40.0 }, cf);
+			EXPECT_TRUE(!far_tris.empty());
+			bool covers_x = false;
+			for (const Triangle& t : far_tris) {
+				if (t.v[0].x >= cx - 250.0 && t.v[0].x <= cx + 250.0) { covers_x = true; }
+				for (int k = 0; k < 3; ++k) {
+					const double sea_z = sea_y0 - (t.v[k].z * t.v[k].z) / (2.0 * static_cast<double>(sky::kOceanCylinderRadius));
+					EXPECT_TRUE(t.v[k].y >= sea_z - 1e-2);
+					EXPECT_TRUE(std::isfinite(t.v[k].x) && std::isfinite(t.v[k].y) && std::isfinite(t.v[k].z));
+				}
+			}
+			EXPECT_TRUE(covers_x);
+		}
+		// Static GPU texture atlas MUST NOT grow across arbitrary-X streaming
+		EXPECT_TRUE(mesh_scene.TexturePixels().size() == initial_atlas_size);
+		EXPECT_TRUE(landscape.OccupiedChunkCount() <= FarLandscapeMesh::kMaxChunkSlots);
+
+		// Returning to x = 0 after full eviction must regenerate bit-for-bit identical terrain geometry & normals
+		std::vector<Triangle> return_tris;
+		landscape.EmitVisible(mesh_scene, return_tris, XYBounds{ -40.0, 40.0, -10.0, 40.0 }, cam0);
+		EXPECT_TRUE(return_tris.size() == origin_tris.size());
+		if (return_tris.size() == origin_tris.size()) {
+			for (size_t i = 0; i < origin_tris.size(); ++i) {
+				for (int k = 0; k < 3; ++k) {
+					EXPECT_NEAR(return_tris[i].v[k].x, origin_tris[i].v[k].x, 1e-9);
+					EXPECT_NEAR(return_tris[i].v[k].y, origin_tris[i].v[k].y, 1e-9);
+					EXPECT_NEAR(return_tris[i].v[k].z, origin_tris[i].v[k].z, 1e-9);
+					EXPECT_NEAR(return_tris[i].n[k].x, origin_tris[i].n[k].x, 1e-6);
+					EXPECT_NEAR(return_tris[i].n[k].y, origin_tris[i].n[k].y, 1e-6);
+					EXPECT_NEAR(return_tris[i].n[k].z, origin_tris[i].n[k].z, 1e-6);
+				}
+			}
+		}
+	}
 
 	// Real planetary scale invariants:
 	//   - Horizontal ocean cylinder R = 6,371 km (axis parallel to X, constant across X)
@@ -279,30 +330,62 @@ void TestSkyAndLandscape() {
 		EXPECT_NEAR(u_mid.x, 0.0, 1e-4);
 	}
 
-	// Real 3D background terrain invariants: seamless shelf join, deterministic seed, peaks & coastal bays
+	// Real 3D background terrain invariants: seamless shelf join, deterministic 64-bit seed, non-repetition & bays
 	{
 		SkyState ts;
 		ts.enabled = true;
 		ts.surface_y = -24.0f;
 		ts.ground_far_z = -36.0f;
-		ts.seed = sky::kFixedTerrainSeed;
+		ts.terrain_seed = sky::kDefaultTerrainSeed;
 		const float sea_y = ts.surface_y + sky::kSeaLevelOffset;
-		for (float x : { -300.0f, -146.0f, 0.0f, 146.0f, 300.0f }) {
+		for (double x : { -50000.0, -1255.0, -300.0, 0.0, 300.0, 123456.0 }) {
 			EXPECT_NEAR(sky::TerrainHeight(ts, x, ts.ground_far_z), ts.surface_y, 1e-3);
 		}
 		// Deterministic with fixed seed
-		EXPECT_NEAR(sky::TerrainHeight(ts, 92.0f, -420.0f), sky::TerrainHeight(ts, 92.0f, -420.0f), 1e-6);
-		// Genuine 3D massif height vs coastal ocean falloff at z = kTerrainFarZ
-		float max_peak = -1e9f;
-		for (float z = -220.0f; z >= -760.0f; z -= 40.0f) {
-			for (float x = -280.0f; x <= 280.0f; x += 25.0f) {
-				max_peak = std::max(max_peak, sky::TerrainHeight(ts, x, z));
+		EXPECT_NEAR(sky::TerrainHeight(ts, 92.0, -420.0), sky::TerrainHeight(ts, 92.0, -420.0), 1e-6);
+
+		// Non-repetition across arbitrary X (zero periodic wrapping at 1040 m / 2080 m / large X)
+		// Sample a +-336 m window (>2 massif cells) so open coastal bays at x_a & x_b never false-positive.
+		auto profile_diff = [&](double x_a, double x_b) {
+			double sum = 0.0;
+			for (int i = -12; i <= 12; ++i) {
+				const double dx = static_cast<double>(i) * 28.0;
+				sum += std::abs(sky::TerrainHeight(ts, x_a + dx, -430.0) - sky::TerrainHeight(ts, x_b + dx, -430.0));
+			}
+			return sum;
+		};
+		EXPECT_TRUE(profile_diff(0.0, 1040.0) > 25.0);
+		EXPECT_TRUE(profile_diff(0.0, 2080.0) > 25.0);
+		EXPECT_TRUE(profile_diff(0.0, -1255.0) > 25.0);
+		EXPECT_TRUE(profile_diff(0.0, 50000.0) > 25.0);
+
+		// Different startup seed produces distinct terrain at the same (x, z)
+		SkyState ts_alt = ts;
+		ts_alt.terrain_seed = 0xDEADBEEFCAFE1234ULL;
+		double seed_diff = 0.0;
+		for (double x = -300.0; x <= 300.0; x += 60.0) {
+			seed_diff += std::abs(sky::TerrainHeight(ts, x, -430.0) - sky::TerrainHeight(ts_alt, x, -430.0));
+		}
+		EXPECT_TRUE(seed_diff > 25.0);
+
+		// Genuine 3D landform diversity across x in [-1200, +1200]: alpine peaks, plateaus/hills, plains/beaches & open ocean
+		bool has_alpine = false, has_mid = false, has_low_coast = false, has_ocean = false;
+		for (double z = -120.0; z >= -1400.0; z -= 60.0) {
+			for (double x = -1200.0; x <= 1200.0; x += 60.0) {
+				const float h = sky::TerrainHeight(ts, x, z);
+				if (h > ts.surface_y + 75.0f) has_alpine = true;
+				if (h >= ts.surface_y + 20.0f && h <= ts.surface_y + 55.0f) has_mid = true;
+				if (h >= sea_y && h <= ts.surface_y + 8.0f) has_low_coast = true;
+				if (h < sea_y) has_ocean = true;
 			}
 		}
-		EXPECT_TRUE(max_peak > ts.surface_y + 60.0f);
-		EXPECT_TRUE(sky::TerrainHeight(ts, -117.0f, sky::kTerrainFarZ) < sea_y);
-		EXPECT_TRUE(sky::TerrainHeight(ts,    0.0f, sky::kTerrainFarZ) < sea_y);
-		EXPECT_TRUE(sky::TerrainHeight(ts,  117.0f, sky::kTerrainFarZ) < sea_y);
+		EXPECT_TRUE(has_alpine);
+		EXPECT_TRUE(has_mid);
+		EXPECT_TRUE(has_low_coast);
+		EXPECT_TRUE(has_ocean);
+		EXPECT_TRUE(sky::TerrainHeight(ts, -117.0, sky::kTerrainFarZ) < sea_y);
+		EXPECT_TRUE(sky::TerrainHeight(ts,    0.0, sky::kTerrainFarZ) < sea_y);
+		EXPECT_TRUE(sky::TerrainHeight(ts,  117.0, sky::kTerrainFarZ) < sea_y);
 
 		// Horizontal cylinder invariance across X (-50 km, 0, +50 km): identical horizon dip & distance!
 		const float dip_test = -0.0028f; // ~-0.16 deg (below 12.87 km ground horizon -0.1157 deg)

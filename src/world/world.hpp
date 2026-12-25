@@ -48,6 +48,7 @@ public:
 
 	const WorldEvents& LastFrameEvents() const { return last_frame_events_; }
 	Rng& Random() { return rng_; }
+	uint64_t WorldSeed() const { return world_seed_; }
 
 	// Day / night & procedural sky controls
 	double TimeOfDay() const { return time_of_day_; }
@@ -79,6 +80,7 @@ private:
 	double time_of_day_ = 15.0;             // hours [0, 24); starts in warm afternoon light
 	double day_cycle_speed_ = 24.0 / 240.0; // full 24h cycle every 4 minutes
 	double cloud_time_ = 0.0;
+	uint64_t world_seed_ = sky::kDefaultTerrainSeed;
 	float landscape_seed_ = 0.0f;
 	Vec3i soil_texture_{ -1, -1, -1 };
 	CuteSunController cute_sun_{};

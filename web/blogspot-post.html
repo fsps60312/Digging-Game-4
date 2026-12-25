@@ -3129,57 +3129,89 @@ class CameraController {
   }
 }
 class FarLandscapeMesh {
-  constructor(mtlMgr, surfaceY = -24.0, slabBackZ = -2.5, groundFarZ = -36.0, seed = 42.17) {
+  constructor(mtlMgr, surfaceY = -24.0, slabBackZ = -2.5, groundFarZ = -36.0, worldSeed = 0x20261223CAFEBABEn) {
     this.surfaceY = surfaceY;
     this.slabBackZ = slabBackZ;
     this.groundFarZ = groundFarZ;
-    this.seed = seed;
-    this.terrainFarZ = -1050.0;
+    this.terrainFarZ = -1550.0;
     this.seaY0 = surfaceY - 4.0;
     this.earthR = 6371000.0;
-    this.halfX = 920.0;
-    this.chunks = [];
+    this.chunkWidth = 230.0;
+    this.maxCachedChunks = 28;
+    this.maxViewHalfX = 1600.0;
+    this.frameCounter = 1;
+    this.chunkCache = new Map();
+    this.setSeed(worldSeed);
     const solid = (name, diff, spec = 0.04, exp = 8.0) => mtlMgr.register(name, {
       ambient: v3Scale(diff, 0.52), diffuse: diff, specular: [spec, spec, spec], specular_exp: exp, tex_id: -1, alpha: 1.0
     });
     this.mFoam      = solid("far_foam",      [0.90, 0.95, 0.99], 0.08, 12);
-    this.mShore     = solid("far_shore",     [0.44, 0.38, 0.27], 0.03, 6);
+    this.mBeach     = solid("far_beach",     [0.74, 0.66, 0.48], 0.03, 6);
+    this.mShore     = solid("far_shore",     [0.32, 0.30, 0.31], 0.03, 6);
+    this.mCliff     = solid("far_cliff",     [0.46, 0.39, 0.32], 0.04, 8);
+    this.mSteppe    = solid("far_steppe",    [0.30, 0.42, 0.18], 0.03, 6);
     this.mSoilEdge  = solid("far_soil_edge", [0.38, 0.27, 0.16], 0.02, 6);
     this.mMeadow    = solid("far_meadow",    [0.24, 0.40, 0.14], 0.03, 6);
     this.mMeadowAlt = solid("far_meadow_a",  [0.33, 0.44, 0.17], 0.03, 6);
-    this.mForest    = solid("far_forest",    [0.15, 0.29, 0.15], 0.03, 6);
-    this.mGranite   = solid("far_granite",   [0.36, 0.35, 0.40], 0.05, 10);
-    this.mGraniteHi = solid("far_granite_h", [0.50, 0.47, 0.45], 0.05, 10);
-    this.mSnow      = solid("far_snow",      [0.94, 0.96, 1.00], 0.08, 16);
+    this.mForest    = solid("far_forest",    [0.14, 0.29, 0.15], 0.03, 6);
+    this.mGranite   = solid("far_granite",   [0.35, 0.35, 0.40], 0.05, 10);
+    this.mGraniteHi = solid("far_granite_h", [0.51, 0.48, 0.47], 0.05, 10);
+    this.mSnow      = solid("far_snow",      [0.95, 0.97, 1.00], 0.08, 16);
     this.mSoilWall  = mtlMgr.register("far_soil_wall", {
       ambient: [0.5, 0.5, 0.5], diffuse: [0.52, 0.52, 0.52], specular: [0.02, 0.02, 0.02], specular_exp: 6.0, tex_id: 0, alpha: 1.0
     });
-    this.build();
+    this.zs = [this.slabBackZ, this.slabBackZ - 2.0, -14.0, this.groundFarZ];
+    const tRows = 40;
+    for (let r = 1; r <= tRows; r++) {
+      const tv = r / tRows;
+      this.zs.push(this.groundFarZ + (this.terrainFarZ - this.groundFarZ) * (0.35 * tv + 0.65 * tv * tv));
+    }
+    for (let ix = -4; ix <= 3; ix++) this.ensureChunk(ix);
   }
-  static hash2(x, y) {
-    const h = skyPcg32((x | 0) ^ skyPcg32(((y | 0) + 0x9E3779B9) >>> 0));
+  setSeed(worldSeed) {
+    const s = BigInt(worldSeed) ^ 0x81F33556F40E429Dn;
+    this.worldSeed = BigInt(worldSeed);
+    this.seedLo = Number(s & 0xFFFFFFFFn) >>> 0;
+    this.seedHi = Number((s >> 32n) & 0xFFFFFFFFn) >>> 0;
+    this.chunkCache.clear();
+  }
+  static hash2D(ix, iy, sLo, sHi, salt) {
+    const ixLo = (ix | 0) >>> 0;
+    const ixHi = (Math.floor(ix / 4294967296.0) | 0) >>> 0;
+    const iyLo = (iy | 0) >>> 0;
+    const iyHi = (Math.floor(iy / 4294967296.0) | 0) >>> 0;
+    let h = skyPcg32((ixLo ^ (salt >>> 0)) >>> 0);
+    h = skyPcg32((h ^ ixHi) >>> 0);
+    h = skyPcg32((h ^ ((iyLo + 0x9E3779B9) >>> 0)) >>> 0);
+    h = skyPcg32((h ^ iyHi) >>> 0);
+    h = skyPcg32((h ^ sLo) >>> 0);
+    h = skyPcg32((h ^ sHi) >>> 0);
     return h / 4294967296.0;
   }
-  static noise2(x, y) {
+  static noise2D(x, y, sLo, sHi, salt) {
     const ix = Math.floor(x), iy = Math.floor(y);
     const fx = x - ix, fy = y - iy;
     const ux = fx * fx * (3.0 - 2.0 * fx), uy = fy * fy * (3.0 - 2.0 * fy);
-    const a = FarLandscapeMesh.hash2(ix, iy), b = FarLandscapeMesh.hash2(ix + 1, iy);
-    const c = FarLandscapeMesh.hash2(ix, iy + 1), d = FarLandscapeMesh.hash2(ix + 1, iy + 1);
-    return (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uy;
+    const a = FarLandscapeMesh.hash2D(ix, iy, sLo, sHi, salt);
+    const b = FarLandscapeMesh.hash2D(ix + 1, iy, sLo, sHi, salt);
+    const c = FarLandscapeMesh.hash2D(ix, iy + 1, sLo, sHi, salt);
+    const d = FarLandscapeMesh.hash2D(ix + 1, iy + 1, sLo, sHi, salt);
+    const ab = a + (b - a) * ux;
+    const cd = c + (d - c) * ux;
+    return ab + (cd - ab) * uy;
   }
-  static fbm2(x, y, oct) {
+  static fbm2D(x, y, sLo, sHi, salt, oct) {
     let s = 0, a = 0.5, norm = 0;
     for (let o = 0; o < oct; o++) {
-      s += a * FarLandscapeMesh.noise2(x, y); norm += a;
+      s += a * FarLandscapeMesh.noise2D(x, y, sLo, sHi, (salt + o * 0x1003) >>> 0); norm += a;
       x = x * 2.02 + 13.7; y = y * 2.02 + 7.3; a *= 0.5;
     }
     return s / norm;
   }
-  static ridge2(x, y, oct) {
+  static ridge2D(x, y, sLo, sHi, salt, oct) {
     let s = 0, a = 0.5, norm = 0;
     for (let o = 0; o < oct; o++) {
-      const r = 1.0 - Math.abs(FarLandscapeMesh.noise2(x, y) * 2.0 - 1.0);
+      const r = 1.0 - Math.abs(FarLandscapeMesh.noise2D(x, y, sLo, sHi, (salt + o * 0x2017) >>> 0) * 2.0 - 1.0);
       s += a * r * r; norm += a;
       const nx = x * 1.95 - y * 0.45 + 11.3, ny = x * 0.45 + y * 1.95 + 5.7;
       x = nx; y = ny; a *= 0.5;
@@ -3191,50 +3223,92 @@ class FarLandscapeMesh {
     return Math.exp(-(u * u + v * v));
   }
   evalHeight(x, z) {
-    const sd = this.seed, sy = this.surfaceY, seaY = this.seaY0;
+    const sy = this.surfaceY, seaY = this.seaY0, sLo = this.seedLo, sHi = this.seedHi;
     const dt = Math.max(this.groundFarZ - z, 0.0);
-    const ls = smoothStep(0.0, 50.0, dt);
+    const ls = smoothStep(0.0, 55.0, dt);
     if (ls <= 0.0) return sy;
-    const wx = x + 62.0 * (FarLandscapeMesh.fbm2(x * 0.0032 + sd * 0.7 + 3.1, z * 0.0032 + 7.4, 2) - 0.5);
-    const wz = z + 62.0 * (FarLandscapeMesh.fbm2(x * 0.0032 + sd * 1.1 + 19.7, z * 0.0032 + 2.3, 2) - 0.5);
-    const cn = (FarLandscapeMesh.fbm2(wx * 0.0036 + sd + 13.0, wz * 0.0036 + 9.0, 3) - 0.5) * 190.0;
-    const cf = 1.0 - smoothStep(430.0, 790.0, dt + cn);
-    const mf = smoothStep(180.0, 560.0, dt + cn * 0.65);
-    const baseH = sy + (seaY - 10.0 - sy) * mf;
-    let massifs =
-      0.98 * FarLandscapeMesh.gauss(wx + 235.0, wz + 435.0, 58.0, 160.0) +
-      0.96 * FarLandscapeMesh.gauss(wx - 232.0, wz + 440.0, 58.0, 160.0) +
-      0.90 * FarLandscapeMesh.gauss(wx + 430.0, wz + 480.0, 82.0, 185.0) +
-      0.90 * FarLandscapeMesh.gauss(wx - 435.0, wz + 475.0, 82.0, 185.0) +
-      0.58 * FarLandscapeMesh.gauss(wx + 6.0,   wz + 475.0, 40.0, 125.0);
-    if (Math.abs(wx) > 520.0) {
-      let wxp = (wx + 520.0) % 1040.0;
-      if (wxp < 0) wxp += 1040.0;
-      massifs += 0.80 * FarLandscapeMesh.gauss(wxp - 520.0, wz + 495.0, 120.0, 185.0);
-    }
-    const pm = Math.min(1.0, massifs);
-    const ft = 26.0 * FarLandscapeMesh.fbm2(wx * 0.0085 + sd * 1.3 + 11.0, wz * 0.0085 + 23.0, 3) * smoothStep(45.0, 210.0, dt) * cf;
-    const al = 118.0 * (0.45 + 0.55 * FarLandscapeMesh.ridge2(wx * 0.0052 + sd * 1.9 + 5.0, wz * 0.0052 + 17.0, 4)) * pm * cf;
-    const rd = 9.0 * (FarLandscapeMesh.ridge2(wx * 0.0185 + sd * 2.3 + 31.0, wz * 0.0185 + 13.0, 2) - 0.45) * pm * cf;
-    const sl = (1.0 - pm) * smoothStep(120.0, 340.0, dt) * 8.0;
-    const rawH = baseH + ft * (0.35 + 0.65 * pm) + al + rd - sl;
-    const h = (seaY - 10.0) + (rawH - (seaY - 10.0)) * cf;
+    const wx = x + 78.0 * (FarLandscapeMesh.fbm2D(x * 0.0024 + 3.1, z * 0.0024 + 7.4, sLo, sHi, 0x11, 2) - 0.5);
+    const wz = z + 78.0 * (FarLandscapeMesh.fbm2D(x * 0.0024 + 19.7, z * 0.0024 + 2.3, sLo, sHi, 0x29, 2) - 0.5);
+    const bayMacro = FarLandscapeMesh.fbm2D(wx * 0.0014 + 5.2, wz * 0.0012 + 1.7, sLo, sHi, 0x35, 2);
+    const coveRaw = FarLandscapeMesh.fbm2D(wx * 0.00095 + 91.3, wz * 0.00075 + 14.2, sLo, sHi, 0x3D, 2);
+    const coveInlet = smoothStep(0.68, 0.85, coveRaw);
+    const coastDet = FarLandscapeMesh.fbm2D(wx * 0.0038 + 13.0, wz * 0.0038 + 9.0, sLo, sHi, 0x43, 3);
+    const coastDist = 960.0 + (bayMacro - 0.5) * 420.0 - coveInlet * 540.0 + (coastDet - 0.5) * 180.0;
+    const cf = 1.0 - smoothStep(coastDist - 180.0, coastDist + 200.0, dt);
+    const bayOpen = Math.max(smoothStep(0.54, 0.26, bayMacro), coveInlet);
+    const plainSlope = smoothStep(Math.max(110.0, coastDist * 0.26), coastDist + 40.0, dt);
+    let baseH = sy + (seaY - 12.0 - sy) * plainSlope;
+    const beachBand = (1.0 - Math.abs(smoothStep(seaY - 2.0, seaY + 6.0, baseH) * 2.0 - 1.0)) * (0.4 + 0.6 * bayOpen);
+    baseH += beachBand * 1.8;
+    const regHill = FarLandscapeMesh.fbm2D(wx * 0.0019 + 41.0, wz * 0.0022 + 12.0, sLo, sHi, 0x51, 2);
+    const regPlat = FarLandscapeMesh.fbm2D(wx * 0.0021 + 73.0, wz * 0.0021 + 29.0, sLo, sHi, 0x57, 3);
+    const regMtn = FarLandscapeMesh.fbm2D(wx * 0.0015 + 17.0, wz * 0.0016 + 61.0, sLo, sHi, 0x5D, 2);
+    const hillN = FarLandscapeMesh.fbm2D(wx * 0.0068 + 11.0, wz * 0.0068 + 23.0, sLo, sHi, 0x61, 3);
+    const hillEnv = smoothStep(50.0, 220.0, dt) * cf * (1.0 - 0.55 * bayOpen);
+    const hills = (10.0 + 30.0 * smoothStep(0.28, 0.72, regHill)) * (hillN * hillN * 1.35) * hillEnv;
+    const pRaw = smoothStep(0.52, 0.74, regPlat) * smoothStep(110.0, 290.0, dt) * cf * (1.0 - 0.75 * bayOpen);
+    const pWall = smoothStep(0.14, 0.38, pRaw);
+    const pBench = smoothStep(0.66, 0.84, pRaw);
+    const plateau = (36.0 * pWall + 16.0 * pBench) * (0.90 + 0.10 * FarLandscapeMesh.fbm2D(wx * 0.014, wz * 0.014, sLo, sHi, 0x6B, 2));
+    const evalBelt = (cellW, presentP, zMin, zSpan, rx0, rxS, rz0, rzS, amp0, ampS, saltBase, spurP) => {
+      const bci = Math.floor(wx / cellW);
+      let acc = 0.0;
+      for (let dc = -2; dc <= 2; dc++) {
+        const ci = bci + dc;
+        if (FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 1) >= presentP) continue;
+        const hx = FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 2);
+        const hz = FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 3);
+        const hrx = FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 4);
+        const hrz = FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 5);
+        const hamp = FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 6);
+        const cx = (ci + 0.14 + 0.72 * hx) * cellW;
+        const cz = -(zMin + zSpan * hz);
+        const rx = rx0 + rxS * hrx;
+        const rz = rz0 + rzS * hrz;
+        const amp = amp0 + ampS * hamp;
+        acc += amp * FarLandscapeMesh.gauss(wx - cx, wz - cz, rx, rz);
+        if (FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 7) < spurP) {
+          const ang = FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 8) * 6.283185307179586;
+          const distS = 55.0 + 55.0 * FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 9);
+          const sdx = Math.cos(ang) * distS, sdz = Math.sin(ang) * distS * 0.75;
+          acc += (0.68 * amp) * FarLandscapeMesh.gauss(wx - (cx + sdx), wz - (cz + sdz), rx * 0.74, rz * 0.76);
+          if (FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 10) < 0.55) {
+            acc += (0.50 * amp) * FarLandscapeMesh.gauss(wx - (cx - sdx * 0.9), wz - (cz - sdz * 0.8), rx * 0.68, rz * 0.72);
+          }
+        }
+      }
+      return acc;
+    };
+    const beltMid = evalBelt(250.0, 0.74, 340.0, 260.0, 46.0, 32.0, 105.0, 50.0, 0.36, 0.44, 0xA00, 0.55);
+    const beltFar = evalBelt(230.0, 0.84, 620.0, 380.0, 56.0, 40.0, 145.0, 70.0, 0.62, 0.48, 0xB00, 0.72);
+    const ridgeChain = FarLandscapeMesh.ridge2D(wx * 0.0028 + 5.0, wz * 0.0028 + 17.0, sLo, sHi, 0x83, 4);
+    const ridgeFine = FarLandscapeMesh.ridge2D(wx * 0.0115 + 31.0, wz * 0.0115 + 13.0, sLo, sHi, 0x97, 2);
+    const baySuppress = 1.0 - 0.76 * bayOpen;
+    const chainMask = smoothStep(0.46, 0.82, regMtn) * smoothStep(200.0, 540.0, dt) * baySuppress;
+    const pm = Math.min(1.25, (beltMid + beltFar) * (0.40 + 0.60 * baySuppress) + 0.55 * chainMask);
+    const alpine = 128.0 * (0.34 + 0.66 * ridgeChain) * Math.pow(pm, 1.10) * cf;
+    const detail = 11.0 * (ridgeFine - 0.42) * Math.min(1.0, pm) * cf;
+    const straitLow = (1.0 - Math.min(1.0, pm)) * bayOpen * smoothStep(160.0, 480.0, dt) * 10.0;
+    const rawH = baseH + hills + plateau + alpine + detail - straitLow;
+    const h = (seaY - 12.0) + (rawH - (seaY - 12.0)) * cf;
     return sy + (h - sy) * ls;
   }
   pickBiomeMtl(cx, cy, cz, ny) {
     const seaY = this.seaY0 - (cz * cz) / (2.0 * this.earthR);
     if (cz > this.groundFarZ) {
       if (cz > this.slabBackZ - 1.6) return this.mSoilEdge;
-      return FarLandscapeMesh.fbm2(cx * 0.055, cz * 0.055, 2) > 0.54 ? this.mMeadowAlt : this.mMeadow;
+      return FarLandscapeMesh.fbm2D(cx * 0.055, cz * 0.055, this.seedLo, this.seedHi, 0x301, 2) > 0.54 ? this.mMeadowAlt : this.mMeadow;
     }
     const rel = cy - this.surfaceY, altSea = cy - seaY, slope = 1.0 - clamp(ny, 0.0, 1.0);
-    if (altSea < 1.35) return this.mFoam;
-    if (altSea < 4.8) return this.mShore;
-    const tn = FarLandscapeMesh.fbm2(cx * 0.045 + this.seed, cz * 0.045 + 3.0, 2);
-    const snowElev = rel + (tn - 0.5) * 20.0 + ny * 18.0 - slope * 32.0;
-    if (snowElev > 62.0 && rel > 38.0) return this.mSnow;
-    if (rel + (tn - 0.5) * 16.0 > 38.0 || slope > 0.46) return tn > 0.52 ? this.mGraniteHi : this.mGranite;
-    if (rel > 9.0 && slope < 0.54) return this.mForest;
+    if (altSea < 1.6) return this.mFoam;
+    if (altSea < 6.5) return slope < 0.24 ? this.mBeach : this.mShore;
+    const tn = FarLandscapeMesh.fbm2D(cx * 0.045, cz * 0.045 + 3.0, this.seedLo, this.seedHi, 0x401, 2);
+    const snowElev = rel + (tn - 0.5) * 18.0 + ny * 16.0 - slope * 38.0;
+    if (snowElev > 66.0 && rel > 46.0 && slope < 0.52) return this.mSnow;
+    if (rel > 18.0 && rel < 62.0 && slope < 0.16) return this.mSteppe;
+    if (rel > 10.0 && rel < 58.0 && slope > 0.34) return this.mCliff;
+    if (rel + (tn - 0.5) * 16.0 > 46.0 || slope > 0.46) return tn > 0.52 ? this.mGraniteHi : this.mGranite;
+    if (rel > 8.0 && slope < 0.52) return this.mForest;
     return tn > 0.52 ? this.mMeadowAlt : this.mMeadow;
   }
   emitClipped(dst, a, b, c) {
@@ -3274,19 +3348,26 @@ class FarLandscapeMesh {
     if (poly.length >= 3) emitTri(poly[0], poly[1], poly[2]);
     if (poly.length === 4) emitTri(poly[0], poly[2], poly[3]);
   }
-  build() {
-    const chunksX = 8, colsPerChunk = 12, totalCols = chunksX * colsPerChunk, tRows = 38;
-    const zs = [this.slabBackZ, this.slabBackZ - 2.0, -14.0, this.groundFarZ];
-    for (let r = 1; r <= tRows; r++) {
-      const tv = r / tRows;
-      zs.push(this.groundFarZ + (this.terrainFarZ - this.groundFarZ) * (0.35 * tv + 0.65 * tv * tv));
+  ensureChunk(chunkIx) {
+    const cached = this.chunkCache.get(chunkIx);
+    if (cached) {
+      cached.lastUsed = this.frameCounter;
+      return cached;
     }
-    const cols = totalCols + 1, rows = zs.length;
+    if (this.chunkCache.size >= this.maxCachedChunks) {
+      let oldestKey = null, oldestUse = Infinity;
+      for (const [k, v] of this.chunkCache.entries()) {
+        if (v.lastUsed < oldestUse) { oldestUse = v.lastUsed; oldestKey = k; }
+      }
+      if (oldestKey !== null) this.chunkCache.delete(oldestKey);
+    }
+    const colsPerChunk = 13, cols = colsPerChunk + 1, rows = this.zs.length;
+    const x0 = chunkIx * this.chunkWidth, x1 = (chunkIx + 1) * this.chunkWidth;
     const grid = new Array(cols * rows);
     for (let rz = 0; rz < rows; rz++) {
-      const z = zs[rz], seaY = this.seaY0 - (z * z) / (2.0 * this.earthR), isShelf = rz <= 3;
+      const z = this.zs[rz], seaY = this.seaY0 - (z * z) / (2.0 * this.earthR), isShelf = rz <= 3;
       for (let cx = 0; cx < cols; cx++) {
-        const x = -this.halfX + (2.0 * this.halfX) * (cx / totalCols);
+        const x = (cx === colsPerChunk) ? x1 : (x0 + (x1 - x0) * (cx / colsPerChunk));
         if (isShelf) {
           grid[rz * cols + cx] = { p: [x, this.surfaceY, z], n: [0, 1, 0], hs: this.surfaceY - seaY };
         } else {
@@ -3301,32 +3382,28 @@ class FarLandscapeMesh {
         }
       }
     }
-    this.chunks = [];
-    for (let ch = 0; ch < chunksX; ch++) {
-      const c0 = ch * colsPerChunk, c1 = c0 + colsPerChunk, tris = [];
-      const xMin = -this.halfX + (2.0 * this.halfX) * (c0 / totalCols);
-      const xMax = -this.halfX + (2.0 * this.halfX) * (c1 / totalCols);
-      for (let rz = 0; rz < rows - 1; rz++) {
-        for (let cx = c0; cx < c1; cx++) {
-          const v00 = grid[rz * cols + cx], v10 = grid[rz * cols + cx + 1];
-          const v01 = grid[(rz + 1) * cols + cx], v11 = grid[(rz + 1) * cols + cx + 1];
-          this.emitClipped(tris, v00, v01, v11);
-          this.emitClipped(tris, v00, v11, v10);
-        }
+    const tris = [];
+    for (let rz = 0; rz < rows - 1; rz++) {
+      for (let cx = 0; cx < colsPerChunk; cx++) {
+        const v00 = grid[rz * cols + cx], v10 = grid[rz * cols + cx + 1];
+        const v01 = grid[(rz + 1) * cols + cx], v11 = grid[(rz + 1) * cols + cx + 1];
+        this.emitClipped(tris, v00, v01, v11);
+        this.emitClipped(tris, v00, v11, v10);
       }
-      this.chunks.push({ xMin, xMax, tris });
     }
+    const entry = { lastUsed: this.frameCounter, tris };
+    this.chunkCache.set(chunkIx, entry);
+    return entry;
   }
   emitVisible(dst, bounds, cam) {
+    this.frameCounter++;
     const distFar = Math.max(120.0, cam.position[2] - this.terrainFarZ);
-    const halfX = Math.tan(cam.fov * 0.5) * distFar + 180.0;
-    const vx0 = cam.position[0] - halfX, vx1 = cam.position[0] + halfX;
-    for (let i = 0; i < this.chunks.length; i++) {
-      const ch = this.chunks[i];
-      if (ch.xMax >= vx0 && ch.xMin <= vx1) {
-        const ts = ch.tris;
-        for (let k = 0; k < ts.length; k++) dst.push(ts[k]);
-      }
+    const halfX = Math.min(this.maxViewHalfX, Math.tan(cam.fov * 0.5) * distFar + 180.0);
+    const ix0 = Math.floor((cam.position[0] - halfX) / this.chunkWidth);
+    const ix1 = Math.floor((cam.position[0] + halfX) / this.chunkWidth);
+    for (let ix = ix0; ix <= ix1; ix++) {
+      const ts = this.ensureChunk(ix).tris;
+      for (let k = 0; k < ts.length; k++) dst.push(ts[k]);
     }
     if (bounds.yMin < this.surfaceY) {
       const wz = this.slabBackZ - 0.02, tile = 6.0;
@@ -3347,22 +3424,27 @@ class FarLandscapeMesh {
   }
 }
 class World {
-  constructor() {
-    this.rng = new Rng(0x20261223CAFEBABEn);
+  constructor(worldSeed = 0x20261223CAFEBABEn) {
+    const seed = BigInt(worldSeed);
+    this.worldSeed = seed;
+    this.rng = new Rng(seed);
     this.materials = new MaterialManager();
     this.atlas = new BlockAtlas();
-    this.grid = new WorldGrid(0x20261223CAFEBABEn);
+    this.grid = new WorldGrid(seed);
     this.pod = new Pod();
     this.gravels = new GravelSystem();
     this.fumes = new FumeSystem();
     this.camera = new CameraController();
     this.sky = createSkyState();
     this.bvh = new BVHBuilder();
+    const sLo = Number(seed & 0xFFFFFFFFn) >>> 0;
+    const sHi = Number((seed >> 32n) & 0xFFFFFFFFn) >>> 0;
+    this.sky.seed = (skyPcg32((sLo ^ skyPcg32((sHi + 0x9E3779B9) >>> 0)) >>> 0) & 0x00FFFFFF) * (1024.0 / 16777216.0);
     this.grid.registerMaterials(this.materials);
     this.pod.registerMaterials(this.materials);
     this.gravels.registerMaterials(this.materials);
     this.fumes.registerMaterials(this.materials);
-    this.farLandscape = new FarLandscapeMesh(this.materials, -24.0, -2.5, -36.0, 42.17);
+    this.farLandscape = new FarLandscapeMesh(this.materials, -24.0, -2.5, -36.0, seed);
     this.props = [];
     this.chimneys = [];
     this.chimneyAccum = 0;
@@ -3379,7 +3461,8 @@ class World {
     this.stationsLoaded = 0;
   }
   reset() {
-    this.grid.clear(0x20261223CAFEBABEn);
+    this.grid.clear(this.worldSeed);
+    this.farLandscape.setSeed(this.worldSeed);
     this.gravels.clear();
     this.fumes.clear();
     this.chimneyAccum = 0;
@@ -3647,10 +3730,10 @@ vec3 SampleBlockTile(int tileId, vec2 uv) {
   return texture(u_tex_blocks, (vec2(float(tx), float(ty)) + inner) * 0.25).rgb;
 }
 vec3 SkyApplyAerialHaze(vec3 col, float dist) {
-  return mix(col, u_sky_horizon, 1.0 - exp(-dist * 0.00095));
+  return mix(col, u_sky_horizon, 1.0 - exp(-dist * 0.00072));
 }
 const float SKY_SEA_LEVEL_OFFSET = -4.0;
-const float SKY_TERRAIN_FAR_Z    = -1050.0;
+const float SKY_TERRAIN_FAR_Z    = -1550.0;
 const float SKY_OCEAN_CYL_RADIUS = 6371000.0;
 const float SKY_SUN_SCALE_TO_GPU = 100.0 / 7177528027.0;
 bool SkyIntersectCurvedOcean(vec3 o, vec3 d, float maxT, out float outT, out bool outCurved) {
@@ -4587,10 +4670,10 @@ fn sample_block_tile(tile_id: i32, uv: vec2<f32>) -> vec3<f32> {
   return textureSampleLevel(u_tex_blocks, u_sampler, (vec2<f32>(tx, ty) + inner) * 0.25, 0.0).rgb;
 }
 fn sky_apply_haze(col: vec3<f32>, dist: f32) -> vec3<f32> {
-  return mix(col, u.horizon.xyz, 1.0 - exp(-dist * 0.00095));
+  return mix(col, u.horizon.xyz, 1.0 - exp(-dist * 0.00072));
 }
 const SKY_SEA_LEVEL_OFFSET: f32 = -4.0;
-const SKY_TERRAIN_FAR_Z: f32    = -1050.0;
+const SKY_TERRAIN_FAR_Z: f32    = -1550.0;
 const SKY_OCEAN_CYL_RADIUS: f32 = 6371000.0;
 const SKY_SUN_SCALE_TO_GPU: f32 = 100.0 / 7177528027.0;
 fn sky_intersect_curved_ocean(o: vec3<f32>, d: vec3<f32>, max_t: f32) -> vec3<f32> {
@@ -5455,7 +5538,19 @@ async function bootDiggingGame4(defaultAssetBases) {
   const params = new URLSearchParams(window.location.search);
   const customBase = params.get("assets") || window.DG4_ASSET_BASE_URL;
   const assetBases = customBase ? [customBase] : defaultAssetBases;
-  const world = new World();
+  let startupSeed = 0x20261223CAFEBABEn;
+  const seedParam = params.get("seed");
+  if (seedParam) {
+    try { startupSeed = BigInt(seedParam); } catch (e) { /* ignore invalid seed */ }
+  } else if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+    const arr = new Uint32Array(2);
+    crypto.getRandomValues(arr);
+    startupSeed = (BigInt(arr[0]) << 32n) | BigInt(arr[1]);
+  } else {
+    startupSeed = (BigInt(Date.now()) << 20n) ^ BigInt(Math.floor(Math.random() * 0xFFFFFFFF));
+  }
+  if (startupSeed === 0n) startupSeed = 0x20261223CAFEBABEn;
+  const world = new World(startupSeed);
   const loader = new AssetLoader(assetBases, 6);
   let renderer = null;
   let webgpuSupported = !!navigator.gpu;

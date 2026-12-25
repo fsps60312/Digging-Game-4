@@ -178,11 +178,11 @@ fn sample_block_tile(tile_id: i32, uv: vec2<f32>) -> vec3<f32> {
 }
 
 fn sky_apply_haze(col: vec3<f32>, dist: f32) -> vec3<f32> {
-  return mix(col, u.horizon.xyz, 1.0 - exp(-dist * 0.00095));
+  return mix(col, u.horizon.xyz, 1.0 - exp(-dist * 0.00072));
 }
 
 const SKY_SEA_LEVEL_OFFSET: f32 = -4.0;
-const SKY_TERRAIN_FAR_Z: f32    = -1050.0;
+const SKY_TERRAIN_FAR_Z: f32    = -1550.0;
 const SKY_OCEAN_CYL_RADIUS: f32 = 6371000.0;
 const SKY_SUN_SCALE_TO_GPU: f32 = 100.0 / 7177528027.0;
 

@@ -15,6 +15,8 @@ struct AppConfig {
 	int height = constants::kDefaultScreenHeight;
 	bool vsync = true;
 	bool enable_sbvh = true;
+	bool has_explicit_seed = false;
+	uint64_t world_seed = 0;
 	std::string asset_dir = "assets";
 	std::string shader_dir = "shaders";
 };

@@ -12,7 +12,8 @@ namespace dg4 {
 World::World(uint64_t rng_seed)
 	: terrain_(Vec3d(0.0, 0.0, -constants::kBlockDepth * 0.5)),
 	  pod_(PodStats{}),
-	  landscape_seed_(sky::kFixedTerrainSeed),
+	  world_seed_(rng_seed),
+	  landscape_seed_(sky::CloudSeedFromWorldSeed(rng_seed)),
 	  rng_(rng_seed) {
 	terrain_.SetDefaultDiggingGame2Generator(rng_seed);
 }
@@ -86,14 +87,17 @@ void World::InitRenderResources(RenderScene& scene, const std::string& asset_dir
 	load_station("GroceryStore", "models/grocery_store/GroceryStore.obj",
 		Translate(Vec3d(station_x(30), ground_y, -10.5)), true);
 
-	// Build genuine 3D triangle mesh for rear meadow shelf, continuous terrain & recessed soil wall.
+	// Build genuine 3D triangle mesh for rear meadow shelf, arbitrary-X terrain & recessed soil wall.
 	far_landscape_.Init(scene, static_cast<float>(ground_y),
-		static_cast<float>(-constants::kBlockDepth * 0.5), -36.0f, landscape_seed_, soil_texture_);
+		static_cast<float>(-constants::kBlockDepth * 0.5), -36.0f, world_seed_, soil_texture_);
 }
 
 void World::ResetSimulation(uint64_t rng_seed) {
+	world_seed_ = rng_seed;
+	landscape_seed_ = sky::CloudSeedFromWorldSeed(rng_seed);
 	rng_.Seed(rng_seed);
 	terrain_.SetDefaultDiggingGame2Generator(rng_seed);
+	far_landscape_.SetSeed(rng_seed);
 	gravels_.Clear();
 	fumes_.Clear();
 	chimney_fume_accum_ = 0.0;
@@ -230,6 +234,7 @@ void World::ExtractRenderScene(RenderScene& scene, const CameraState& camera, in
 	sky.slab_back_z = static_cast<float>(-constants::kBlockDepth * 0.5);
 	sky.ground_far_z = -36.0f;
 	sky.seed = landscape_seed_;
+	sky.terrain_seed = world_seed_;
 	sky.cloud_time = static_cast<float>(cloud_time_);
 	sky.soil_texture = soil_texture_;
 	sky::UpdateTimeOfDay(sky, static_cast<float>(time_of_day_));
@@ -241,7 +246,7 @@ void World::ExtractRenderScene(RenderScene& scene, const CameraState& camera, in
 
 	terrain_.EmitVisibleTriangles(tris, visible);
 	if (sky_enabled_) {
-		far_landscape_.EmitVisible(tris, visible, camera);
+		far_landscape_.EmitVisible(scene, tris, visible, camera);
 	}
 	// Cull off-screen surface stations with margin so perspective depth / tall roofs never pop
 	constexpr double kPropMargin = 20.0;

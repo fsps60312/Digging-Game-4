@@ -347,6 +347,51 @@ console.log("[PASS] World physics, dual tracks, 180-deg turn, vert/horiz digging
             ", settleDrift=" + settleDrift.toFixed(3) + ", turnDrift=" + turnDrift.toFixed(3) +
             ", digY=" + world.pod.rb.position[1].toFixed(2) + ", hDigX=" + hWorld.pod.rb.position[0].toFixed(2) + ")");
 
+// 4e-2. Arbitrary-X non-repeating far terrain, LRU round-trip determinism & startup seed uniqueness
+{
+  const originTris = [];
+  const cam0 = { position: [0.0, 10.0, 42.0], fov: 60.0 * Math.PI / 180.0 };
+  world.farLandscape.emitVisible(originTris, { xMin: -40, xMax: 40, yMin: -10, yMax: 40 }, cam0);
+  assert.ok(originTris.length > 500, "Origin terrain chunks must emit triangles");
+
+  // Non-repetition across arbitrary X (zero periodic wrapping)
+  const profileDiff = (xa, xb) => {
+    let s = 0;
+    for (let i = -12; i <= 12; i++) {
+      const dx = i * 28.0;
+      s += Math.abs(world.farLandscape.evalHeight(xa + dx, -430.0) - world.farLandscape.evalHeight(xb + dx, -430.0));
+    }
+    return s;
+  };
+  assert.ok(profileDiff(0.0, 1040.0) > 25.0, "Terrain must not repeat at +1040 m");
+  assert.ok(profileDiff(0.0, 2080.0) > 25.0, "Terrain must not repeat at +2080 m");
+  assert.ok(profileDiff(0.0, -1255.0) > 25.0, "Terrain must be distinct at -1255 m");
+  assert.ok(profileDiff(0.0, 50000.0) > 25.0, "Terrain must be distinct at +50000 m");
+
+  // Force LRU eviction across distant chunks then return to x=0
+  for (const cx of [-1255, -10000, -18000, 123456]) {
+    const farTris = [];
+    world.farLandscape.emitVisible(farTris, { xMin: cx - 40, xMax: cx + 40, yMin: -10, yMax: 40 }, { position: [cx, 10.0, 42.0], fov: 60.0 * Math.PI / 180.0 });
+    assert.ok(farTris.length > 200, "Far terrain must emit triangles at x=" + cx);
+  }
+  assert.ok(world.farLandscape.chunkCache.size <= world.farLandscape.maxCachedChunks, "LRU cache must stay bounded");
+  const returnTris = [];
+  world.farLandscape.emitVisible(returnTris, { xMin: -40, xMax: 40, yMin: -10, yMax: 40 }, cam0);
+  assert.strictEqual(returnTris.length, originTris.length, "Returning to x=0 must match exact triangle count");
+  for (let i = 0; i < originTris.length; i += 7) {
+    assert.ok(Math.abs(returnTris[i].v0[1] - originTris[i].v0[1]) < 1e-9, "Returning to x=0 must reproduce exact height");
+  }
+
+  // Distinct startup seed produces distinct terrain
+  const altWorld = new api.World(0xDEADBEEFCAFE1234n);
+  let seedDiff = 0;
+  for (let x = -300; x <= 300; x += 60) {
+    seedDiff += Math.abs(world.farLandscape.evalHeight(x, -430.0) - altWorld.farLandscape.evalHeight(x, -430.0));
+  }
+  assert.ok(seedDiff > 25.0, "Different startup seed must generate distinct far terrain");
+  console.log("[PASS] Arbitrary-X non-repeating far terrain, LRU round-trip & seed uniqueness OK");
+}
+
 // 5. Device-agnostic performance & shader complexity budgets
 function stripShaderComments(src) {
   return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
