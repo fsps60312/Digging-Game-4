@@ -186,8 +186,10 @@ Vec3f ShadeDirectional(
 	bool cast_shadows) {
 
 	const SkyState& sky = scene.Sky();
-	if (!sky::SunReaches(sky, pos.y)) return Vec3f(0.0f);
+	if (!sky::SunReaches(sky, pos)) return Vec3f(0.0f);
 
+	const float cam_dist = Length(pos - Vec3f(scene.Camera().position));
+	const float bias = std::max(1e-3f, 2e-4f * cam_dist);
 	Vec3f ret(0.0f);
 	if (std::max({ sky.sun_color.x, sky.sun_color.y, sky.sun_color.z }) > 0.001f) {
 		const float ndl = Dot(n, sky.sun_dir);
@@ -199,7 +201,7 @@ Vec3f ShadeDirectional(
 				ret += contrib;
 			} else {
 				TraceHit shadow;
-				if (!IntersectBvh4(nodes, tris, pos + sky.sun_dir * 1e-3f, sky.sun_dir, 500.0f, skip_obj, true, true, shadow)) {
+				if (!IntersectBvh4(nodes, tris, pos + (n + sky.sun_dir) * bias, sky.sun_dir, 2000.0f, skip_obj, true, true, shadow)) {
 					ret += contrib;
 				}
 			}
@@ -215,55 +217,10 @@ Vec3f ShadeDirectional(
 				ret += contrib;
 			} else {
 				TraceHit shadow;
-				if (!IntersectBvh4(nodes, tris, pos + sky.moon_dir * 1e-3f, sky.moon_dir, 500.0f, skip_obj, true, true, shadow)) {
+				if (!IntersectBvh4(nodes, tris, pos + (n + sky.moon_dir) * bias, sky.moon_dir, 2000.0f, skip_obj, true, true, shadow)) {
 					ret += contrib;
 				}
 			}
-		}
-	}
-	return ret;
-}
-
-Vec3f ShadeAnalytic(
-	const RenderScene& scene,
-	const std::vector<BVH4NodeData>& nodes,
-	const std::vector<Triangle>& tris,
-	const Vec3f& pos,
-	const Vec3f& ray_dir,
-	int kind) {
-
-	const SkyState& sky = scene.Sky();
-	const Vec3f n = sky::AnalyticNormal(kind);
-	const Vec3f albedo = sky::AnalyticAlbedo(sky, kind, pos, scene.TexturePixels());
-	const Vec3f spec(0.05f);
-	const float ks_exp = 8.0f;
-
-	Vec3f ret = albedo * 0.55f * sky::AmbientScale(sky, pos.y);
-	ret += ShadeDirectional(scene, nodes, tris, pos, ray_dir, n, -1, albedo, spec, ks_exp, true);
-
-	for (const PointLight& l : scene.Lights()) {
-		const Vec3f light_pos(l.position);
-		const Vec3f to_light = light_pos - pos;
-		const float n_dot_to_light = Dot(n, to_light);
-		if (n_dot_to_light <= 0.0f) continue;
-
-		const float dist_sq = Dot(to_light, to_light);
-		const float dist = std::sqrt(dist_sq);
-		if (dist < 1e-6f) continue;
-		const Vec3f light_dir = to_light / dist;
-
-		const Vec3f h = SafeNormalize(-ray_dir + light_dir, light_dir);
-		const float diff_factor = std::min(n_dot_to_light / dist, 1.0f);
-		const float spec_factor = std::pow(std::clamp(Dot(n, h), 0.0f, 1.0f), ks_exp);
-		const float atten = static_cast<float>(l.power) / std::max(dist_sq, 1e-4f);
-		const Vec3f contrib = (albedo * diff_factor + spec * spec_factor) * atten;
-		if (std::max({ contrib.x, contrib.y, contrib.z }) < 0.01f) continue;
-
-		const Vec3f so = pos + light_dir * 1e-3f;
-		TraceHit shadow;
-		if (!IntersectBvh4(nodes, tris, so, light_dir, dist, -1, true, true, shadow) &&
-			!sky::AnalyticOccludes(sky, so, light_dir, dist)) {
-			ret += contrib;
 		}
 	}
 	return ret;
@@ -292,7 +249,7 @@ Vec3f ShadePhong(
 	}
 
 	const SkyState& sky = scene.Sky();
-	Vec3f ret = ambient * sky::AmbientScale(sky, hit_pos.y);
+	Vec3f ret = ambient * sky::AmbientScale(sky, hit_pos);
 	ret += ShadeDirectional(scene, nodes, tris, hit_pos, ray_dir, hit.n, hit.obj, diffuse, mtl.specular, mtl.specular_exp, cast_shadows);
 	for (const PointLight& l : scene.Lights()) {
 		const Vec3f light_pos(l.position);
@@ -317,11 +274,13 @@ Vec3f ShadePhong(
 		} else {
 			const Vec3f so = hit_pos + light_dir * 1e-4f;
 			TraceHit shadow;
-			if (!IntersectBvh4(nodes, tris, so, light_dir, dist, hit.obj, true, true, shadow) &&
-				!sky::AnalyticOccludes(sky, so, light_dir, dist)) {
+			if (!IntersectBvh4(nodes, tris, so, light_dir, dist, hit.obj, true, true, shadow)) {
 				ret += contrib;
 			}
 		}
+	}
+	if (sky.enabled && hit_pos.z < sky.slab_back_z - 0.5f) {
+		ret = sky::ApplyAerialHaze(sky, ret, Length(hit_pos - Vec3f(scene.Camera().position)));
 	}
 	return ret;
 }
@@ -350,16 +309,7 @@ Vec3f TracePrimaryRay(
 	const auto& mtls = scene.Materials();
 	for (int layer = 0; layer < 8 && intensity > 0.1f; ++layer) {
 		TraceHit hit;
-		const bool bvh_hit = IntersectBvh4(nodes, tris, pos, dir, FLT_MAX, prev_obj, false, false, hit);
-		float at = FLT_MAX;
-		int akind = sky::kHitNone;
-		if (sky::IntersectAnalytic(sky, pos, dir, bvh_hit ? hit.t : FLT_MAX, at, akind)) {
-			const Vec3f hit_pos = pos + dir * at;
-			Vec3f acol = ShadeAnalytic(scene, nodes, tris, hit_pos, dir, akind);
-			if (akind == sky::kHitGround) acol = sky::ApplyAerialHaze(sky, acol, at);
-			return rgb + acol * intensity;
-		}
-		if (!bvh_hit) {
+		if (!IntersectBvh4(nodes, tris, pos, dir, FLT_MAX, prev_obj, false, false, hit)) {
 			return rgb + BackgroundColor(sky, pos, dir, opts) * intensity;
 		}
 		const Triangle& tri = tris[static_cast<size_t>(hit.obj)];
@@ -376,15 +326,7 @@ Vec3f TracePrimaryRay(
 
 	if (intensity > 0.1f) {
 		TraceHit hit;
-		const bool bvh_hit = IntersectBvh4(nodes, tris, pos, dir, FLT_MAX, prev_obj, true, false, hit);
-		float at = FLT_MAX;
-		int akind = sky::kHitNone;
-		if (sky::IntersectAnalytic(sky, pos, dir, bvh_hit ? hit.t : FLT_MAX, at, akind)) {
-			const Vec3f hit_pos = pos + dir * at;
-			Vec3f acol = ShadeAnalytic(scene, nodes, tris, hit_pos, dir, akind);
-			if (akind == sky::kHitGround) acol = sky::ApplyAerialHaze(sky, acol, at);
-			rgb += acol * intensity;
-		} else if (bvh_hit) {
+		if (IntersectBvh4(nodes, tris, pos, dir, FLT_MAX, prev_obj, true, false, hit)) {
 			const Vec3f hit_pos = pos + dir * hit.t;
 			rgb += ShadePhong(scene, nodes, tris, hit_pos, dir, hit, true) * intensity;
 		} else {

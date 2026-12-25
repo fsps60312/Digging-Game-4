@@ -6,6 +6,7 @@
 #include "render/cpu_raytracer.hpp"
 #include "render/hud_overlay.hpp"
 #include "render/sky_model.hpp"
+#include "world/terrain/far_landscape_mesh.hpp"
 
 #include <iostream>
 #include <string>
@@ -190,47 +191,61 @@ void TestSkyAndLandscape() {
 	const float night_lum = night_sky.x + night_sky.y + night_sky.z;
 	EXPECT_TRUE(noon_lum > night_lum + 0.5f);
 
-	// Analytic ground plane & soil back wall + underground sunlight cutoff
-	float t_hit = 0.0f;
-	int kind = sky::kHitNone;
-	EXPECT_TRUE(sky::IntersectAnalytic(noon, Vec3f(0.0f, -10.0f, -10.0f), Vec3f(0.0f, -1.0f, 0.0f), 1000.0f, t_hit, kind));
-	EXPECT_TRUE(kind == sky::kHitGround);
-	EXPECT_NEAR(t_hit, 14.0, 1e-3);
+	// FarLandscapeMesh genuine 3D triangles replace analytic ground/wall & raymarched terrain:
+	//   - Zero vertices strictly below curved ocean sea_y(z) (clean Sutherland-Hodgman shoreline clip)
+	//   - Outdoor coastal beach behind slab receives daylight; underground cave stays dark
+	//   - CpuRaytracer hits recessed brown soil back wall triangles directly via BVH4
+	RenderScene mesh_scene;
+	FarLandscapeMesh landscape;
+	landscape.Init(mesh_scene, noon.surface_y, noon.slab_back_z, noon.ground_far_z, sky::kFixedTerrainSeed, Vec3i(-1, -1, -1));
+	EXPECT_TRUE(landscape.IsInitialized());
+	EXPECT_TRUE(landscape.TotalTerrainTriangleCount() > 500u);
+	const double sea_y0 = static_cast<double>(noon.surface_y + sky::kSeaLevelOffset);
+	for (size_t ci = 0; ci < landscape.ChunkCount(); ++ci) {
+		for (const Triangle& t : landscape.ChunkTriangles(ci)) {
+			EXPECT_TRUE(t.has_normals);
+			for (int k = 0; k < 3; ++k) {
+				const double sea_z = sea_y0 - (t.v[k].z * t.v[k].z) / (2.0 * static_cast<double>(sky::kOceanCylinderRadius));
+				EXPECT_TRUE(t.v[k].y >= sea_z - 1e-2);
+			}
+		}
+	}
 
-	EXPECT_TRUE(sky::IntersectAnalytic(noon, Vec3f(0.0f, -40.0f, 20.0f), Vec3f(0.0f, 0.0f, -1.0f), 1000.0f, t_hit, kind));
-	EXPECT_TRUE(kind == sky::kHitWall);
-	EXPECT_TRUE(sky::AnalyticOccludes(noon, Vec3f(0.0f, -40.0f, 20.0f), Vec3f(0.0f, 0.0f, -1.0f), 100.0f));
-	EXPECT_TRUE(!sky::AnalyticOccludes(noon, Vec3f(0.0f, -40.0f, 20.0f), Vec3f(0.0f, 0.0f, -1.0f), 5.0f));
-
-	EXPECT_TRUE(sky::SunReaches(noon, noon.surface_y));
-	EXPECT_TRUE(!sky::SunReaches(noon, noon.surface_y - 2.0f));
+	EXPECT_TRUE(sky::SunReaches(noon, Vec3f(0.0f, noon.surface_y, 0.0f)));
+	EXPECT_TRUE(sky::SunReaches(noon, Vec3f(0.0f, -27.0f, -200.0f))); // outdoor coastal beach
+	EXPECT_TRUE(!sky::SunReaches(noon, Vec3f(0.0f, -27.0f, 0.0f)));   // underground cave
 
 	// CpuRaytracer integration: noon sky brighter than midnight sky, and cave wall renders brown soil
-	RenderScene scene;
-	scene.BeginFrame();
-	scene.Camera().position = Vec3d(0.0, -10.0, 40.0);
-	scene.Camera().direction = SafeNormalize(Vec3d(0.0, 0.15, -1.0));
-	scene.Sky().enabled = true;
+	mesh_scene.Sky().enabled = true;
+	mesh_scene.Sky().surface_y = noon.surface_y;
+	mesh_scene.Sky().slab_back_z = noon.slab_back_z;
+	mesh_scene.Sky().ground_far_z = noon.ground_far_z;
 	CpuRenderOptions ropts;
 	ropts.width = 48;
 	ropts.height = 36;
 	CpuRaytracer rt;
 
 	std::vector<uint8_t> rgba_noon, rgba_night, rgba_wall;
-	sky::UpdateTimeOfDay(scene.Sky(), 12.0f);
-	rt.Render(scene, ropts, rgba_noon);
-	sky::UpdateTimeOfDay(scene.Sky(), 23.5f);
-	rt.Render(scene, ropts, rgba_night);
+	mesh_scene.BeginFrame();
+	mesh_scene.Camera().position = Vec3d(0.0, -10.0, 40.0);
+	mesh_scene.Camera().direction = SafeNormalize(Vec3d(0.0, 0.15, -1.0));
+	sky::UpdateTimeOfDay(mesh_scene.Sky(), 12.0f);
+	rt.Render(mesh_scene, ropts, rgba_noon);
+	sky::UpdateTimeOfDay(mesh_scene.Sky(), 23.5f);
+	rt.Render(mesh_scene, ropts, rgba_night);
 	const size_t top_px = (2u * 48u + 24u) * 4u;
 	const int noon_px_sum = rgba_noon[top_px] + rgba_noon[top_px + 1] + rgba_noon[top_px + 2];
 	const int night_px_sum = rgba_night[top_px] + rgba_night[top_px + 1] + rgba_night[top_px + 2];
 	EXPECT_TRUE(noon_px_sum > night_px_sum + 180);
 
-	// Looking straight into -Z below surface_y must hit the brown soil back wall (R > B, non-black)
-	scene.Camera().position = Vec3d(0.0, -45.0, 20.0);
-	scene.Camera().direction = Vec3d(0.0, 0.0, -1.0);
-	sky::UpdateTimeOfDay(scene.Sky(), 12.0f);
-	rt.Render(scene, ropts, rgba_wall);
+	// Looking straight into -Z below surface_y must hit the brown soil back wall triangles (R > B, non-black)
+	mesh_scene.BeginFrame();
+	mesh_scene.Camera().position = Vec3d(0.0, -45.0, 20.0);
+	mesh_scene.Camera().direction = Vec3d(0.0, 0.0, -1.0);
+	landscape.EmitVisible(mesh_scene.Triangles(), XYBounds{ -40.0, 40.0, -70.0, -10.0 }, mesh_scene.Camera());
+	mesh_scene.AddLight({ Vec3d(0.0, -45.0, 10.0), 400.0 });
+	sky::UpdateTimeOfDay(mesh_scene.Sky(), 12.0f);
+	rt.Render(mesh_scene, ropts, rgba_wall);
 	const size_t mid_px = (18u * 48u + 24u) * 4u;
 	EXPECT_TRUE(rgba_wall[mid_px + 0] > rgba_wall[mid_px + 2] + 10);
 	EXPECT_TRUE(rgba_wall[mid_px + 0] > 20);

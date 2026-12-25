@@ -66,6 +66,7 @@ extern void   (DG4_GL_APIENTRY* GenBuffers)(GLsizei n, GLuint* buffers);
 extern void   (DG4_GL_APIENTRY* DeleteBuffers)(GLsizei n, const GLuint* buffers);
 extern void   (DG4_GL_APIENTRY* BindBuffer)(GLenum target, GLuint buffer);
 extern void   (DG4_GL_APIENTRY* BufferData)(GLenum target, GLsizeiptr_t size, const void* data, GLenum usage);
+extern void   (DG4_GL_APIENTRY* BufferSubData)(GLenum target, GLsizeiptr_t offset, GLsizeiptr_t size, const void* data);
 extern void   (DG4_GL_APIENTRY* BindBufferBase)(GLenum target, GLuint index, GLuint buffer);
 extern void   (DG4_GL_APIENTRY* GenVertexArrays)(GLsizei n, GLuint* arrays);
 extern void   (DG4_GL_APIENTRY* DeleteVertexArrays)(GLsizei n, const GLuint* arrays);

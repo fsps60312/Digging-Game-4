@@ -123,8 +123,9 @@ function updateTimeOfDay(s, hours) {
   s.night = (hours < 12.0) ? (1.0 - smoothStep(4.9, 6.1, hours)) : smoothStep(18.2, 19.6, hours);
 }
 
-function skySurfaceFactor(s, y) {
-  return smoothStep(s.surface_y - 9.0, s.surface_y + 0.5, y);
+function skySurfaceFactor(s, p) {
+  if (p[2] < s.slab_back_z - 0.5) return 1.0;
+  return smoothStep(s.surface_y - 9.0, s.surface_y + 0.5, p[1]);
 }
 
 function skyPcg32(v) {

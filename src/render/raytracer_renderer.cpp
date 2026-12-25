@@ -117,31 +117,20 @@ RenderStats RaytracerRenderer::Render(RenderScene& scene, uint32_t frame_random_
 	// 2. Pack & upload per-frame SSBOs
 	scene.PackGpuBuffers(staged_geom_, staged_attr_, staged_materials_, staged_lights_);
 
-	gl::BindBuffer(gl::kShaderStorageBuffer, tri_geom_ssbo_);
-	gl::BufferData(gl::kShaderStorageBuffer,
-		static_cast<gl::GLsizeiptr_t>(sizeof(TriangleGeomData) * staged_geom_.size()),
-		staged_geom_.empty() ? nullptr : staged_geom_.data(), gl::kStreamDraw);
-
-	gl::BindBuffer(gl::kShaderStorageBuffer, tri_attr_ssbo_);
-	gl::BufferData(gl::kShaderStorageBuffer,
-		static_cast<gl::GLsizeiptr_t>(sizeof(TriangleAttrData) * staged_attr_.size()),
-		staged_attr_.empty() ? nullptr : staged_attr_.data(), gl::kStreamDraw);
-
-	gl::BindBuffer(gl::kShaderStorageBuffer, materials_ssbo_);
-	gl::BufferData(gl::kShaderStorageBuffer,
-		static_cast<gl::GLsizeiptr_t>(sizeof(GpuMaterialData) * staged_materials_.size()),
-		staged_materials_.empty() ? nullptr : staged_materials_.data(), gl::kStreamDraw);
-
-	gl::BindBuffer(gl::kShaderStorageBuffer, lights_ssbo_);
-	gl::BufferData(gl::kShaderStorageBuffer,
-		static_cast<gl::GLsizeiptr_t>(sizeof(uint32_t) * staged_lights_.size()),
-		staged_lights_.empty() ? nullptr : staged_lights_.data(), gl::kStreamDraw);
-
+	// Orphan dynamic SSBOs before upload so Iris Xe never stalls waiting on the previous dispatch.
+	auto upload_stream = [](GLuint ssbo, size_t bytes, const void* ptr) {
+		gl::BindBuffer(gl::kShaderStorageBuffer, ssbo);
+		gl::BufferData(gl::kShaderStorageBuffer, static_cast<gl::GLsizeiptr_t>(bytes), nullptr, gl::kStreamDraw);
+		if (bytes > 0 && ptr) {
+			gl::BufferSubData(gl::kShaderStorageBuffer, 0, static_cast<gl::GLsizeiptr_t>(bytes), ptr);
+		}
+	};
+	upload_stream(tri_geom_ssbo_,  sizeof(TriangleGeomData) * staged_geom_.size(),      staged_geom_.data());
+	upload_stream(tri_attr_ssbo_,  sizeof(TriangleAttrData) * staged_attr_.size(),      staged_attr_.data());
+	upload_stream(materials_ssbo_, sizeof(GpuMaterialData)  * staged_materials_.size(), staged_materials_.data());
+	upload_stream(lights_ssbo_,    sizeof(uint32_t)         * staged_lights_.size(),    staged_lights_.data());
 	const auto& bvh4 = bvh_.Nodes4();
-	gl::BindBuffer(gl::kShaderStorageBuffer, bvh_ssbo_);
-	gl::BufferData(gl::kShaderStorageBuffer,
-		static_cast<gl::GLsizeiptr_t>(sizeof(BVH4NodeData) * bvh4.size()),
-		bvh4.empty() ? nullptr : bvh4.data(), gl::kStreamDraw);
+	upload_stream(bvh_ssbo_,       sizeof(BVH4NodeData)     * bvh4.size(),              bvh4.data());
 
 	// Only re-upload flattened texture atlas when a new texture was registered
 	if (scene.TextureVersion() != uploaded_texture_version_) {

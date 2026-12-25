@@ -153,17 +153,11 @@ struct CuteSunController {
 
 namespace sky {
 
-inline constexpr int kHitNone = 0;
-inline constexpr int kHitGround = 1;
-inline constexpr int kHitWall = 2;
-
 // Real planetary scale constants (1 world unit = 1 meter):
 //   - Ocean is a horizontal Earth-radius cylinder (R_earth = 6,371 km) along X, keeping far land
 //     and horizon dip physically consistent for all horizontal world coordinates x in (-inf, +inf).
-//   - Sun orbits concentrically at fixed distance H_sun = 1 AU (149.6M km) above the ocean surface
-//     with constant radius (5.5 deg apparent diameter), following a symmetric 1:1 circle bent
-//     parallel onto the cylinder spanning [-14.5 deg, +14.5 deg] for exact 50/50 day/night and
-//     uniform orbital speed. The sun never artificially disappears (occluded purely by geometry).
+//   - No analytic ground/wall or raymarched terrain: FarLandscapeMesh emits genuine 3D triangles.
+//   - Only the 6,371 km curved ocean cylinder + 1 AU Cute Sun / sky dome live in the miss shader.
 inline constexpr float  kFixedTerrainSeed     = 42.17f;
 inline constexpr float  kSeaLevelOffset       = -4.0f;
 inline constexpr float  kTerrainFarZ          = -1050.0f;
@@ -212,30 +206,19 @@ void ApplyCuteSunPreset(SkyState& s, int preset_id);
 // 0 at night .. 1 at full day (based on the sun's direct radiance).
 float Daylight(const SkyState& s);
 
-// 0 deep underground .. 1 at / above the surface.
-float SurfaceFactor(const SkyState& s, float y);
+// 0 deep underground .. 1 at / above the surface (anything behind slab_back_z - 0.5 is outdoors).
+float SurfaceFactor(const SkyState& s, const Vec3f& p);
 
-// Ambient multiplier at height y (1.0 underground so mining visuals are untouched by time of day).
-Vec3f AmbientScale(const SkyState& s, float y);
+// Ambient multiplier at point p (1.0 underground so mining visuals are untouched by time of day).
+Vec3f AmbientScale(const SkyState& s, const Vec3f& p);
 
-// Whether the sun / moon may light a point at height y (no sunlight below the surface line).
-bool SunReaches(const SkyState& s, float y);
-
-// Nearest analytic surface (rear ground shelf / soil wall) closer than max_t.
-bool IntersectAnalytic(const SkyState& s, const Vec3f& o, const Vec3f& d, float max_t, float& out_t, int& out_kind);
-
-// True if the analytic soil (ground shelf / back wall) blocks the segment o + d * [0, dist].
-bool AnalyticOccludes(const SkyState& s, const Vec3f& o, const Vec3f& d, float dist);
-
-Vec3f AnalyticNormal(int kind);
-
-// Albedo of an analytic surface (soil wall samples the real Soil.png from `atlas`).
-Vec3f AnalyticAlbedo(const SkyState& s, int kind, const Vec3f& p, const std::vector<Vec4f>& atlas);
+// Whether the sun / moon may light point p (outdoors above surface_y or behind the 2.5D slab).
+bool SunReaches(const SkyState& s, const Vec3f& p);
 
 // Aerial perspective toward the horizon haze color.
 Vec3f ApplyAerialHaze(const SkyState& s, const Vec3f& col, float dist);
 
-// 3D terrain + curved ocean horizon + sky seen along a ray that hit nothing nearer.
+// Curved ocean horizon + sky seen along a ray that hit no 3D triangle.
 Vec3f Backdrop(const SkyState& s, const Vec3f& o, const Vec3f& d);
 
 } // namespace sky

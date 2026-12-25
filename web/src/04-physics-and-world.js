@@ -1560,6 +1560,236 @@ class CameraController {
   }
 }
 
+// ============================================================================
+// Genuine 3D Background Terrain, Meadow Shelf & Soil Back Wall Mesh
+// (eliminates terrain raymarching & analytic ground/wall cases in all shaders)
+// ============================================================================
+class FarLandscapeMesh {
+  constructor(mtlMgr, surfaceY = -24.0, slabBackZ = -2.5, groundFarZ = -36.0, seed = 42.17) {
+    this.surfaceY = surfaceY;
+    this.slabBackZ = slabBackZ;
+    this.groundFarZ = groundFarZ;
+    this.seed = seed;
+    this.terrainFarZ = -1050.0;
+    this.seaY0 = surfaceY - 4.0;
+    this.earthR = 6371000.0;
+    this.halfX = 920.0;
+    this.chunks = [];
+
+    const solid = (name, diff, spec = 0.04, exp = 8.0) => mtlMgr.register(name, {
+      ambient: v3Scale(diff, 0.52), diffuse: diff, specular: [spec, spec, spec], specular_exp: exp, tex_id: -1, alpha: 1.0
+    });
+    this.mFoam      = solid("far_foam",      [0.90, 0.95, 0.99], 0.08, 12);
+    this.mShore     = solid("far_shore",     [0.44, 0.38, 0.27], 0.03, 6);
+    this.mSoilEdge  = solid("far_soil_edge", [0.38, 0.27, 0.16], 0.02, 6);
+    this.mMeadow    = solid("far_meadow",    [0.24, 0.40, 0.14], 0.03, 6);
+    this.mMeadowAlt = solid("far_meadow_a",  [0.33, 0.44, 0.17], 0.03, 6);
+    this.mForest    = solid("far_forest",    [0.15, 0.29, 0.15], 0.03, 6);
+    this.mGranite   = solid("far_granite",   [0.36, 0.35, 0.40], 0.05, 10);
+    this.mGraniteHi = solid("far_granite_h", [0.50, 0.47, 0.45], 0.05, 10);
+    this.mSnow      = solid("far_snow",      [0.94, 0.96, 1.00], 0.08, 16);
+    this.mSoilWall  = mtlMgr.register("far_soil_wall", {
+      ambient: [0.5, 0.5, 0.5], diffuse: [0.52, 0.52, 0.52], specular: [0.02, 0.02, 0.02], specular_exp: 6.0, tex_id: 0, alpha: 1.0
+    });
+    this.build();
+  }
+
+  static hash2(x, y) {
+    const h = skyPcg32((x | 0) ^ skyPcg32(((y | 0) + 0x9E3779B9) >>> 0));
+    return h / 4294967296.0;
+  }
+  static noise2(x, y) {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = x - ix, fy = y - iy;
+    const ux = fx * fx * (3.0 - 2.0 * fx), uy = fy * fy * (3.0 - 2.0 * fy);
+    const a = FarLandscapeMesh.hash2(ix, iy), b = FarLandscapeMesh.hash2(ix + 1, iy);
+    const c = FarLandscapeMesh.hash2(ix, iy + 1), d = FarLandscapeMesh.hash2(ix + 1, iy + 1);
+    return (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uy;
+  }
+  static fbm2(x, y, oct) {
+    let s = 0, a = 0.5, norm = 0;
+    for (let o = 0; o < oct; o++) {
+      s += a * FarLandscapeMesh.noise2(x, y); norm += a;
+      x = x * 2.02 + 13.7; y = y * 2.02 + 7.3; a *= 0.5;
+    }
+    return s / norm;
+  }
+  static ridge2(x, y, oct) {
+    let s = 0, a = 0.5, norm = 0;
+    for (let o = 0; o < oct; o++) {
+      const r = 1.0 - Math.abs(FarLandscapeMesh.noise2(x, y) * 2.0 - 1.0);
+      s += a * r * r; norm += a;
+      const nx = x * 1.95 - y * 0.45 + 11.3, ny = x * 0.45 + y * 1.95 + 5.7;
+      x = nx; y = ny; a *= 0.5;
+    }
+    return s / norm;
+  }
+  static gauss(dx, dz, rx, rz) {
+    const u = dx / rx, v = dz / rz;
+    return Math.exp(-(u * u + v * v));
+  }
+
+  evalHeight(x, z) {
+    const sd = this.seed, sy = this.surfaceY, seaY = this.seaY0;
+    const dt = Math.max(this.groundFarZ - z, 0.0);
+    const ls = smoothStep(0.0, 50.0, dt);
+    if (ls <= 0.0) return sy;
+    const wx = x + 62.0 * (FarLandscapeMesh.fbm2(x * 0.0032 + sd * 0.7 + 3.1, z * 0.0032 + 7.4, 2) - 0.5);
+    const wz = z + 62.0 * (FarLandscapeMesh.fbm2(x * 0.0032 + sd * 1.1 + 19.7, z * 0.0032 + 2.3, 2) - 0.5);
+    const cn = (FarLandscapeMesh.fbm2(wx * 0.0036 + sd + 13.0, wz * 0.0036 + 9.0, 3) - 0.5) * 190.0;
+    const cf = 1.0 - smoothStep(430.0, 790.0, dt + cn);
+    const mf = smoothStep(180.0, 560.0, dt + cn * 0.65);
+    const baseH = sy + (seaY - 10.0 - sy) * mf;
+    let massifs =
+      0.98 * FarLandscapeMesh.gauss(wx + 235.0, wz + 435.0, 58.0, 160.0) +
+      0.96 * FarLandscapeMesh.gauss(wx - 232.0, wz + 440.0, 58.0, 160.0) +
+      0.90 * FarLandscapeMesh.gauss(wx + 430.0, wz + 480.0, 82.0, 185.0) +
+      0.90 * FarLandscapeMesh.gauss(wx - 435.0, wz + 475.0, 82.0, 185.0) +
+      0.58 * FarLandscapeMesh.gauss(wx + 6.0,   wz + 475.0, 40.0, 125.0);
+    if (Math.abs(wx) > 520.0) {
+      let wxp = (wx + 520.0) % 1040.0;
+      if (wxp < 0) wxp += 1040.0;
+      massifs += 0.80 * FarLandscapeMesh.gauss(wxp - 520.0, wz + 495.0, 120.0, 185.0);
+    }
+    const pm = Math.min(1.0, massifs);
+    const ft = 26.0 * FarLandscapeMesh.fbm2(wx * 0.0085 + sd * 1.3 + 11.0, wz * 0.0085 + 23.0, 3) * smoothStep(45.0, 210.0, dt) * cf;
+    const al = 118.0 * (0.45 + 0.55 * FarLandscapeMesh.ridge2(wx * 0.0052 + sd * 1.9 + 5.0, wz * 0.0052 + 17.0, 4)) * pm * cf;
+    const rd = 9.0 * (FarLandscapeMesh.ridge2(wx * 0.0185 + sd * 2.3 + 31.0, wz * 0.0185 + 13.0, 2) - 0.45) * pm * cf;
+    const sl = (1.0 - pm) * smoothStep(120.0, 340.0, dt) * 8.0;
+    const rawH = baseH + ft * (0.35 + 0.65 * pm) + al + rd - sl;
+    const h = (seaY - 10.0) + (rawH - (seaY - 10.0)) * cf;
+    return sy + (h - sy) * ls;
+  }
+
+  pickBiomeMtl(cx, cy, cz, ny) {
+    const seaY = this.seaY0 - (cz * cz) / (2.0 * this.earthR);
+    if (cz > this.groundFarZ) {
+      if (cz > this.slabBackZ - 1.6) return this.mSoilEdge;
+      return FarLandscapeMesh.fbm2(cx * 0.055, cz * 0.055, 2) > 0.54 ? this.mMeadowAlt : this.mMeadow;
+    }
+    const rel = cy - this.surfaceY, altSea = cy - seaY, slope = 1.0 - clamp(ny, 0.0, 1.0);
+    if (altSea < 1.35) return this.mFoam;
+    if (altSea < 4.8) return this.mShore;
+    const tn = FarLandscapeMesh.fbm2(cx * 0.045 + this.seed, cz * 0.045 + 3.0, 2);
+    const snowElev = rel + (tn - 0.5) * 20.0 + ny * 18.0 - slope * 32.0;
+    if (snowElev > 62.0 && rel > 38.0) return this.mSnow;
+    if (rel + (tn - 0.5) * 16.0 > 38.0 || slope > 0.46) return tn > 0.52 ? this.mGraniteHi : this.mGranite;
+    if (rel > 9.0 && slope < 0.54) return this.mForest;
+    return tn > 0.52 ? this.mMeadowAlt : this.mMeadow;
+  }
+
+  emitClipped(dst, a, b, c) {
+    const src = [a, b, c];
+    let cnt = 0;
+    for (let i = 0; i < 3; i++) if (src[i].hs >= 0) cnt++;
+    if (cnt === 0) return;
+    const emitTri = (p0, p1, p2) => {
+      const e1 = [p1.p[0] - p0.p[0], p1.p[1] - p0.p[1], p1.p[2] - p0.p[2]];
+      const e2 = [p2.p[0] - p0.p[0], p2.p[1] - p0.p[1], p2.p[2] - p0.p[2]];
+      const cr = v3Cross(e1, e2);
+      if (Math.hypot(cr[0], cr[1], cr[2]) < 1e-6) return;
+      const v1 = cr[1] < 0 ? p2 : p1, v2 = cr[1] < 0 ? p1 : p2;
+      const cx = (p0.p[0] + v1.p[0] + v2.p[0]) / 3.0;
+      const cy = (p0.p[1] + v1.p[1] + v2.p[1]) / 3.0;
+      const cz = (p0.p[2] + v1.p[2] + v2.p[2]) / 3.0;
+      const ny = (p0.n[1] + v1.n[1] + v2.n[1]) / 3.0;
+      const mtl = this.pickBiomeMtl(cx, cy, cz, ny);
+      dst.push(new Triangle(p0.p, v1.p, v2.p, mtl).setNormals(p0.n, v1.n, v2.n));
+    };
+    if (cnt === 3) { emitTri(a, b, c); return; }
+    const poly = [];
+    for (let i = 0; i < 3; i++) {
+      const cur = src[i], nxt = src[(i + 1) % 3];
+      const ci = cur.hs >= 0, ni = nxt.hs >= 0;
+      if (ci) poly.push(cur);
+      if (ci !== ni) {
+        const den = cur.hs - nxt.hs;
+        const t = Math.abs(den) > 1e-6 ? clamp(cur.hs / den, 0, 1) : 0.5;
+        poly.push({
+          p: [cur.p[0] + (nxt.p[0] - cur.p[0]) * t, cur.p[1] + (nxt.p[1] - cur.p[1]) * t, cur.p[2] + (nxt.p[2] - cur.p[2]) * t],
+          n: v3SafeNorm([cur.n[0] + (nxt.n[0] - cur.n[0]) * t, cur.n[1] + (nxt.n[1] - cur.n[1]) * t, cur.n[2] + (nxt.n[2] - cur.n[2]) * t], [0, 1, 0]),
+          hs: 0.0
+        });
+      }
+    }
+    if (poly.length >= 3) emitTri(poly[0], poly[1], poly[2]);
+    if (poly.length === 4) emitTri(poly[0], poly[2], poly[3]);
+  }
+
+  build() {
+    const chunksX = 8, colsPerChunk = 12, totalCols = chunksX * colsPerChunk, tRows = 38;
+    const zs = [this.slabBackZ, this.slabBackZ - 2.0, -14.0, this.groundFarZ];
+    for (let r = 1; r <= tRows; r++) {
+      const tv = r / tRows;
+      zs.push(this.groundFarZ + (this.terrainFarZ - this.groundFarZ) * (0.35 * tv + 0.65 * tv * tv));
+    }
+    const cols = totalCols + 1, rows = zs.length;
+    const grid = new Array(cols * rows);
+    for (let rz = 0; rz < rows; rz++) {
+      const z = zs[rz], seaY = this.seaY0 - (z * z) / (2.0 * this.earthR), isShelf = rz <= 3;
+      for (let cx = 0; cx < cols; cx++) {
+        const x = -this.halfX + (2.0 * this.halfX) * (cx / totalCols);
+        if (isShelf) {
+          grid[rz * cols + cx] = { p: [x, this.surfaceY, z], n: [0, 1, 0], hs: this.surfaceY - seaY };
+        } else {
+          const h = this.evalHeight(x, z), eps = 3.2;
+          const hl = this.evalHeight(x - eps, z), hr = this.evalHeight(x + eps, z);
+          const hd = this.evalHeight(x, z - eps), hu = this.evalHeight(x, z + eps);
+          grid[rz * cols + cx] = {
+            p: [x, h, z],
+            n: v3SafeNorm([hl - hr, 2.0 * eps, hd - hu], [0, 1, 0]),
+            hs: h - seaY
+          };
+        }
+      }
+    }
+    this.chunks = [];
+    for (let ch = 0; ch < chunksX; ch++) {
+      const c0 = ch * colsPerChunk, c1 = c0 + colsPerChunk, tris = [];
+      const xMin = -this.halfX + (2.0 * this.halfX) * (c0 / totalCols);
+      const xMax = -this.halfX + (2.0 * this.halfX) * (c1 / totalCols);
+      for (let rz = 0; rz < rows - 1; rz++) {
+        for (let cx = c0; cx < c1; cx++) {
+          const v00 = grid[rz * cols + cx], v10 = grid[rz * cols + cx + 1];
+          const v01 = grid[(rz + 1) * cols + cx], v11 = grid[(rz + 1) * cols + cx + 1];
+          this.emitClipped(tris, v00, v01, v11);
+          this.emitClipped(tris, v00, v11, v10);
+        }
+      }
+      this.chunks.push({ xMin, xMax, tris });
+    }
+  }
+
+  emitVisible(dst, bounds, cam) {
+    const distFar = Math.max(120.0, cam.position[2] - this.terrainFarZ);
+    const halfX = Math.tan(cam.fov * 0.5) * distFar + 180.0;
+    const vx0 = cam.position[0] - halfX, vx1 = cam.position[0] + halfX;
+    for (let i = 0; i < this.chunks.length; i++) {
+      const ch = this.chunks[i];
+      if (ch.xMax >= vx0 && ch.xMin <= vx1) {
+        const ts = ch.tris;
+        for (let k = 0; k < ts.length; k++) dst.push(ts[k]);
+      }
+    }
+    if (bounds.yMin < this.surfaceY) {
+      const wz = this.slabBackZ - 0.02, tile = 6.0;
+      const x0s = Math.floor((bounds.xMin - tile) / tile) * tile;
+      const x1e = Math.ceil((bounds.xMax + tile) / tile) * tile;
+      const y0s = Math.floor((bounds.yMin - tile) / tile) * tile;
+      const yTop = this.surfaceY;
+      for (let y0 = y0s; y0 < yTop - 1e-4; y0 += tile) {
+        const y1 = Math.min(y0 + tile, yTop);
+        const vt = 1.0 - (y1 - y0) / tile;
+        for (let x0 = x0s; x0 < x1e - 1e-4; x0 += tile) {
+          const x1 = x0 + tile;
+          dst.push(new Triangle([x0, y0, wz], [x1, y0, wz], [x1, y1, wz], this.mSoilWall, [0, 1], [1, 1], [1, vt]).setNormals([0, 0, 1], [0, 0, 1], [0, 0, 1]));
+          dst.push(new Triangle([x0, y0, wz], [x1, y1, wz], [x0, y1, wz], this.mSoilWall, [0, 1], [1, vt], [0, vt]).setNormals([0, 0, 1], [0, 0, 1], [0, 0, 1]));
+        }
+      }
+    }
+  }
+}
+
 class World {
   constructor() {
     this.rng = new Rng(0x20261223CAFEBABEn);
@@ -1577,6 +1807,7 @@ class World {
     this.pod.registerMaterials(this.materials);
     this.gravels.registerMaterials(this.materials);
     this.fumes.registerMaterials(this.materials);
+    this.farLandscape = new FarLandscapeMesh(this.materials, -24.0, -2.5, -36.0, 42.17);
 
     this.props = [];
     this.chimneys = [];
@@ -1714,6 +1945,9 @@ class World {
     this.lights.length = 0;
     const bounds = this.computeVisibleBounds();
     this.grid.emitVisibleTriangles(this.triangles, bounds);
+    if (this.sky.enabled) {
+      this.farLandscape.emitVisible(this.triangles, bounds, this.camera);
+    }
     const margin = 20.0;
     for (let i = 0; i < this.props.length; i++) {
       const p = this.props[i];
@@ -1726,7 +1960,7 @@ class World {
     this.gravels.emitTriangles(this.triangles);
     this.fumes.emitTriangles(this.triangles);
 
-    const sf = skySurfaceFactor(this.sky, this.pod.rb.position[1]);
+    const sf = skySurfaceFactor(this.sky, this.pod.rb.position);
     const fillScale = this.sky.enabled ? (1.0 - 0.92 * sf) : 1.0;
     this.pod.emitLights(this.lights, fillScale);
 

@@ -6,6 +6,7 @@
 #include "world/particles/particle_systems.hpp"
 #include "world/pod/pod.hpp"
 #include "world/props/static_prop.hpp"
+#include "world/terrain/far_landscape_mesh.hpp"
 #include "world/terrain/world_grid.hpp"
 
 #include <cstdint>
@@ -65,6 +66,7 @@ public:
 
 private:
 	WorldGrid terrain_;
+	FarLandscapeMesh far_landscape_;
 	Pod pod_;
 	GravelSystem gravels_;
 	FumeSystem fumes_;

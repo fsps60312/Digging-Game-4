@@ -142,144 +142,6 @@ float EvalTerrainHeightRaw(float surface_y, float ground_far_z, float sd, float 
 	return Mix(surface_y, h, land_start);
 }
 
-bool IntersectTerrain3D(const SkyState& s, const Vec3f& o, const Vec3f& d, float max_t, float& out_t, Vec3f& out_p) {
-	if (d.z >= -1e-4f && (o.z > s.ground_far_z || o.z < kTerrainFarZ)) return false;
-
-	const float z_near = s.ground_far_z;
-	const float z_far = kTerrainFarZ;
-	float t_min = 0.0f;
-	float t_max = max_t;
-
-	// Clip ray against terrain Z slab [z_far, z_near].
-	if (std::abs(d.z) > 1e-6f) {
-		const float tz0 = (z_near - o.z) / d.z;
-		const float tz1 = (z_far - o.z) / d.z;
-		t_min = std::max(t_min, std::min(tz0, tz1));
-		t_max = std::min(t_max, std::max(tz0, tz1));
-	} else if (o.z > z_near || o.z < z_far) {
-		return false;
-	}
-	if (t_max <= t_min + 1e-3f) return false;
-
-	// Lower max_h bound matching the sculpted alpine island peaks.
-	const float max_h = s.surface_y + 165.0f;
-	if (d.y > 1e-6f) {
-		if (o.y > max_h) return false;
-		const float t_ceil = (max_h - o.y) / d.y;
-		if (t_ceil < t_min) return false;
-	} else if (d.y < -1e-6f && o.y > max_h) {
-		t_min = std::max(t_min, (max_h - o.y) / d.y);
-		if (t_max <= t_min + 1e-3f) return false;
-	} else if (o.y > max_h) {
-		return false;
-	}
-
-	// Distance-scaled raymarch through the heightfield with 6-step binary refinement.
-	float t = t_min;
-	float prev_t = t;
-	Vec3f p = o + d * t;
-	float prev_gap = p.y - EvalTerrainHeightRaw(s.surface_y, s.ground_far_z, s.seed, p.x, p.z);
-	if (prev_gap <= 0.0f && t > 1e-3f) {
-		out_t = t;
-		out_p = p;
-		return true;
-	}
-
-	for (int i = 0; i < 96; ++i) {
-		const float step = std::max(3.5f, 0.032f * t);
-		t = std::min(t + step, t_max);
-		p = o + d * t;
-		const float gap = p.y - EvalTerrainHeightRaw(s.surface_y, s.ground_far_z, s.seed, p.x, p.z);
-		if (gap <= 0.0f) {
-			float lo = prev_t;
-			float hi = t;
-			for (int k = 0; k < 6; ++k) {
-				const float mid = 0.5f * (lo + hi);
-				const Vec3f mp = o + d * mid;
-				const float mg = mp.y - EvalTerrainHeightRaw(s.surface_y, s.ground_far_z, s.seed, mp.x, mp.z);
-				if (mg <= 0.0f) hi = mid;
-				else lo = mid;
-			}
-			out_t = hi;
-			out_p = o + d * hi;
-			return true;
-		}
-		if (t >= t_max) break;
-		prev_t = t;
-		prev_gap = gap;
-	}
-	(void)prev_gap;
-	return false;
-}
-
-Vec3f TerrainNormal(const SkyState& s, const Vec3f& p, float dist) {
-	const float eps = std::max(1.0f, 0.005f * dist);
-	const float hl = EvalTerrainHeightRaw(s.surface_y, s.ground_far_z, s.seed, p.x - eps, p.z);
-	const float hr = EvalTerrainHeightRaw(s.surface_y, s.ground_far_z, s.seed, p.x + eps, p.z);
-	const float hd = EvalTerrainHeightRaw(s.surface_y, s.ground_far_z, s.seed, p.x, p.z - eps);
-	const float hu = EvalTerrainHeightRaw(s.surface_y, s.ground_far_z, s.seed, p.x, p.z + eps);
-	return SafeNormalize(Vec3f(hl - hr, 2.0f * eps, hd - hu), Vec3f(0.0f, 1.0f, 0.0f));
-}
-
-float TerrainShadowFactor(const SkyState& s, const Vec3f& p) {
-	if (s.sun_dir.y <= 0.02f || (s.sun_color.x + s.sun_color.y + s.sun_color.z) < 0.01f) return 1.0f;
-	float shade = 1.0f;
-	for (int i = 1; i <= 5; ++i) {
-		const float st = static_cast<float>(i) * (14.0f + 10.0f * static_cast<float>(i));
-		const Vec3f sp = p + s.sun_dir * st;
-		if (sp.z > s.ground_far_z || sp.z < kTerrainFarZ) break;
-		const float h = EvalTerrainHeightRaw(s.surface_y, s.ground_far_z, s.seed, sp.x, sp.z);
-		if (h > sp.y + 0.5f) {
-			const float occ = SmoothStep(0.0f, 18.0f, h - sp.y);
-			shade = std::min(shade, 1.0f - 0.62f * occ);
-		}
-	}
-	return shade;
-}
-
-Vec3f ShadeTerrain3D(const SkyState& s, const Vec3f& p, float dist) {
-	const Vec3f n = TerrainNormal(s, p, dist);
-	const float sea_y = s.surface_y + kSeaLevelOffset;
-	const float rel = p.y - s.surface_y;
-	const float alt_sea = p.y - sea_y;
-	const float slope = 1.0f - std::clamp(n.y, 0.0f, 1.0f);
-
-	const float tex_n = Fbm2(p.x * 0.045f + s.seed, p.z * 0.045f + 3.0f, 3);
-	const float fine_n = Noise2(p.x * 0.22f, p.z * 0.22f);
-
-	// Biome layers: wet shore -> meadow -> conifer forest -> granite cliffs -> alpine snow
-	const Vec3f shore = Mix(Vec3f(0.46f, 0.40f, 0.28f), Vec3f(0.32f, 0.30f, 0.28f), SmoothStep(0.28f, 0.60f, slope));
-	const Vec3f meadow = Mix(Vec3f(0.22f, 0.39f, 0.13f), Vec3f(0.34f, 0.46f, 0.17f), tex_n);
-	const Vec3f forest = Mix(Vec3f(0.12f, 0.25f, 0.14f), Vec3f(0.21f, 0.35f, 0.17f), tex_n);
-	const Vec3f granite = Mix(Vec3f(0.33f, 0.33f, 0.38f), Vec3f(0.51f, 0.47f, 0.45f), tex_n);
-	const Vec3f snow = Vec3f(0.94f, 0.96f, 1.0f);
-
-	Vec3f albedo = Mix(shore, meadow, SmoothStep(1.8f, 9.5f, alt_sea));
-	// Seamless grass transition right along ground_far_z (matches flat station shelf)
-	const float shelf_blend = 1.0f - SmoothStep(0.0f, 22.0f, s.ground_far_z - p.z);
-	albedo = Mix(albedo, meadow, shelf_blend * 0.85f);
-
-	albedo = Mix(albedo, forest, SmoothStep(4.0f, 16.0f, rel) * (1.0f - SmoothStep(0.42f, 0.66f, slope)));
-	const float rock_mask = std::max(SmoothStep(28.0f, 52.0f, rel + (tex_n - 0.5f) * 18.0f), SmoothStep(0.34f, 0.58f, slope));
-	albedo = Mix(albedo, granite, rock_mask);
-
-	const float snow_elev = rel + (tex_n - 0.5f) * 22.0f + n.y * 18.0f - slope * 32.0f;
-	const float snow_mask = SmoothStep(54.0f, 74.0f, snow_elev) * SmoothStep(34.0f, 52.0f, rel);
-	albedo = Mix(albedo, snow, snow_mask);
-	albedo *= (0.90f + 0.18f * fine_n);
-
-	const float sun_l = std::max(Dot(n, s.sun_dir), 0.0f);
-	const float moon_l = std::max(Dot(n, s.moon_dir), 0.0f);
-	const float sh = TerrainShadowFactor(s, p);
-	const Vec3f shadow_fill = Mix(s.ambient, s.zenith * 0.82f + s.horizon * 0.36f, 0.36f);
-	Vec3f col = albedo * (shadow_fill * 0.72f + s.sun_color * (sun_l * 1.18f * sh) + s.moon_color * (moon_l * 1.38f));
-
-	// Warm sunset/sunrise rim & subtle low-elevation valley mist
-	const float mist = (1.0f - SmoothStep(0.0f, 38.0f, alt_sea)) * 0.16f * SmoothStep(60.0f, 350.0f, dist);
-	col = Mix(col, s.horizon, mist);
-	return ApplyAerialHaze(s, col, dist);
-}
-
 Vec3f ShadeCurvedOcean(const SkyState& s, const Vec3f& o, const Vec3f& d, const Vec3f& p, float dist, bool curved) {
 	(void)curved;
 	const float sea_y = s.surface_y + kSeaLevelOffset;
@@ -293,12 +155,12 @@ Vec3f ShadeCurvedOcean(const SkyState& s, const Vec3f& o, const Vec3f& d, const 
 	const float arc_s = -R * std::atan2(-nz_rel, ny_rel);
 	const Vec3f t_arc(0.0f, n.z, -n.y);
 
-	// Distance-attenuated animated wave ripples across real km viewing distances.
+	// Lean distance-attenuated 1-octave animated wave ripples across real km viewing distances.
 	const float wave_fade = std::exp(-dist * 0.00018f);
 	const float drift = s.cloud_time * 1.15f;
-	const float w0 = Fbm2(p.x * 0.036f + drift * 0.18f, arc_s * 0.052f - drift * 0.34f, 2);
-	const float wx = Fbm2((p.x + 2.5f) * 0.036f + drift * 0.18f, arc_s * 0.052f - drift * 0.34f, 2);
-	const float wz = Fbm2(p.x * 0.036f + drift * 0.18f, (arc_s + 2.5f) * 0.052f - drift * 0.34f, 2);
+	const float w0 = Noise2(p.x * 0.042f + drift * 0.18f, arc_s * 0.062f - drift * 0.34f);
+	const float wx = Noise2((p.x + 2.5f) * 0.042f + drift * 0.18f, arc_s * 0.062f - drift * 0.34f);
+	const float wz = Noise2(p.x * 0.042f + drift * 0.18f, (arc_s + 2.5f) * 0.062f - drift * 0.34f);
 	const float ripple_x = (wx - w0) * 0.42f * wave_fade;
 	const float ripple_z = (wz - w0) * 0.56f * wave_fade;
 	const Vec3f nw = SafeNormalize(n - Vec3f(ripple_x, 0.0f, 0.0f) - t_arc * ripple_z, n);
@@ -307,16 +169,8 @@ Vec3f ShadeCurvedOcean(const SkyState& s, const Vec3f& o, const Vec3f& d, const 
 	const float ndv = std::max(Dot(nw, v), 0.0f);
 	const float fresnel = 0.04f + 0.96f * std::pow(1.0f - ndv, 4.2f);
 
-	// Coastal water depth tinting & white surf foam inside the 3D terrain zone.
-	Vec3f water_body = Mix(Vec3f(0.03f, 0.14f, 0.29f), Vec3f(0.05f, 0.22f, 0.40f), 0.35f + 0.65f * w0);
-	float foam = 0.0f;
-	if (p.z > kTerrainFarZ && p.z <= s.ground_far_z) {
-		const float th = EvalTerrainHeightRaw(s.surface_y, s.ground_far_z, s.seed, p.x, p.z);
-		const float depth = std::max(sea_y - th, 0.0f);
-		const float shallow = 1.0f - SmoothStep(0.0f, 9.0f, depth);
-		water_body = Mix(water_body, Vec3f(0.10f, 0.46f, 0.48f), shallow * 0.72f);
-		foam = (1.0f - SmoothStep(0.0f, 1.35f, depth)) * (0.65f + 0.35f * Noise2(p.x * 0.25f + drift, p.z * 0.25f));
-	}
+	Vec3f water_body = Mix(Vec3f(0.03f, 0.14f, 0.29f), Vec3f(0.06f, 0.26f, 0.44f), 0.35f + 0.65f * w0);
+	const float foam = 0.0f;
 
 	// Sky reflection along reflected ray.
 	const Vec3f refl = d - nw * (2.0f * Dot(d, nw));
@@ -1003,97 +857,20 @@ float Daylight(const SkyState& s) {
 	return Saturate(std::max({ s.sun_color.x, s.sun_color.y, s.sun_color.z }));
 }
 
-float SurfaceFactor(const SkyState& s, float y) {
-	return SmoothStep(s.surface_y - 9.0f, s.surface_y + 0.5f, y);
+float SurfaceFactor(const SkyState& s, const Vec3f& p) {
+	if (p.z < s.slab_back_z - 0.5f) return 1.0f;
+	return SmoothStep(s.surface_y - 9.0f, s.surface_y + 0.5f, p.y);
 }
 
-Vec3f AmbientScale(const SkyState& s, float y) {
+Vec3f AmbientScale(const SkyState& s, const Vec3f& p) {
 	if (!s.enabled) return Vec3f(1.0f);
-	return Mix(Vec3f(1.0f), s.ambient, SurfaceFactor(s, y));
+	return Mix(Vec3f(1.0f), s.ambient, SurfaceFactor(s, p));
 }
 
-bool SunReaches(const SkyState& s, float y) {
-	return s.enabled && y >= s.surface_y - 0.35f;
-}
-
-bool IntersectAnalytic(const SkyState& s, const Vec3f& o, const Vec3f& d, float max_t, float& out_t, int& out_kind) {
-	out_kind = kHitNone;
-	out_t = max_t;
+bool SunReaches(const SkyState& s, const Vec3f& p) {
 	if (!s.enabled) return false;
-	// Rear ground plane (seen from above)
-	if (d.y < -1e-6f && o.y > s.surface_y) {
-		const float tg = (s.surface_y - o.y) / d.y;
-		if (tg > 1e-4f && tg < out_t) {
-			const float pz = o.z + d.z * tg;
-			if (pz < s.slab_back_z && pz > s.ground_far_z) {
-				out_t = tg;
-				out_kind = kHitGround;
-			}
-		}
-	}
-	// Soil back wall (seen from the front, through caves / dug tunnels / block gaps)
-	const float wall_z = s.slab_back_z - 0.02f;
-	if (d.z < -1e-6f && o.z > wall_z) {
-		const float tw = (wall_z - o.z) / d.z;
-		if (tw > 1e-4f && tw < out_t) {
-			const float py = o.y + d.y * tw;
-			if (py < s.surface_y) {
-				out_t = tw;
-				out_kind = kHitWall;
-			}
-		}
-	}
-	return out_kind != kHitNone;
-}
-
-bool AnalyticOccludes(const SkyState& s, const Vec3f& o, const Vec3f& d, float dist) {
-	if (!s.enabled) return false;
-	if (std::abs(d.y) > 1e-6f) {
-		const float tg = (s.surface_y - o.y) / d.y;
-		if (tg > 1e-3f && tg < dist) {
-			const float pz = o.z + d.z * tg;
-			if (pz < s.slab_back_z && pz > s.ground_far_z) return true;
-		}
-	}
-	const float wall_z = s.slab_back_z - 0.02f;
-	if (std::abs(d.z) > 1e-6f) {
-		const float tw = (wall_z - o.z) / d.z;
-		if (tw > 1e-3f && tw < dist && o.y + d.y * tw < s.surface_y) return true;
-	}
-	return false;
-}
-
-Vec3f AnalyticNormal(int kind) {
-	return (kind == kHitGround) ? Vec3f(0.0f, 1.0f, 0.0f) : Vec3f(0.0f, 0.0f, 1.0f);
-}
-
-Vec3f AnalyticAlbedo(const SkyState& s, int kind, const Vec3f& p, const std::vector<Vec4f>& atlas) {
-	if (kind == kHitGround) {
-		const float n1 = Fbm2(p.x * 0.055f, p.z * 0.055f, 3);
-		const float n2 = Noise2(p.x * 0.45f, p.z * 0.45f);
-		Vec3f g = Mix(Vec3f(0.22f, 0.38f, 0.13f), Vec3f(0.36f, 0.46f, 0.17f), n1);
-		g = Mix(g, Vec3f(0.43f, 0.35f, 0.22f), SmoothStep(0.64f, 0.78f, Fbm2(p.x * 0.022f + 5.0f, p.z * 0.022f, 3)));
-		g *= 0.88f + 0.24f * n2;
-		// Trodden soil edge right behind the block slab
-		g = Mix(g, Vec3f(0.40f, 0.28f, 0.17f) * (0.9f + 0.2f * n2), SmoothStep(s.slab_back_z - 1.8f, s.slab_back_z - 0.2f, p.z));
-		// Blend far meadow edge seamlessly into the real 3D terrain at ground_far_z
-		const float far_blend = SmoothStep(s.ground_far_z + 12.0f, s.ground_far_z, p.z);
-		g = Mix(g, Vec3f(0.22f, 0.39f, 0.13f), far_blend * 0.65f);
-		return g;
-	}
-	// Soil back wall: real Soil.png tiled on the 6x6 block grid, darkened so caves read as recessed
-	Vec3f soil(0.36f, 0.24f, 0.14f);
-	const Vec3i info = s.soil_texture;
-	if (info.z >= 0 && info.x > 0 && info.y > 0) {
-		const float u = Fract(p.x / 6.0f);
-		const float v = 1.0f - Fract(p.y / 6.0f);
-		const int x = std::clamp(static_cast<int>(std::round(u * static_cast<float>(info.x - 1))), 0, info.x - 1);
-		const int y = std::clamp(static_cast<int>(std::round(v * static_cast<float>(info.y - 1))), 0, info.y - 1);
-		const size_t idx = static_cast<size_t>(info.z) + static_cast<size_t>(y) * static_cast<size_t>(info.x) + static_cast<size_t>(x);
-		if (idx < atlas.size()) soil = Vec3f(atlas[idx].x, atlas[idx].y, atlas[idx].z);
-	}
-	const float depth_dim = Mix(1.0f, 0.78f, Saturate((s.surface_y - p.y) / 900.0f));
-	return soil * (0.55f * depth_dim);
+	if (p.z < s.slab_back_z - 0.5f) return true;
+	return p.y >= s.surface_y - 0.35f;
 }
 
 Vec3f ApplyAerialHaze(const SkyState& s, const Vec3f& col, float dist) {
@@ -1104,16 +881,7 @@ Vec3f ApplyAerialHaze(const SkyState& s, const Vec3f& col, float dist) {
 Vec3f Backdrop(const SkyState& s, const Vec3f& o, const Vec3f& d) {
 	float ocean_t = FLT_MAX;
 	bool ocean_curved = false;
-	const bool ocean_hit = IntersectCurvedOcean(s, o, d, FLT_MAX, ocean_t, ocean_curved);
-
-	float terr_t = FLT_MAX;
-	Vec3f terr_p(0.0f);
-	const bool terr_hit = IntersectTerrain3D(s, o, d, ocean_hit ? ocean_t : FLT_MAX, terr_t, terr_p);
-
-	if (terr_hit) {
-		return ShadeTerrain3D(s, terr_p, terr_t);
-	}
-	if (ocean_hit) {
+	if (IntersectCurvedOcean(s, o, d, FLT_MAX, ocean_t, ocean_curved)) {
 		return ShadeCurvedOcean(s, o, d, o + d * ocean_t, ocean_t, ocean_curved);
 	}
 	return SkyDomeColor(s, o, d);

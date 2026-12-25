@@ -47,6 +47,7 @@ add_library(dg4_sim STATIC
 	src/physics/rigid_body.cpp
 	src/world/terrain/world_generator.cpp
 	src/world/terrain/world_grid.cpp
+	src/world/terrain/far_landscape_mesh.cpp
 	src/world/particles/particle_systems.cpp
 	src/world/pod/pod_propeller.cpp
 	src/world/pod/pod_drill.cpp

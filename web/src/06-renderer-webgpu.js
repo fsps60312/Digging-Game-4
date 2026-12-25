@@ -156,50 +156,18 @@ fn sky_ridge2(x_in: f32, y_in: f32, oct: i32) -> f32 {
 }
 
 fn sky_enabled() -> bool { return u.sun_dir.w > 0.5; }
-fn sky_surface_factor(y: f32) -> f32 { return smoothstep(u.sky_geom.x - 9.0, u.sky_geom.x + 0.5, y); }
-fn sky_ambient_scale(y: f32) -> vec3<f32> {
+fn sky_surface_factor(p: vec3<f32>) -> f32 {
+  if (p.z < u.sky_geom.y - 0.5) { return 1.0; }
+  return smoothstep(u.sky_geom.x - 9.0, u.sky_geom.x + 0.5, p.y);
+}
+fn sky_ambient_scale(p: vec3<f32>) -> vec3<f32> {
   if (!sky_enabled()) { return vec3<f32>(1.0); }
-  return mix(vec3<f32>(1.0), u.ambient.xyz, sky_surface_factor(y));
+  return mix(vec3<f32>(1.0), u.ambient.xyz, sky_surface_factor(p));
 }
-fn sky_sun_reaches(y: f32) -> bool { return sky_enabled() && (y >= u.sky_geom.x - 0.35); }
-
-fn sky_intersect_analytic(o: vec3<f32>, d: vec3<f32>, max_t: f32) -> vec2<f32> {
-  // Returns (t, kind as f32)
-  var best_t = max_t;
-  var kind: f32 = 0.0;
-  if (!sky_enabled()) { return vec2<f32>(best_t, kind); }
-  let sy = u.sky_geom.x; let bz = u.sky_geom.y; let fz = u.sky_geom.z;
-  if (d.y < -1e-6 && o.y > sy) {
-    let tg = (sy - o.y) / d.y;
-    if (tg > 1e-4 && tg < best_t) {
-      let pz = o.z + d.z * tg;
-      if (pz < bz && pz > fz) { best_t = tg; kind = 1.0; }
-    }
-  }
-  let wz = bz - 0.02;
-  if (d.z < -1e-6 && o.z > wz) {
-    let tw = (wz - o.z) / d.z;
-    if (tw > 1e-4 && tw < best_t && o.y + d.y * tw < sy) { best_t = tw; kind = 2.0; }
-  }
-  return vec2<f32>(best_t, kind);
-}
-
-fn sky_analytic_occludes(o: vec3<f32>, d: vec3<f32>, dist: f32) -> bool {
+fn sky_sun_reaches(p: vec3<f32>) -> bool {
   if (!sky_enabled()) { return false; }
-  let sy = u.sky_geom.x; let bz = u.sky_geom.y; let fz = u.sky_geom.z;
-  if (abs(d.y) > 1e-6) {
-    let tg = (sy - o.y) / d.y;
-    if (tg > 1e-3 && tg < dist) {
-      let pz = o.z + d.z * tg;
-      if (pz < bz && pz > fz) { return true; }
-    }
-  }
-  let wz = bz - 0.02;
-  if (abs(d.z) > 1e-6) {
-    let tw = (wz - o.z) / d.z;
-    if (tw > 1e-3 && tw < dist && o.y + d.y * tw < sy) { return true; }
-  }
-  return false;
+  if (p.z < u.sky_geom.y - 0.5) { return true; }
+  return p.y >= u.sky_geom.x - 0.35;
 }
 
 fn sample_block_tile(tile_id: i32, uv: vec2<f32>) -> vec3<f32> {
@@ -207,24 +175,6 @@ fn sample_block_tile(tile_id: i32, uv: vec2<f32>) -> vec3<f32> {
   let ty = f32(tile_id >> 2);
   let inner = clamp(uv, vec2<f32>(0.01), vec2<f32>(0.99));
   return textureSampleLevel(u_tex_blocks, u_sampler, (vec2<f32>(tx, ty) + inner) * 0.25, 0.0).rgb;
-}
-
-fn sky_analytic_albedo(kind: i32, p: vec3<f32>) -> vec3<f32> {
-  let sy = u.sky_geom.x; let bz = u.sky_geom.y; let fz = u.sky_geom.z;
-  if (kind == 1) {
-    let n1 = sky_fbm2(p.x * 0.055, p.z * 0.055, 3);
-    let n2 = sky_noise2(p.x * 0.45, p.z * 0.45);
-    var g = mix(vec3<f32>(0.22, 0.38, 0.13), vec3<f32>(0.36, 0.46, 0.17), n1);
-    g = mix(g, vec3<f32>(0.43, 0.35, 0.22), smoothstep(0.64, 0.78, sky_fbm2(p.x * 0.022 + 5.0, p.z * 0.022, 3)));
-    g *= 0.88 + 0.24 * n2;
-    g = mix(g, vec3<f32>(0.40, 0.28, 0.17) * (0.9 + 0.2 * n2), smoothstep(bz - 1.8, bz - 0.2, p.z));
-    let fb = smoothstep(fz + 12.0, fz, p.z);
-    return mix(g, vec3<f32>(0.22, 0.39, 0.13), fb * 0.65);
-  }
-  let uv = vec2<f32>(fract(p.x / 6.0), 1.0 - fract(p.y / 6.0));
-  let soil = sample_block_tile(0, uv);
-  let dd = mix(1.0, 0.78, clamp((sy - p.y) / 900.0, 0.0, 1.0));
-  return soil * (0.55 * dd);
 }
 
 fn sky_apply_haze(col: vec3<f32>, dist: f32) -> vec3<f32> {
@@ -235,43 +185,6 @@ const SKY_SEA_LEVEL_OFFSET: f32 = -4.0;
 const SKY_TERRAIN_FAR_Z: f32    = -1050.0;
 const SKY_OCEAN_CYL_RADIUS: f32 = 6371000.0;
 const SKY_SUN_SCALE_TO_GPU: f32 = 100.0 / 7177528027.0;
-
-fn sky_terrain_gauss(dx: f32, dz: f32, rx: f32, rz: f32) -> f32 {
-  let u = dx / rx; let v = dz / rz;
-  return exp(-(u * u + v * v));
-}
-
-fn sky_eval_terrain_h(x: f32, z: f32) -> f32 {
-  let sy = u.sky_geom.x; let gz = u.sky_geom.z; let sd = u.sky_params.z;
-  let sea_y = sy + SKY_SEA_LEVEL_OFFSET;
-  let dt = max(gz - z, 0.0);
-  let ls = smoothstep(0.0, 50.0, dt);
-  if (ls <= 0.0) { return sy; }
-  let wx = x + 62.0 * (sky_fbm2(x * 0.0032 + sd * 0.7 + 3.1, z * 0.0032 + 7.4, 2) - 0.5);
-  let wz = z + 62.0 * (sky_fbm2(x * 0.0032 + sd * 1.1 + 19.7, z * 0.0032 + 2.3, 2) - 0.5);
-  let cn = (sky_fbm2(wx * 0.0036 + sd + 13.0, wz * 0.0036 + 9.0, 3) - 0.5) * 190.0;
-  let cf = 1.0 - smoothstep(430.0, 790.0, dt + cn);
-  let mf = smoothstep(180.0, 560.0, dt + cn * 0.65);
-  let base_h = mix(sy, sea_y - 10.0, mf);
-  var massifs =
-    0.98 * sky_terrain_gauss(wx + 235.0, wz + 435.0, 58.0, 160.0) +
-    0.96 * sky_terrain_gauss(wx - 232.0, wz + 440.0, 58.0, 160.0) +
-    0.90 * sky_terrain_gauss(wx + 430.0, wz + 480.0, 82.0, 185.0) +
-    0.90 * sky_terrain_gauss(wx - 435.0, wz + 475.0, 82.0, 185.0) +
-    0.58 * sky_terrain_gauss(wx + 6.0,   wz + 475.0, 40.0, 125.0);
-  if (abs(wx) > 520.0) {
-    let sh_x = wx + 520.0;
-    let wxp = sh_x - 1040.0 * floor(sh_x / 1040.0) - 520.0;
-    massifs += 0.80 * sky_terrain_gauss(wxp, wz + 495.0, 120.0, 185.0);
-  }
-  let pm = min(1.0, massifs);
-  let ft = 26.0 * sky_fbm2(wx * 0.0085 + sd * 1.3 + 11.0, wz * 0.0085 + 23.0, 3) * smoothstep(45.0, 210.0, dt) * cf;
-  let al = 118.0 * (0.45 + 0.55 * sky_ridge2(wx * 0.0052 + sd * 1.9 + 5.0, wz * 0.0052 + 17.0, 4)) * pm * cf;
-  let rd = 9.0 * (sky_ridge2(wx * 0.0185 + sd * 2.3 + 31.0, wz * 0.0185 + 13.0, 2) - 0.45) * pm * cf;
-  let sl = (1.0 - pm) * smoothstep(120.0, 340.0, dt) * 8.0;
-  let h = mix(sea_y - 10.0, base_h + ft * (0.35 + 0.65 * pm) + al + rd - sl, cf);
-  return mix(sy, h, ls);
-}
 
 fn sky_intersect_curved_ocean(o: vec3<f32>, d: vec3<f32>, max_t: f32) -> vec3<f32> {
   let sea_y = u.sky_geom.x + SKY_SEA_LEVEL_OFFSET; let R = SKY_OCEAN_CYL_RADIUS; let h = o.y - sea_y;
@@ -287,75 +200,6 @@ fn sky_intersect_curved_ocean(o: vec3<f32>, d: vec3<f32>, max_t: f32) -> vec3<f3
   return vec3<f32>(max_t, 0.0, 0.0);
 }
 
-fn sky_intersect_terrain3d(o: vec3<f32>, d: vec3<f32>, max_t: f32) -> f32 {
-  let z_near = u.sky_geom.z; let z_far = SKY_TERRAIN_FAR_Z;
-  if (d.z >= -1e-4 && (o.z > z_near || o.z < z_far)) { return -1.0; }
-  var t_min: f32 = 0.0; var t_max = max_t;
-  if (abs(d.z) > 1e-6) {
-    let tz0 = (z_near - o.z) / d.z; let tz1 = (z_far - o.z) / d.z;
-    t_min = max(t_min, min(tz0, tz1)); t_max = min(t_max, max(tz0, tz1));
-  } else if (o.z > z_near || o.z < z_far) { return -1.0; }
-  if (t_max <= t_min + 1e-3) { return -1.0; }
-  let max_h = u.sky_geom.x + 165.0;
-  if (d.y > 1e-6) { if (o.y > max_h || (max_h - o.y) / d.y < t_min) { return -1.0; } }
-  else if (d.y < -1e-6 && o.y > max_h) { t_min = max(t_min, (max_h - o.y) / d.y); if (t_max <= t_min + 1e-3) { return -1.0; } }
-  else if (o.y > max_h) { return -1.0; }
-  var t = t_min; var prev_t = t;
-  let p0 = o + d * t;
-  if (p0.y - sky_eval_terrain_h(p0.x, p0.z) <= 0.0 && t > 1e-3) { return t; }
-  for (var i: i32 = 0; i < 96; i++) {
-    t = min(t + max(3.5, 0.032 * t), t_max);
-    let p = o + d * t;
-    if (p.y - sky_eval_terrain_h(p.x, p.z) <= 0.0) {
-      var lo = prev_t; var hi = t;
-      for (var k: i32 = 0; k < 6; k++) {
-        let mid = 0.5 * (lo + hi);
-        let mp = o + d * mid;
-        if (mp.y - sky_eval_terrain_h(mp.x, mp.z) <= 0.0) { hi = mid; } else { lo = mid; }
-      }
-      return hi;
-    }
-    if (t >= t_max) { break; }
-    prev_t = t;
-  }
-  return -1.0;
-}
-
-fn sky_shade_terrain3d(p: vec3<f32>, dist: f32) -> vec3<f32> {
-  let eps = max(1.0, 0.005 * dist);
-  let raw_n = vec3<f32>(sky_eval_terrain_h(p.x - eps, p.z) - sky_eval_terrain_h(p.x + eps, p.z),
-                        2.0 * eps,
-                        sky_eval_terrain_h(p.x, p.z - eps) - sky_eval_terrain_h(p.x, p.z + eps));
-  let n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(raw_n), length(raw_n) > 1e-6);
-  let sea_y = u.sky_geom.x + SKY_SEA_LEVEL_OFFSET; let rel = p.y - u.sky_geom.x; let alt_sea = p.y - sea_y;
-  let slope = 1.0 - clamp(n.y, 0.0, 1.0);
-  let tn = sky_fbm2(p.x * 0.045 + u.sky_params.z, p.z * 0.045 + 3.0, 3);
-  let fnv = sky_noise2(p.x * 0.22, p.z * 0.22);
-  let shore = mix(vec3<f32>(0.46, 0.40, 0.28), vec3<f32>(0.32, 0.30, 0.28), smoothstep(0.28, 0.60, slope));
-  let meadow = mix(vec3<f32>(0.22, 0.39, 0.13), vec3<f32>(0.34, 0.46, 0.17), tn);
-  let forest = mix(vec3<f32>(0.12, 0.25, 0.14), vec3<f32>(0.21, 0.35, 0.17), tn);
-  let granite = mix(vec3<f32>(0.33, 0.33, 0.38), vec3<f32>(0.51, 0.47, 0.45), tn);
-  var alb = mix(shore, meadow, smoothstep(1.8, 9.5, alt_sea));
-  alb = mix(alb, meadow, (1.0 - smoothstep(0.0, 22.0, u.sky_geom.z - p.z)) * 0.85);
-  alb = mix(alb, forest, smoothstep(4.0, 16.0, rel) * (1.0 - smoothstep(0.42, 0.66, slope)));
-  alb = mix(alb, granite, max(smoothstep(28.0, 52.0, rel + (tn - 0.5) * 18.0), smoothstep(0.34, 0.58, slope)));
-  let se = rel + (tn - 0.5) * 22.0 + n.y * 18.0 - slope * 32.0;
-  alb = mix(alb, vec3<f32>(0.94, 0.96, 1.0), smoothstep(54.0, 74.0, se) * smoothstep(34.0, 52.0, rel)) * (0.90 + 0.18 * fnv);
-  var sh: f32 = 1.0;
-  if (u.sun_dir.y > 0.02 && (u.sun_color.x + u.sun_color.y + u.sun_color.z) >= 0.01) {
-    for (var i: i32 = 1; i <= 5; i++) {
-      let sp = p + u.sun_dir.xyz * (f32(i) * (14.0 + 10.0 * f32(i)));
-      if (sp.z > u.sky_geom.z || sp.z < SKY_TERRAIN_FAR_Z) { break; }
-      let hh = sky_eval_terrain_h(sp.x, sp.z);
-      if (hh > sp.y + 0.5) { sh = min(sh, 1.0 - 0.62 * smoothstep(0.0, 18.0, hh - sp.y)); }
-    }
-  }
-  let fill = mix(u.ambient.xyz, u.zenith.xyz * 0.82 + u.horizon.xyz * 0.36, 0.36);
-  let col = alb * (fill * 0.72 + u.sun_color.xyz * (max(dot(n, u.sun_dir.xyz), 0.0) * 1.18 * sh) + u.moon_color.xyz * (max(dot(n, u.moon_dir.xyz), 0.0) * 1.38));
-  let mist = (1.0 - smoothstep(0.0, 38.0, alt_sea)) * 0.16 * smoothstep(60.0, 350.0, dist);
-  return sky_apply_haze(mix(col, u.horizon.xyz, mist), dist);
-}
-
 fn sky_shade_curved_ocean(d: vec3<f32>, p: vec3<f32>, dist: f32, curved: bool) -> vec3<f32> {
   let sea_y = u.sky_geom.x + SKY_SEA_LEVEL_OFFSET; let R = SKY_OCEAN_CYL_RADIUS; let inv_r = 1.0 / R;
   let ny_r = 1.0 + (p.y - sea_y) * inv_r; let nz_r = p.z * inv_r;
@@ -364,19 +208,13 @@ fn sky_shade_curved_ocean(d: vec3<f32>, p: vec3<f32>, dist: f32, curved: bool) -
   let arc_s = -R * atan2(-nz_r, ny_r);
   let t_arc = vec3<f32>(0.0, n.z, -n.y);
   let wf = exp(-dist * 0.00018); let dr = u.sky_params.y * 1.15;
-  let w0 = sky_fbm2(p.x * 0.036 + dr * 0.18, arc_s * 0.052 - dr * 0.34, 2);
-  let wx = sky_fbm2((p.x + 2.5) * 0.036 + dr * 0.18, arc_s * 0.052 - dr * 0.34, 2);
-  let wz = sky_fbm2(p.x * 0.036 + dr * 0.18, (arc_s + 2.5) * 0.052 - dr * 0.34, 2);
+  let w0 = sky_noise2(p.x * 0.042 + dr * 0.18, arc_s * 0.062 - dr * 0.34);
+  let wx = sky_noise2((p.x + 2.5) * 0.042 + dr * 0.18, arc_s * 0.062 - dr * 0.34);
+  let wz = sky_noise2(p.x * 0.042 + dr * 0.18, (arc_s + 2.5) * 0.062 - dr * 0.34);
   let nw = normalize(n - vec3<f32>((wx - w0) * 0.42 * wf, 0.0, 0.0) - t_arc * ((wz - w0) * 0.56 * wf));
   let v = -d;
   let fr = 0.04 + 0.96 * pow(1.0 - max(dot(nw, v), 0.0), 4.2);
-  var body = mix(vec3<f32>(0.03, 0.14, 0.29), vec3<f32>(0.05, 0.22, 0.40), 0.35 + 0.65 * w0);
-  var foam: f32 = 0.0;
-  if (p.z > SKY_TERRAIN_FAR_Z && p.z <= u.sky_geom.z) {
-    let dep = max(sea_y - sky_eval_terrain_h(p.x, p.z), 0.0);
-    body = mix(body, vec3<f32>(0.10, 0.46, 0.48), (1.0 - smoothstep(0.0, 9.0, dep)) * 0.72);
-    foam = (1.0 - smoothstep(0.0, 1.35, dep)) * (0.65 + 0.35 * sky_noise2(p.x * 0.25 + dr, p.z * 0.25));
-  }
+  let body = mix(vec3<f32>(0.03, 0.14, 0.29), vec3<f32>(0.06, 0.26, 0.44), 0.35 + 0.65 * w0);
   let refl = d - nw * (2.0 * dot(d, nw));
   let sky_refl = mix(u.horizon.xyz, u.zenith.xyz, smoothstep(0.0, 1.0, pow(max(refl.y, 0.0), 0.55)));
   let l_sun = select(u.sun_dir.xyz, normalize(u.sun_sphere.xyz), length(u.sun_sphere.xyz) > 1e-6);
@@ -385,8 +223,7 @@ fn sky_shade_curved_ocean(d: vec3<f32>, p: vec3<f32>, dist: f32, curved: bool) -
   let s_glint = u.sun_tint.xyz * (sv * (pow(sh, 110.0) * 2.15 + pow(sh, 16.0) * 0.34));
   let ms = pow(max(dot(nw, normalize(u.moon_dir.xyz + v)), 0.0), 64.0) * u.sky_params.x * smoothstep(-0.04, 0.05, u.moon_dir.y);
   let lit_body = body * (u.ambient.xyz * 0.85 + u.sun_color.xyz * (0.45 * max(dot(nw, u.sun_dir.xyz), 0.0)) + u.moon_color.xyz * 0.8);
-  var col = mix(lit_body, sky_refl, clamp(fr * 0.88 + 0.14, 0.0, 1.0)) + s_glint + vec3<f32>(0.55, 0.68, 0.96) * (ms * 0.55);
-  col = mix(col, mix(vec3<f32>(0.88, 0.93, 0.98), u.horizon.xyz, 0.25), clamp(foam * 0.82, 0.0, 1.0));
+  let col = mix(lit_body, sky_refl, clamp(fr * 0.88 + 0.14, 0.0, 1.0)) + s_glint + vec3<f32>(0.55, 0.68, 0.96) * (ms * 0.55);
   return mix(col, u.horizon.xyz, (1.0 - exp(-min(dist, 45000.0) * 0.000095)) * 0.65);
 }
 
@@ -715,11 +552,7 @@ fn sky_dome_color(o: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
 
 fn sky_backdrop(o: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
   let oc = sky_intersect_curved_ocean(o, d, MISS_T);
-  let ocean_hit = oc.y > 0.5;
-  let ocean_t = oc.x;
-  let terr_t = sky_intersect_terrain3d(o, d, select(MISS_T, ocean_t, ocean_hit));
-  if (terr_t >= 0.0) { return sky_shade_terrain3d(o + d * terr_t, terr_t); }
-  if (ocean_hit) { return sky_shade_curved_ocean(d, o + d * ocean_t, ocean_t, oc.z > 0.5); }
+  if (oc.y > 0.5) { return sky_shade_curved_ocean(d, o + d * oc.x, oc.x, oc.z > 0.5); }
   return sky_dome_color(o, d);
 }
 
@@ -881,14 +714,15 @@ fn intersect_scene(r: ptr<function, Ray>, skip_smoke: bool) {
 }
 
 fn shade_dir(pos: vec3<f32>, dir: vec3<f32>, n: vec3<f32>, skip_obj: i32, diff: vec3<f32>, spec: vec3<f32>, ke: f32, shadows: bool) -> vec3<f32> {
-  if (!sky_sun_reaches(pos.y)) { return vec3<f32>(0.0); }
+  if (!sky_sun_reaches(pos)) { return vec3<f32>(0.0); }
+  let bias = max(1e-3, 2e-4 * length(pos - u.eye));
   var ret = vec3<f32>(0.0);
   if (max(u.sun_color.x, max(u.sun_color.y, u.sun_color.z)) > 0.001) {
     let ndl = dot(n, u.sun_dir.xyz);
     if (ndl > 0.0) {
       let h = normalize(-dir + u.sun_dir.xyz);
       let c = (diff * min(ndl, 1.0) + spec * pow(clamp(dot(n, h), 0.0, 1.0), ke)) * u.sun_color.xyz;
-      if (!shadows || !hit_test(Ray(-1, skip_obj, 500.0, 0.0, pos + 1e-3 * u.sun_dir.xyz, u.sun_dir.xyz, vec3<f32>(0.0), vec2<f32>(0.0)))) {
+      if (!shadows || !hit_test(Ray(-1, skip_obj, 2000.0, 0.0, pos + (n + u.sun_dir.xyz) * bias, u.sun_dir.xyz, vec3<f32>(0.0), vec2<f32>(0.0)))) {
         ret += c;
       }
     }
@@ -898,31 +732,9 @@ fn shade_dir(pos: vec3<f32>, dir: vec3<f32>, n: vec3<f32>, skip_obj: i32, diff: 
     if (ndl > 0.0) {
       let h = normalize(-dir + u.moon_dir.xyz);
       let c = (diff * min(ndl, 1.0) + spec * pow(clamp(dot(n, h), 0.0, 1.0), ke)) * u.moon_color.xyz;
-      if (!shadows || !hit_test(Ray(-1, skip_obj, 500.0, 0.0, pos + 1e-3 * u.moon_dir.xyz, u.moon_dir.xyz, vec3<f32>(0.0), vec2<f32>(0.0)))) {
+      if (!shadows || !hit_test(Ray(-1, skip_obj, 2000.0, 0.0, pos + (n + u.moon_dir.xyz) * bias, u.moon_dir.xyz, vec3<f32>(0.0), vec2<f32>(0.0)))) {
         ret += c;
       }
-    }
-  }
-  return ret;
-}
-
-fn shade_analytic(pos: vec3<f32>, dir: vec3<f32>, kind: i32) -> vec3<f32> {
-  let n = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 1.0, 0.0), kind == 1);
-  let alb = sky_analytic_albedo(kind, pos);
-  let sp = vec3<f32>(0.05); let ke = 8.0;
-  var ret = alb * 0.55 * sky_ambient_scale(pos.y) + shade_dir(pos, dir, n, -1, alb, sp, ke, true);
-  for (var i: u32 = 0u; i < u.light_count; i++) {
-    let to_l = u.lights[i].xyz - pos;
-    let ndtl = dot(n, to_l);
-    if (ndtl <= 0.0) { continue; }
-    let d2 = dot(to_l, to_l); let dist = sqrt(d2);
-    let ld = to_l / dist;
-    let h = normalize(-dir + ld);
-    let c = (alb * min(ndtl / dist, 1.0) + sp * pow(clamp(dot(n, h), 0.0, 1.0), ke)) * (u.lights[i].w / max(d2, 1e-4));
-    if (max(c.x, max(c.y, c.z)) < 0.01) { continue; }
-    let so = pos + 1e-3 * ld;
-    if (!hit_test(Ray(-1, -1, dist, 0.0, so, ld, vec3<f32>(0.0), vec2<f32>(0.0))) && !sky_analytic_occludes(so, ld, dist)) {
-      ret += c;
     }
   }
   return ret;
@@ -944,7 +756,7 @@ fn shade_phong(r: Ray, attr: TriangleAttr, shadows: bool) -> vec3<f32> {
     diff = sample_mtl_tex(tex_id, tuv);
     amb = diff * 0.5;
   }
-  var ret = amb * sky_ambient_scale(r.pos.y) + shade_dir(r.pos, r.dir, r.n, r.obj, diff, spec, ke, shadows);
+  var ret = amb * sky_ambient_scale(r.pos) + shade_dir(r.pos, r.dir, r.n, r.obj, diff, spec, ke, shadows);
   for (var i: u32 = 0u; i < u.light_count; i++) {
     let to_l = u.lights[i].xyz - r.pos;
     let ndtl = dot(r.n, to_l);
@@ -956,11 +768,13 @@ fn shade_phong(r: Ray, attr: TriangleAttr, shadows: bool) -> vec3<f32> {
     if (max(c.x, max(c.y, c.z)) < 0.01) { continue; }
     if (!shadows) { ret += c; }
     else {
-      let so = r.pos + 1e-3 * ld;
-      if (!hit_test(Ray(-1, r.obj, dist, 0.0, so, ld, vec3<f32>(0.0), vec2<f32>(0.0))) && !sky_analytic_occludes(so, ld, dist)) {
+      if (!hit_test(Ray(-1, r.obj, dist, 0.0, r.pos + 1e-3 * ld, ld, vec3<f32>(0.0), vec2<f32>(0.0)))) {
         ret += c;
       }
     }
+  }
+  if (sky_enabled() && r.pos.z < u.sky_geom.y - 0.5) {
+    ret = sky_apply_haze(ret, length(r.pos - u.eye));
   }
   return ret;
 }
@@ -984,16 +798,6 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (r.i <= 0.1) { break; }
     let orig = r.pos;
     intersect_scene(&r, false);
-    let ah = sky_intersect_analytic(orig, r.dir, r.t);
-    let akind = i32(ah.y);
-    if (akind != 0) {
-      let hp = orig + r.dir * ah.x;
-      var ac = shade_analytic(hp, r.dir, akind);
-      if (akind == 1) { ac = sky_apply_haze(ac, ah.x); }
-      rgb += ac * r.i;
-      r.i = 0.0;
-      break;
-    }
     if (r.obj == -1) {
       if (sky_enabled()) { rgb += sky_backdrop(orig, r.dir) * r.i; }
       r.i = 0.0;
@@ -1011,14 +815,7 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (r.i > 0.1) {
     let orig = r.pos;
     intersect_scene(&r, true);
-    let ah = sky_intersect_analytic(orig, r.dir, r.t);
-    let akind = i32(ah.y);
-    if (akind != 0) {
-      let hp = orig + r.dir * ah.x;
-      var ac = shade_analytic(hp, r.dir, akind);
-      if (akind == 1) { ac = sky_apply_haze(ac, ah.x); }
-      rgb += ac * r.i;
-    } else if (r.obj != -1) {
+    if (r.obj != -1) {
       rgb += shade_phong(r, buf_tri_attr[u32(r.obj)], true) * r.i;
     } else if (sky_enabled()) {
       rgb += sky_backdrop(orig, r.dir) * r.i;

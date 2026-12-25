@@ -85,6 +85,10 @@ void World::InitRenderResources(RenderScene& scene, const std::string& asset_dir
 	// 5. Grocery Store (gx = +30, x = +183.0)
 	load_station("GroceryStore", "models/grocery_store/GroceryStore.obj",
 		Translate(Vec3d(station_x(30), ground_y, -10.5)), true);
+
+	// Build genuine 3D triangle mesh for rear meadow shelf, continuous terrain & recessed soil wall.
+	far_landscape_.Init(scene, static_cast<float>(ground_y),
+		static_cast<float>(-constants::kBlockDepth * 0.5), -36.0f, landscape_seed_, soil_texture_);
 }
 
 void World::ResetSimulation(uint64_t rng_seed) {
@@ -236,6 +240,9 @@ void World::ExtractRenderScene(RenderScene& scene, const CameraState& camera, in
 	auto& tris = scene.Triangles();
 
 	terrain_.EmitVisibleTriangles(tris, visible);
+	if (sky_enabled_) {
+		far_landscape_.EmitVisible(tris, visible, camera);
+	}
 	// Cull off-screen surface stations with margin so perspective depth / tall roofs never pop
 	constexpr double kPropMargin = 20.0;
 	for (const auto& prop : props_) {
@@ -249,7 +256,7 @@ void World::ExtractRenderScene(RenderScene& scene, const CameraState& camera, in
 	fumes_.EmitTriangles(tris);
 
 	// On the surface, sun/moon + headlights dominate; underground, keep full fill lights
-	const float sf = sky::SurfaceFactor(sky, static_cast<float>(pod_.Body().position.y));
+	const float sf = sky::SurfaceFactor(sky, Vec3f(pod_.Body().position));
 	const double fill_scale = sky.enabled ? (1.0 - 0.92 * static_cast<double>(sf)) : 1.0;
 	pod_.EmitLights(scene, fill_scale);
 }

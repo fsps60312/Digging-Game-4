@@ -14,6 +14,7 @@ void   (DG4_GL_APIENTRY* GenBuffers)(GLsizei, GLuint*) = nullptr;
 void   (DG4_GL_APIENTRY* DeleteBuffers)(GLsizei, const GLuint*) = nullptr;
 void   (DG4_GL_APIENTRY* BindBuffer)(GLenum, GLuint) = nullptr;
 void   (DG4_GL_APIENTRY* BufferData)(GLenum, GLsizeiptr_t, const void*, GLenum) = nullptr;
+void   (DG4_GL_APIENTRY* BufferSubData)(GLenum, GLsizeiptr_t, GLsizeiptr_t, const void*) = nullptr;
 void   (DG4_GL_APIENTRY* BindBufferBase)(GLenum, GLuint, GLuint) = nullptr;
 void   (DG4_GL_APIENTRY* GenVertexArrays)(GLsizei, GLuint*) = nullptr;
 void   (DG4_GL_APIENTRY* DeleteVertexArrays)(GLsizei, const GLuint*) = nullptr;
@@ -113,6 +114,7 @@ bool LoadGL43(std::string* out_error) {
 	ok = LoadFn(DeleteBuffers,       "glDeleteBuffers",       out_error) && ok;
 	ok = LoadFn(BindBuffer,          "glBindBuffer",          out_error) && ok;
 	ok = LoadFn(BufferData,          "glBufferData",          out_error) && ok;
+	ok = LoadFn(BufferSubData,       "glBufferSubData",       out_error) && ok;
 	ok = LoadFn(BindBufferBase,      "glBindBufferBase",      out_error) && ok;
 	ok = LoadFn(GenVertexArrays,     "glGenVertexArrays",     out_error) && ok;
 	ok = LoadFn(DeleteVertexArrays,  "glDeleteVertexArrays",  out_error) && ok;
