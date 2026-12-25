@@ -510,169 +510,18 @@ function parseObjModel(objText, mtlText, prefix, xform, materialMgr, useMtl = tr
 }
 
 // ============================================================================
-// Procedural 256x256 Multi-Material Pod Liveries (palettes compiled from pod_livery.cpp)
+// Procedural 256x256 Multi-Material Pod Liveries (compiled from pod_livery.cpp)
 // ============================================================================
 const POD_LIVERIES = CPP_POD_LIVERIES;
-
-function sdfRoundedBox(x, y, cx, cy, hx, hy, rad) {
-  const dx = Math.abs(x - cx) - (hx - rad);
-  const dy = Math.abs(y - cy) - (hy - rad);
-  const outD = Math.hypot(Math.max(dx, 0), Math.max(dy, 0));
-  const inD = Math.min(Math.max(dx, dy), 0);
-  return outD + inD - rad;
-}
-
-const STENCIL_DG04 = {
-  "D": [0x1C,0x12,0x11,0x11,0x11,0x12,0x1C],
-  "G": [0x0E,0x11,0x10,0x17,0x11,0x11,0x0F],
-  "-": [0x00,0x00,0x00,0x1F,0x00,0x00,0x00],
-  "0": [0x0E,0x11,0x13,0x15,0x19,0x11,0x0E],
-  "4": [0x02,0x06,0x0A,0x12,0x1F,0x02,0x02]
-};
-
-function generateSideLivery(pal, size, mirrorTextX) {
-  const out = new Uint8Array(size * size * 4);
-  const px = 1.0 / size;
-  const rivets = [
-    [0.10, 0.685], [0.30, 0.685], [0.50, 0.685], [0.70, 0.685], [0.90, 0.685],
-    [0.10, 0.925], [0.30, 0.925], [0.50, 0.925], [0.70, 0.925], [0.90, 0.925],
-    [0.40, 0.16],  [0.46, 0.16],  [0.40, 0.46],  [0.46, 0.46]
-  ];
-  const badge = "DG-04";
-  for (let iy = 0; iy < size; iy++) {
-    const v = (iy + 0.5) * px;
-    for (let ix = 0; ix < size; ix++) {
-      const u = (ix + 0.5) * px;
-      let col = mix3(pal.hull_primary, pal.hull_shade, smoothStep(0.08, 0.65, v));
-      if (v < 0.52) {
-        const archR = Math.hypot(u - 0.5, v - 0.5);
-        const seam = 1.0 - smoothStep(0.0, 0.008, Math.abs(archR - 0.455));
-        col = mix3(col, pal.chassis_dark, seam * 0.55);
-        const hi = 1.0 - smoothStep(0.0, 0.008, Math.abs(archR - 0.445));
-        col = mix3(col, pal.stripe_main, hi * 0.22);
-      }
-      if (v > 0.06 && v < 0.52) {
-        const vseam = 1.0 - smoothStep(0.0, 0.006, Math.abs(u - 0.43));
-        col = mix3(col, pal.chassis_dark, vseam * 0.50);
-      }
-      if (v >= 0.50 && v <= 0.655) {
-        if (v < 0.515 || v > 0.640) col = pal.chassis_dark;
-        else if (v < 0.538) col = pal.stripe_accent;
-        else col = pal.stripe_main;
-      }
-      if (v > 0.655) {
-        const f = smoothStep(0.66, 0.98, v);
-        col = mix3(v3Scale(pal.chassis_dark, 1.12), v3Scale(pal.chassis_dark, 0.78), f);
-        const dHaz = sdfRoundedBox(u, v, 0.50, 0.805, 0.43, 0.065, 0.015);
-        if (dHaz < 0.008) {
-          if (dHaz > -0.006) {
-            col = pal.hazard_dark;
-          } else {
-            const phase = ((u * 11.0 - v * 11.0) + 20.0) % 1.0;
-            col = mix3(pal.hazard_bright, pal.hazard_dark, smoothStep(0.47, 0.53, phase));
-          }
-        }
-      }
-      for (let k = 0; k < 4; k++) {
-        const ly = 0.305 + k * 0.038;
-        if (sdfRoundedBox(u, v, 0.27, ly, 0.095, 0.010, 0.005) < 0.004) {
-          col = (v > ly) ? mix3(pal.chassis_dark, pal.stripe_main, 0.25) : v3Scale(pal.chassis_dark, 0.45);
-        }
-      }
-      const dWin = sdfRoundedBox(u, v, 0.64, 0.355, 0.145, 0.092, 0.038);
-      if (dWin < 0.022) {
-        if (dWin >= 0.0) {
-          const bevel = smoothStep(0.022, 0.0, dWin);
-          col = mix3(v3Scale(pal.chassis_dark, 0.65), v3Scale(pal.chassis_dark, 1.45), bevel * (v < 0.35 ? 1.0 : 0.45));
-        } else {
-          let glass = mix3(pal.glass_top, pal.glass_bot, clamp((v - 0.26) / 0.19, 0, 1));
-          const g1 = 1.0 - smoothStep(0.012, 0.024, Math.abs((u - 0.58) + (v - 0.34) * 0.85));
-          const g2 = 1.0 - smoothStep(0.006, 0.014, Math.abs((u - 0.67) + (v - 0.34) * 0.85));
-          glass = mix3(glass, pal.glass_glint, Math.max(g1 * 0.48, g2 * 0.32));
-          col = mix3(v3Scale(pal.chassis_dark, 0.3), glass, 1.0 - smoothStep(-0.018, 0.0, dWin));
-        }
-      }
-      if (u >= 0.14 && u < 0.44 && v >= 0.550 && v < 0.625) {
-        const localU = mirrorTextX ? (0.44 - u) / 0.30 : (u - 0.14) / 0.30;
-        const localV = (v - 0.550) / 0.075;
-        const cellF = localU * 5.0;
-        const ci = clamp(Math.floor(cellF), 0, 4);
-        const gx = Math.floor((cellF - ci) * 6.0);
-        const gy = Math.floor(localV * 7.0);
-        const glyph = STENCIL_DG04[badge[ci]];
-        if (glyph && gx >= 0 && gx < 5 && gy >= 0 && gy < 7 && (glyph[gy] & (0x10 >> gx))) {
-          col = pal.stencil_color;
-        }
-      }
-      for (let k = 0; k < rivets.length; k++) {
-        const rv = rivets[k];
-        const rd = Math.hypot(u - rv[0], v - rv[1]);
-        if (rd < 0.009) {
-          col = (rd < 0.0055) ? mix3(pal.chassis_dark, pal.stripe_main, 0.55) : v3Scale(pal.chassis_dark, 0.45);
-        }
-      }
-      const o = (iy * size + ix) * 4;
-      out[o]     = Math.round(clamp(col[0], 0, 1) * 255);
-      out[o + 1] = Math.round(clamp(col[1], 0, 1) * 255);
-      out[o + 2] = Math.round(clamp(col[2], 0, 1) * 255);
-      out[o + 3] = 255;
-    }
-  }
-  return out;
-}
-
-function generateRoofLivery(pal, size) {
-  const out = new Uint8Array(size * size * 4);
-  const px = 1.0 / size;
-  for (let iy = 0; iy < size; iy++) {
-    const v = (iy + 0.5) * px;
-    for (let ix = 0; ix < size; ix++) {
-      const u = (ix + 0.5) * px;
-      const archT = 1.0 - Math.abs(u - 0.5) * 2.0;
-      let col = mix3(v3Scale(pal.hull_shade, 1.08), pal.hull_primary, smoothStep(0.0, 0.6, archT));
-      const dc = Math.abs(v - 0.5);
-      if (dc < 0.145) {
-        if (dc > 0.132) col = pal.chassis_dark;
-        else if (dc < 0.036) col = pal.stripe_accent;
-        else if (dc < 0.046) col = pal.chassis_dark;
-        else col = pal.stripe_main;
-      }
-      if (v < 0.04 || v > 0.96) col = mix3(col, pal.chassis_dark, 0.45);
-      const s1 = 1.0 - smoothStep(0.0, 0.007, Math.abs(u - 0.24));
-      const s2 = 1.0 - smoothStep(0.0, 0.007, Math.abs(u - 0.76));
-      col = mix3(col, pal.chassis_dark, Math.max(s1, s2) * 0.55);
-      const ru = u - 0.5, rv = v - 0.5;
-      const rad = Math.hypot(ru, rv);
-      if (rad < 0.125) {
-        if (rad > 0.112) col = v3Scale(pal.chassis_dark, 0.55);
-        else if (rad > 0.055) {
-          col = mix3(v3Scale(pal.chassis_dark, 1.35), v3Scale(pal.chassis_dark, 0.85), (rad - 0.055) / 0.057);
-          const ang = Math.atan2(rv, ru);
-          const step = TWO_PI / 8.0;
-          const nearest = Math.round(ang / step) * step;
-          if (Math.hypot(ru - 0.085 * Math.cos(nearest), rv - 0.085 * Math.sin(nearest)) < 0.011) {
-            col = mix3(pal.chassis_dark, pal.stripe_main, 0.65);
-          }
-        } else col = v3Scale(pal.chassis_dark, 0.40);
-      }
-      const o = (iy * size + ix) * 4;
-      out[o]     = Math.round(clamp(col[0], 0, 1) * 255);
-      out[o + 1] = Math.round(clamp(col[1], 0, 1) * 255);
-      out[o + 2] = Math.round(clamp(col[2], 0, 1) * 255);
-      out[o + 3] = 255;
-    }
-  }
-  return out;
-}
 
 function generatePodLiveryTextures(index, size = 256) {
   const pal = POD_LIVERIES[((index | 0) % POD_LIVERIES.length + POD_LIVERIES.length) % POD_LIVERIES.length];
   return {
     pal,
     size,
-    sidePos: generateSideLivery(pal, size, false),
-    sideNeg: generateSideLivery(pal, size, true),
-    roof:    generateRoofLivery(pal, size)
+    sidePos: cppGenerateSideLiveryTexture(pal, size, false),
+    sideNeg: cppGenerateSideLiveryTexture(pal, size, true),
+    roof:    cppGenerateRoofLiveryTexture(pal, size)
   };
 }
 

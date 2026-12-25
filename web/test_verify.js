@@ -94,7 +94,7 @@ const bundle = srcFiles.map(f => fs.readFileSync(path.join(srcDir, f), "utf8")).
   "\nmodule.exports = { World, WorldGrid, MaterialManager, parseObjModel, generatePodLiveryTextures, " +
   "DiggingGame2WorldGenerator, createSkyState, updateTimeOfDay, computeSunDirection, computeSunPosition, computeVirtualSunPosition, createCuteSunController, updateCuteSun, " +
   "createSkyEventController, triggerSkyEvent, updateSkyEvent, syncSkyEventToSky, mat4Identity, CONST, POD_LIVERIES, " +
-  "GL_FS_SRC, WGSL_RT_SRC, CPP_GLSL_ES3_SKY_SRC, CPP_CONST, CPP_POD_STATS, CPP_SKY_KEYS, " +
+  "GL_FS_SRC, WGSL_RT_SRC, CPP_GLSL_ES3_SKY_SRC, CPP_WGSL_SKY_SRC, CPP_CONST, CPP_POD_STATS, CPP_SKY_KEYS, " +
   "cppTerrainHeight, cppEvalTerrainBiomeAlbedo, cppEvalShelfAlbedo, cppComputeSunDirection };";
 const mod = { exports: {} };
 new Function("module", "console", "URLSearchParams", "setTimeout", bundle)(mod, console, URLSearchParams, setTimeout);
@@ -549,6 +549,35 @@ function checkWebSkyBudgets(label, srcText, startTok, endTok, oceanSig, noiseTok
 }
 assert.ok(!/\b\d+\.\d+[fF]\b/.test(api.CPP_GLSL_ES3_SKY_SRC), "Compiled GLSL ES3 sky must not contain float 'f' suffixes");
 assert.ok(!api.CPP_GLSL_ES3_SKY_SRC.includes("FLT_MAX"), "Compiled GLSL ES3 sky must map FLT_MAX -> MISS_T");
+// Strict WGSL static validator for compiled CPP_WGSL_SKY_SRC
+{
+  const w = api.CPP_WGSL_SKY_SRC;
+  let br = 0, pa = 0;
+  for (const ch of w) {
+    if (ch === "{") br++; else if (ch === "}") br--;
+    else if (ch === "(") pa++; else if (ch === ")") pa--;
+    assert.ok(br >= 0 && pa >= 0, "Negative delimiter balance in CPP_WGSL_SKY_SRC");
+  }
+  assert.strictEqual(br, 0, "Unbalanced braces in CPP_WGSL_SKY_SRC");
+  assert.strictEqual(pa, 0, "Unbalanced parens in CPP_WGSL_SKY_SRC");
+  const badWgsl = [
+    ["u_sky_", /\bu_sky_/],
+    ["FLT_MAX", /\bFLT_MAX\b/],
+    ["vecN(", /\bvec[234]\s*\(/],
+    ["ivec3(", /\bivec3\s*\(/],
+    ["ternary ?", /\?/],
+    ["atan(", /\batan\s*\(/],
+    ["float/int/uint cast", /\b(?:float|int|uint)\s*\(/],
+    [".xyz. swizzle", /\.xyz\./],
+    ["GLSL decl", /\b(?:float|int|uint|vec[234]|ivec3)\s+\w+/],
+    ["uniform-shadowing var u:", /\bvar\s+u\s*:/],
+    ["vec3(c)+0.5 broadcast", /vec3<f32>\(c\)\s*\+\s*0\.5/]
+  ];
+  for (const [label, re] of badWgsl) {
+    assert.ok(!re.test(w), "CPP_WGSL_SKY_SRC contains illegal token (" + label + ")");
+  }
+  console.log("[PASS] Strict WGSL static validator OK (" + (Buffer.byteLength(w) / 1024).toFixed(1) + " KB)");
+}
 assert.ok(api.GL_FS_SRC.includes("SampleMaterialTex(texId, tuv) * m1.xyz"), "WebGL2 must multiply texture by material diffuse (soil wall 0.52x)");
 assert.ok(api.WGSL_RT_SRC.includes("sample_mtl_tex(tex_id, tuv) * mtl.m1.xyz"), "WebGPU must multiply texture by material diffuse (soil wall 0.52x)");
 const gl2Budget = checkWebSkyBudgets(
@@ -558,8 +587,8 @@ const gl2Budget = checkWebSkyBudgets(
 );
 const gpuBudget = checkWebSkyBudgets(
   "WebGPU", api.WGSL_RT_SRC,
-  "fn sky_pcg(", "fn sky_backdrop(", "fn sky_shade_curved_ocean(",
-  "sky_noise2", "sky_fbm2", "sky_ridge2", "fn cs_main("
+  "fn SkyPcg(", "fn SkyBackdrop(", "fn SkyShadeCurvedOcean(",
+  "SkyNoise2", "SkyFbm2", "SkyRidge2", "fn cs_main("
 );
 const webUploadBytes = world.bvh.triGeom36.byteLength + world.bvh.triAttr80Raw.byteLength + world.bvh.node4Count * 64;
 assert.ok(world.bvh.triCount <= 20000, "Web triCount budget exceeded: " + world.bvh.triCount);
@@ -570,5 +599,24 @@ console.log("[PASS] Device-agnostic performance & shader complexity budgets OK (
             ", gl2_oceanNoise=" + gl2Budget.oceanNoiseCount + ", gpu_maxFor=" + gpuBudget.maxForBound +
             ", gpu_oceanNoise=" + gpuBudget.oceanNoiseCount + ", web_tris=" + world.bvh.triCount +
             ", web_bvh4=" + world.bvh.node4Count + ", upload=" + (webUploadBytes / (1024 * 1024)).toFixed(2) + " MiB)");
+
+// 6. Maintenance-surface budget: cpp2js.js + handwritten web/src/01..07.js < 235 KB
+{
+  const handFiles = [
+    path.join(__dirname, "tools", "cpp2js.js"),
+    ...srcFiles.slice(1).map(f => path.join(srcDir, f))
+  ];
+  let totalBytes = 0, totalLines = 0;
+  for (const fp of handFiles) {
+    const txt = fs.readFileSync(fp, "utf8");
+    const b = Buffer.byteLength(txt, "utf8");
+    const ln = txt.split("\n").length;
+    totalBytes += b;
+    totalLines += ln;
+  }
+  assert.ok(totalBytes < 235 * 1024, "Maintenance surface budget exceeded: " + totalBytes + " bytes");
+  console.log("[PASS] Maintenance surface OK (cpp2js.js + 01..07.js = " +
+              (totalBytes / 1024).toFixed(1) + " KB / " + totalLines + " lines; budget < 235 KB)");
+}
 
 console.log("\nALL WEB VERIFICATION CHECKS PASSED!");
