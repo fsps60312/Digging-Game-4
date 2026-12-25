@@ -101,6 +101,8 @@ struct SkyEventController {
 
 struct CuteSunInputs {
 	Vec3d sun_pos{ 38450000000.0, 30370000000.0, -141380000000.0 };
+	Vec3f cam_pos{ 0.0f, 0.0f, 47.434f };
+	bool has_cam_pos = false;
 	float surface_y = -24.0f;
 	float time_of_day = 15.0f;
 	Vec3f pod_pos{ 0.0f };
@@ -172,8 +174,18 @@ inline constexpr double kSunRadiusMeters      = 7177528027.0; // kSunAltitudeMet
 inline constexpr float  kSunGpuRadius         = 100.0f;       // normalized GPU radius unit (float32-safe)
 inline constexpr float  kSunOrbitInGpuUnits   = 2084.372f;    // (kSunOrbitRadiusMeters / kSunRadiusMeters) * 100
 
+// Screen-consistent virtual sun distance for expressive head tracking (keeps exact screen position).
+inline constexpr double kSunLookMinDistMeters = 110.0;
+inline constexpr double kSunLookDistScale     = 2.2;
+inline constexpr float  kSunLookMaxYawRad     = 0.72f;  // ~41 deg
+inline constexpr float  kSunLookMinPitchRad   = -0.56f; // ~-32 deg
+inline constexpr float  kSunLookMaxPitchRad   = 0.46f;  // ~+26 deg
+
 // Exact unit direction along the symmetric 1:1 circle bent parallel on the ocean cylinder (-14.5..+14.5 deg).
 Vec3f ComputeSunDirection(float hours);
+
+// Virtual sun position along the camera-to-sun ray scaled to target distance for visible head tracking.
+Vec3d ComputeVirtualSunPosition(const Vec3d& sun_pos_1au, const Vec3d& cam_pos, const Vec3d& target_pos);
 
 // Exact double-precision sun center in real meters (1 AU from the ocean cylinder surface).
 Vec3d ComputeSunPositionD(float surface_y, float hours);

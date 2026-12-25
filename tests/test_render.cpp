@@ -561,7 +561,7 @@ void TestSkyAndLandscape() {
 	EXPECT_NEAR(idle_l.gaze_x, idle_r.gaze_x, 1e-5);
 	EXPECT_NEAR(idle_l.gaze_y, idle_r.gaze_y, 1e-5);
 
-	// Natural reaction delay + exact dir(pod.pos - sun.pos) facing at Afternoon 15:00
+	// Natural reaction delay + screen-consistent virtual-sun facing at Afternoon 15:00
 	auto ctrl_fwd = [](const CuteSunController& c) {
 		const float cp = std::cos(c.pitch);
 		return Vec3f(std::sin(c.yaw) * cp, std::sin(c.pitch), std::cos(c.yaw) * cp);
@@ -569,9 +569,12 @@ void TestSkyAndLandscape() {
 	CuteSunController react_15;
 	uint32_t rng_15 = 888u;
 	const Vec3f pod_15(9.0f, -21.0f, 0.0f);
+	const Vec3f cam_15(9.0f, -21.0f, 47.4f);
 	for (int i = 0; i < 65; ++i) {
 		CuteSunInputs in;
 		in.sun_pos = sc_d;
+		in.cam_pos = cam_15;
+		in.has_cam_pos = true;
 		in.surface_y = sun_s.surface_y;
 		in.time_of_day = 15.0f;
 		in.pod_pos = pod_15;
@@ -583,11 +586,13 @@ void TestSkyAndLandscape() {
 		}
 	}
 	EXPECT_TRUE(react_15.reacting_to_pod);
-	EXPECT_TRUE(Dot(Vec3d(ctrl_fwd(react_15)), SafeNormalize(Vec3d(pod_15) - sc_d)) > 0.999);
+	const Vec3d sun_eff_15 = sky::ComputeVirtualSunPosition(sc_d, Vec3d(cam_15), Vec3d(pod_15));
+	EXPECT_TRUE(Dot(Vec3d(ctrl_fwd(react_15)), SafeNormalize(Vec3d(pod_15) - sun_eff_15)) > 0.999);
 
-	// Pod-reactive facing at Noon 12:00 (pod left vs right of overhead sun)
+	// Pod-reactive facing at Noon 12:00 (shared camera sees visible left/right turn toward pod)
 	sky::UpdateTimeOfDay(sun_s, 12.0f);
 	const Vec3d sc12_d = sky::ComputeSunPositionD(sun_s.surface_y, 12.0f);
+	const Vec3f cam_12(0.0f, -22.0f, 47.4f);
 	const Vec3f pod_l(-180.0f, -22.0f, 0.0f);
 	const Vec3f pod_r( 180.0f, -22.0f, 0.0f);
 	CuteSunController react_l, react_r;
@@ -595,6 +600,8 @@ void TestSkyAndLandscape() {
 	for (int i = 0; i < 65; ++i) {
 		CuteSunInputs in_l, in_r;
 		in_l.sun_pos = in_r.sun_pos = sc12_d;
+		in_l.cam_pos = in_r.cam_pos = cam_12;
+		in_l.has_cam_pos = in_r.has_cam_pos = true;
 		in_l.surface_y = in_r.surface_y = sun_s.surface_y;
 		in_l.time_of_day = in_r.time_of_day = 12.0f;
 		in_l.pod_pos = pod_l; in_r.pod_pos = pod_r;
@@ -603,9 +610,12 @@ void TestSkyAndLandscape() {
 		sky::UpdateCuteSun(react_r, 1.0f / 30.0f, in_r, rng_r);
 	}
 	EXPECT_TRUE(react_l.reacting_to_pod && react_r.reacting_to_pod);
-	// At real 1 AU (149.6M km), +-180 m on Earth differs by ~1.2e-9 rad: both face directly toward the pod!
-	EXPECT_TRUE(Dot(Vec3d(ctrl_fwd(react_l)), SafeNormalize(Vec3d(pod_l) - sc12_d)) > 0.999);
-	EXPECT_TRUE(Dot(Vec3d(ctrl_fwd(react_r)), SafeNormalize(Vec3d(pod_r) - sc12_d)) > 0.999);
+	const Vec3d sun_eff_l = sky::ComputeVirtualSunPosition(sc12_d, Vec3d(cam_12), Vec3d(pod_l));
+	const Vec3d sun_eff_r = sky::ComputeVirtualSunPosition(sc12_d, Vec3d(cam_12), Vec3d(pod_r));
+	EXPECT_TRUE(react_l.yaw < -0.35f && react_r.yaw > 0.35f);
+	EXPECT_NEAR(react_l.yaw + react_r.yaw, 0.0, 1e-4);
+	EXPECT_TRUE(Dot(Vec3d(ctrl_fwd(react_l)), SafeNormalize(Vec3d(pod_l) - sun_eff_l)) > 0.999);
+	EXPECT_TRUE(Dot(Vec3d(ctrl_fwd(react_r)), SafeNormalize(Vec3d(pod_r) - sun_eff_r)) > 0.999);
 
 	// Distant sky spectacles (Rocket, Fireworks, Meteor): render visibly & sun turns to watch after delay
 	sky::UpdateTimeOfDay(sun_s, 15.0f);
@@ -624,6 +634,8 @@ void TestSkyAndLandscape() {
 			sky::SyncSkyEventToSky(ev, ev_sky, &target_p);
 			CuteSunInputs in;
 			in.sun_pos = sc_d;
+			in.cam_pos = cam_15;
+			in.has_cam_pos = true;
 			in.surface_y = sun_s.surface_y;
 			in.time_of_day = 15.0f;
 			in.pod_pos = pod_15;

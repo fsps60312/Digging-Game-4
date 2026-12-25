@@ -88,6 +88,8 @@ private:
 	CuteSunController cute_sun_{};
 	SkyEventController sky_event_{};
 	uint32_t cute_sun_rng_ = 0x51A7F00Du;
+	Vec3d last_camera_pos_{ 0.0, 0.0, 47.434 };
+	bool has_camera_pos_ = false;
 
 	Rng rng_;
 	WorldEvents step_events_;

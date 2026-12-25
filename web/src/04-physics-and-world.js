@@ -2060,6 +2060,7 @@ class World {
     const diggingSurface = !!(this.pod.diggingCell && this.pod.diggingCell[1] >= -6);
     updateCuteSun(this.cuteSun, this.sky, clampedDt, this.pod.rb.position, this.pod.rb.velocity, diggingSurface, {
       hardImpact: peakDv,
+      camPos: this.camera.position,
       evActive: this.skyEvent.kind !== 0,
       evKind: this.skyEvent.kind,
       evPos,

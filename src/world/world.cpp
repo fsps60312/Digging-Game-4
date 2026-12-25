@@ -101,6 +101,7 @@ void World::ResetSimulation(uint64_t rng_seed) {
 	gravels_.Clear();
 	fumes_.Clear();
 	chimney_fume_accum_ = 0.0;
+	has_camera_pos_ = false;
 	step_events_.Clear();
 	last_frame_events_.Clear();
 	pod_.Stats() = PodStats{};
@@ -213,6 +214,8 @@ StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, 
 
 		CuteSunInputs sun_in;
 		sun_in.sun_pos = sun_pos;
+		sun_in.cam_pos = Vec3f(last_camera_pos_);
+		sun_in.has_cam_pos = has_camera_pos_;
 		sun_in.surface_y = surface_y;
 		sun_in.time_of_day = static_cast<float>(time_of_day_);
 		sun_in.pod_pos = Vec3f(pod_.Body().position);
@@ -234,6 +237,8 @@ StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, 
 void World::ExtractRenderScene(RenderScene& scene, const CameraState& camera, int viewport_w, int viewport_h) {
 	scene.BeginFrame();
 	scene.Camera() = camera;
+	last_camera_pos_ = camera.position;
+	has_camera_pos_ = true;
 
 	SkyState& sky = scene.Sky();
 	sky.enabled = sky_enabled_;

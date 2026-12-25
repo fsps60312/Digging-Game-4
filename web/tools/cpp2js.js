@@ -663,7 +663,12 @@ function generate() {
     kSunAngularRadiusRad: skyConstAll.kSunAngularRadiusRad,
     kSunRadiusMeters: skyConstAll.kSunRadiusMeters,
     kSunGpuRadius: skyConstAll.kSunGpuRadius,
-    kSunOrbitInGpuUnits: skyConstAll.kSunOrbitInGpuUnits
+    kSunOrbitInGpuUnits: skyConstAll.kSunOrbitInGpuUnits,
+    kSunLookMinDistMeters: skyConstAll.kSunLookMinDistMeters,
+    kSunLookDistScale: skyConstAll.kSunLookDistScale,
+    kSunLookMaxYawRad: skyConstAll.kSunLookMaxYawRad,
+    kSunLookMinPitchRad: skyConstAll.kSunLookMinPitchRad,
+    kSunLookMaxPitchRad: skyConstAll.kSunLookMaxPitchRad
   };
   const skyKeys = parseSkyKeys(skyModelCpp);
 
@@ -822,6 +827,16 @@ function cppComputeSunDirection(hours) {
   const u = cppEvalSunCylinderUnit(hours);
   const l = Math.hypot(u[0], u[1], u[2]);
   return l > 1e-12 ? [u[0] / l, u[1] / l, u[2] / l] : [0.0, 0.0, -1.0];
+}
+function cppComputeVirtualSunPosition(sunPos1au, camPos, targetPos) {
+  const dx = sunPos1au[0] - camPos[0], dy = sunPos1au[1] - camPos[1], dz = sunPos1au[2] - camPos[2];
+  const l = Math.hypot(dx, dy, dz);
+  const ux = l > 1e-12 ? dx / l : 0.0;
+  const uy = l > 1e-12 ? dy / l : 0.0;
+  const uz = l > 1e-12 ? dz / l : -1.0;
+  const targetDist = Math.hypot(targetPos[0] - camPos[0], targetPos[1] - camPos[1], targetPos[2] - camPos[2]);
+  const dEff = Math.max(CPP_SKY_CONSTANTS.kSunLookMinDistMeters, CPP_SKY_CONSTANTS.kSunLookDistScale * targetDist);
+  return [camPos[0] + ux * dEff, camPos[1] + uy * dEff, camPos[2] + uz * dEff];
 }
 function cppComputeSunPositionD(surface_y, hours) {
   const cyl = cppEvalSunCylinderUnit(hours);

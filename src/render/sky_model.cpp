@@ -820,6 +820,13 @@ Vec3f ComputeSunDirection(float hours) {
 	return SafeNormalize(Vec3f(EvalSunCylinderUnit(hours)), Vec3f(0.0f, 0.0f, -1.0f));
 }
 
+Vec3d ComputeVirtualSunPosition(const Vec3d& sun_pos_1au, const Vec3d& cam_pos, const Vec3d& target_pos) {
+	const Vec3d u_sun = SafeNormalize(sun_pos_1au - cam_pos, Vec3d(0.0, 0.0, -1.0));
+	const double target_dist = Length(target_pos - cam_pos);
+	const double d_eff = std::max(kSunLookMinDistMeters, kSunLookDistScale * target_dist);
+	return cam_pos + u_sun * d_eff;
+}
+
 Vec3d ComputeSunPositionD(float surface_y, float hours) {
 	const Vec3d cyl = EvalSunCylinderUnit(hours);
 	const double sea_y = static_cast<double>(surface_y + kSeaLevelOffset);
@@ -1303,26 +1310,18 @@ void UpdateCuteSun(CuteSunController& ctrl, float dt, const CuteSunInputs& in, u
 		break;
 	}
 
-	// Turn face directly toward active look-at target (1 = pod exact 1 AU double dir, 2 = sky spectacle)
-	if (ctrl.target_kind == 1) {
-		const Vec3d diff = Vec3d(in.pod_pos) - in.sun_pos;
-		const Vec3d to_pod_d = SafeNormalize(diff, Vec3d(0.0, 0.0, 1.0));
-		t_yaw   = static_cast<float>(std::atan2(to_pod_d.x, std::max(to_pod_d.z, 1e-4)));
-		t_pitch = static_cast<float>(std::asin(std::clamp(to_pod_d.y, -0.95, 0.95)));
-		t_gx    = std::clamp((t_yaw - ctrl.yaw) * 2.5f, -0.75f, 0.75f);
-		t_gy    = std::clamp((t_pitch - ctrl.pitch) * 2.5f, -0.65f, 0.65f);
-	} else if (ctrl.target_kind == 2 && in.sky_event_active) {
-		// Compare spectacle's foreground sky direction against sun's sky direction so the sun
-		// turns expressively across the horizon toward rockets, fireworks, and meteors.
-		const Vec3f su = ComputeSunDirection(in.time_of_day);
-		const Vec3f rel_ev(in.sky_event_pos.x - su.x * 1600.0f,
-		                   (in.sky_event_pos.y - in.surface_y) - su.y * 1600.0f,
-		                   1600.0f);
-		const Vec3f to_ev = SafeNormalize(rel_ev, Vec3f(0.0f, 0.0f, 1.0f));
-		t_yaw   = std::clamp(std::atan2(to_ev.x, std::max(to_ev.z, 1e-4f)), -0.62f, 0.62f);
-		t_pitch = std::clamp(std::asin(std::clamp(to_ev.y, -0.95f, 0.95f)), -0.46f, 0.42f);
-		t_gx    = std::clamp((t_yaw - ctrl.yaw) * 2.8f, -0.82f, 0.82f);
-		t_gy    = std::clamp((t_pitch - ctrl.pitch) * 2.8f, -0.65f, 0.65f);
+	// Turn face toward active look-at target using a screen-consistent virtual sun position
+	// along the camera->sun ray (unifies pod tracking and distant sky spectacles).
+	if (ctrl.target_kind == 1 || (ctrl.target_kind == 2 && in.sky_event_active)) {
+		const Vec3d cam_d = in.has_cam_pos ? Vec3d(in.cam_pos) : (Vec3d(in.pod_pos) + Vec3d(0.0, 0.0, 47.434));
+		const Vec3d target_d = (ctrl.target_kind == 1) ? Vec3d(in.pod_pos) : Vec3d(in.sky_event_pos);
+		const Vec3d sun_eff = ComputeVirtualSunPosition(in.sun_pos, cam_d, target_d);
+		const Vec3d to_tgt = SafeNormalize(target_d - sun_eff, Vec3d(0.0, 0.0, 1.0));
+		t_yaw   = std::clamp(static_cast<float>(std::atan2(to_tgt.x, std::max(to_tgt.z, 1e-4))), -kSunLookMaxYawRad, kSunLookMaxYawRad);
+		t_pitch = std::clamp(static_cast<float>(std::asin(std::clamp(to_tgt.y, -0.95, 0.95))), kSunLookMinPitchRad, kSunLookMaxPitchRad);
+		const float eye_gain = (ctrl.target_kind == 2) ? 2.8f : 2.5f;
+		t_gx    = std::clamp((t_yaw - ctrl.yaw) * eye_gain, -0.82f, 0.82f);
+		t_gy    = std::clamp((t_pitch - ctrl.pitch) * eye_gain, -0.65f, 0.65f);
 	}
 
 	// Overlay natural blink on open eyes (never overrides happy '^' or wince '> <')

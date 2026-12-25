@@ -542,6 +542,8 @@ int RunWorldRenderToPng(const WorldPngOptions& opts) {
 				sky::SyncSkyEventToSky(ev_ctrl, scene.Sky(), &target_p);
 				CuteSunInputs in;
 				in.sun_pos = sp;
+				in.cam_pos = Vec3f(scene.Camera().position);
+				in.has_cam_pos = true;
 				in.surface_y = static_cast<float>(surface_y);
 				in.time_of_day = static_cast<float>(hours);
 				in.pod_pos = pp;
@@ -562,6 +564,8 @@ int RunWorldRenderToPng(const WorldPngOptions& opts) {
 			for (int i = 0; i < 45; ++i) {
 				CuteSunInputs in;
 				in.sun_pos = sp;
+				in.cam_pos = Vec3f(scene.Camera().position);
+				in.has_cam_pos = true;
 				in.surface_y = static_cast<float>(surface_y);
 				in.time_of_day = static_cast<float>(hours);
 				in.pod_pos = pp;

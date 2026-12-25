@@ -43,9 +43,10 @@ const SKY_SUN_GPU_RADIUS     = CPP_SKY_CONSTANTS.kSunGpuRadius;
 const SKY_SUN_ORBIT_GPU      = CPP_SKY_CONSTANTS.kSunOrbitInGpuUnits;
 const SKY_EARTH_GPU          = (SKY_OCEAN_CYL_RADIUS / SKY_SUN_RADIUS_M) * SKY_SUN_GPU_RADIUS;
 
-const evalSunCylinderUnit = cppEvalSunCylinderUnit;
-const computeSunDirection = cppComputeSunDirection;
-const computeSunPosition  = cppComputeSunPositionD;
+const evalSunCylinderUnit       = cppEvalSunCylinderUnit;
+const computeSunDirection       = cppComputeSunDirection;
+const computeSunPosition        = cppComputeSunPositionD;
+const computeVirtualSunPosition = cppComputeVirtualSunPosition;
 
 function updateTimeOfDay(s, hours) {
   hours = hours % 24.0;
@@ -365,20 +366,17 @@ function updateCuteSun(ctrl, sky, dt, podPos, podVel, excitingEvent, extra) {
     tSmile = 0.0; tMo = 0.80; tBrow = -0.25; tBlush = 0.55;
   }
 
-  if (ctrl.target_kind === 1) {
-    const sp = computeSunPosition(sky.surface_y, sky.time_of_day);
-    const toPod = v3SafeNorm([podPos[0] - sp[0], podPos[1] - sp[1], (podPos[2] || 0) - sp[2]], [0, 0, 1]);
-    tYaw   = Math.atan2(toPod[0], Math.max(toPod[2], 1e-4));
-    tPitch = Math.asin(clamp(toPod[1], -0.95, 0.95));
-    tGx    = clamp((tYaw - ctrl.yaw) * 2.5, -0.75, 0.75);
-    tGy    = clamp((tPitch - ctrl.pitch) * 2.5, -0.65, 0.65);
-  } else if (ctrl.target_kind === 2 && evActive) {
-    const su = computeSunDirection(sky.time_of_day);
-    const toEv = v3SafeNorm([evPos[0] - su[0] * 1600.0, (evPos[1] - sky.surface_y) - su[1] * 1600.0, 1600.0], [0, 0, 1]);
-    tYaw   = clamp(Math.atan2(toEv[0], Math.max(toEv[2], 1e-4)), -0.62, 0.62);
-    tPitch = clamp(Math.asin(clamp(toEv[1], -0.95, 0.95)), -0.46, 0.42);
-    tGx    = clamp((tYaw - ctrl.yaw) * 2.8, -0.82, 0.82);
-    tGy    = clamp((tPitch - ctrl.pitch) * 2.8, -0.65, 0.65);
+  if (ctrl.target_kind === 1 || (ctrl.target_kind === 2 && evActive)) {
+    const podP = [podPos[0], podPos[1], podPos[2] || 0.0];
+    const camPos = (extra && extra.camPos) ? extra.camPos : [podP[0], podP[1], podP[2] + 47.434];
+    const targetPos = (ctrl.target_kind === 1) ? podP : [evPos[0], evPos[1], evPos[2] || 0.0];
+    const sunEff = computeVirtualSunPosition(computeSunPosition(sky.surface_y, sky.time_of_day), camPos, targetPos);
+    const toTgt = v3SafeNorm([targetPos[0] - sunEff[0], targetPos[1] - sunEff[1], targetPos[2] - sunEff[2]], [0, 0, 1]);
+    tYaw   = clamp(Math.atan2(toTgt[0], Math.max(toTgt[2], 1e-4)), -CPP_SKY_CONSTANTS.kSunLookMaxYawRad, CPP_SKY_CONSTANTS.kSunLookMaxYawRad);
+    tPitch = clamp(Math.asin(clamp(toTgt[1], -0.95, 0.95)), CPP_SKY_CONSTANTS.kSunLookMinPitchRad, CPP_SKY_CONSTANTS.kSunLookMaxPitchRad);
+    const eyeGain = (ctrl.target_kind === 2) ? 2.8 : 2.5;
+    tGx    = clamp((tYaw - ctrl.yaw) * eyeGain, -0.82, 0.82);
+    tGy    = clamp((tPitch - ctrl.pitch) * eyeGain, -0.65, 0.65);
   }
 
   if (ctrl.blink_phase > 0.0) {

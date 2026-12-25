@@ -92,7 +92,7 @@ const srcFiles = [
 ];
 const bundle = srcFiles.map(f => fs.readFileSync(path.join(srcDir, f), "utf8")).join("\n") +
   "\nmodule.exports = { World, WorldGrid, MaterialManager, parseObjModel, generatePodLiveryTextures, " +
-  "DiggingGame2WorldGenerator, createSkyState, updateTimeOfDay, computeSunDirection, computeSunPosition, createCuteSunController, updateCuteSun, " +
+  "DiggingGame2WorldGenerator, createSkyState, updateTimeOfDay, computeSunDirection, computeSunPosition, computeVirtualSunPosition, createCuteSunController, updateCuteSun, " +
   "createSkyEventController, triggerSkyEvent, updateSkyEvent, syncSkyEventToSky, mat4Identity, CONST, POD_LIVERIES, " +
   "GL_FS_SRC, WGSL_RT_SRC, CPP_GLSL_ES3_SKY_SRC, CPP_CONST, CPP_POD_STATS, CPP_SKY_KEYS, " +
   "cppTerrainHeight, cppEvalTerrainBiomeAlbedo, cppEvalShelfAlbedo, cppComputeSunDirection };";
@@ -196,24 +196,31 @@ const dotFwdToPod = (ctrl, sp, pp) => {
   return (fx * dx + fy * dy + fz * dz) / dl;
 };
 const react15 = api.createCuteSunController();
+const cam15 = [9, -21, 47.4];
 for (let i = 0; i < 65; i++) {
-  api.updateCuteSun(react15, sky15, 1 / 30, [9, -21, 0], [0, 0, 0], i === 0);
+  api.updateCuteSun(react15, sky15, 1 / 30, [9, -21, 0], [0, 0, 0], i === 0, { camPos: cam15 });
   if (i === 1) assert.ok(react15.has_pending && !react15.reacting_to_pod, "Reaction must have a natural notice delay");
 }
 assert.ok(react15.reacting_to_pod, "Excited sun at 15:00 must react to pod");
-assert.ok(dotFwdToPod(react15, api.computeSunPosition(sky15.surface_y, 15.0), [9, -21, 0]) > 0.999,
-  "15:00 sun face_fwd must align directly along dir(pod - sun)");
+const sunEff15 = api.computeVirtualSunPosition(api.computeSunPosition(sky15.surface_y, 15.0), cam15, [9, -21, 0]);
+assert.ok(dotFwdToPod(react15, sunEff15, [9, -21, 0]) > 0.999,
+  "15:00 sun face_fwd must align with dir(pod - virtual_sun)");
 
 const sky12 = api.createSkyState();
 api.updateTimeOfDay(sky12, 12.0);
+const cam12 = [0, -22, 47.4];
 const reactL = api.createCuteSunController(), reactR = api.createCuteSunController();
 for (let i = 0; i < 65; i++) {
-  api.updateCuteSun(reactL, sky12, 1 / 30, [-180, -22, 0], [0, 0, 0], i === 0);
-  api.updateCuteSun(reactR, sky12, 1 / 30, [ 180, -22, 0], [0, 0, 0], i === 0);
+  api.updateCuteSun(reactL, sky12, 1 / 30, [-180, -22, 0], [0, 0, 0], i === 0, { camPos: cam12 });
+  api.updateCuteSun(reactR, sky12, 1 / 30, [ 180, -22, 0], [0, 0, 0], i === 0, { camPos: cam12 });
 }
 assert.ok(reactL.reacting_to_pod && reactR.reacting_to_pod, "Excited noon sun must react to pod");
-assert.ok(dotFwdToPod(reactL, api.computeSunPosition(sky12.surface_y, 12.0), [-180, -22, 0]) > 0.999, "Noon sun must face left pod exactly");
-assert.ok(dotFwdToPod(reactR, api.computeSunPosition(sky12.surface_y, 12.0), [ 180, -22, 0]) > 0.999, "Noon sun must face right pod exactly");
+assert.ok(reactL.yaw < -0.35 && reactR.yaw > 0.35, "Noon sun must visibly turn left/right toward pod");
+assert.ok(Math.abs(reactL.yaw + reactR.yaw) < 1e-4, "Noon left/right sun yaw must be symmetric");
+const sunEffL = api.computeVirtualSunPosition(api.computeSunPosition(sky12.surface_y, 12.0), cam12, [-180, -22, 0]);
+const sunEffR = api.computeVirtualSunPosition(api.computeSunPosition(sky12.surface_y, 12.0), cam12, [ 180, -22, 0]);
+assert.ok(dotFwdToPod(reactL, sunEffL, [-180, -22, 0]) > 0.999, "Noon sun must face left pod via virtual sun pos");
+assert.ok(dotFwdToPod(reactR, sunEffR, [ 180, -22, 0]) > 0.999, "Noon sun must face right pod via virtual sun pos");
 
 // Distant sky spectacles (Rocket=1, Fireworks=2, Meteor=3) with delayed sun tracking
 for (const ek of [1, 2, 3]) {
@@ -228,7 +235,7 @@ for (const ek of [1, 2, 3]) {
     const fired = api.updateSkyEvent(ev, 1 / 30, evSky.surface_y, evSky.sun_sphere[0]);
     const evPos = api.syncSkyEventToSky(ev, evSky);
     api.updateCuteSun(sEv, evSky, 1 / 30, [9, -21, 0], [0, 0, 0], false, {
-      evActive: ev.kind !== 0, evKind: ev.kind, evPos, evJust: fired
+      camPos: cam15, evActive: ev.kind !== 0, evKind: ev.kind, evPos, evJust: fired
     });
   }
   assert.ok(evSky.sky_event_a[3] > 0.3, "Sky event " + ek + " progress active");
