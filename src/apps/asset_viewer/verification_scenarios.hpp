@@ -29,6 +29,7 @@ struct WorldScenarioPreset {
 	int sun_expr = -1;   // -1 = live/auto, 0..7 = CuteSunMode preset
 	bool sun_react = false;
 	int sky_event = 0;   // 0=none, 1=Rocket, 2=Fireworks, 3=Meteor
+	bool supports_terrain_seed = true;
 };
 
 const std::vector<WorldScenarioPreset>& GetVerificationScenarios();
@@ -65,6 +66,13 @@ public:
 	void SetPodLivery(RenderScene& scene, PodLivery livery);
 	PodLivery CurrentPodLivery() const { return livery_; }
 
+	void SetWorldSeed(uint64_t seed);
+	uint64_t RandomizeTerrainSeed();
+	void ResetTerrainSeed();
+	uint64_t WorldSeed() const { return world_seed_; }
+	bool SupportsTerrainSeed() const { return active_supports_terrain_seed_; }
+	std::string FormatSeedHex() const;
+
 	void Update(double dt, const CameraState& cam);
 	void ExtractFrame(RenderScene& scene, const CameraState& cam, int viewport_w, int viewport_h);
 
@@ -84,8 +92,11 @@ private:
 
 	bool live_play_ = false;
 	bool sun_anim_active_ = false;
+	bool active_supports_terrain_seed_ = true;
 	int sun_expr_override_ = -1;
 	uint32_t scenario_rng_ = 0x2468ACE1u;
+	uint64_t world_seed_ = sky::kDefaultTerrainSeed;
+	uint64_t seed_rng_state_ = 0;
 	PodLivery livery_ = PodLivery::DeepEarthAmber;
 	double surface_y_ = -24.0;
 };

@@ -107,6 +107,13 @@ void World::ResetSimulation(uint64_t rng_seed) {
 	pod_.ResetPose(Vec3d(0.0, 0.0, 0.0));
 }
 
+void World::SetWorldSeed(uint64_t rng_seed) {
+	world_seed_ = rng_seed;
+	landscape_seed_ = sky::CloudSeedFromWorldSeed(rng_seed);
+	terrain_.SetDefaultDiggingGame2Generator(rng_seed);
+	far_landscape_.SetSeed(rng_seed);
+}
+
 StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, const XYBounds& cull_bounds) {
 	StepStats stats;
 	last_frame_events_.Clear();

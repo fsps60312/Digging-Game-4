@@ -330,6 +330,9 @@ int RunRenderToPng(std::vector<AssetEntry>& entries, size_t target_idx,
 		}
 		RenderScene scene;
 		WorldScenarioSession world_session;
+		if (opts.has_seed_override) {
+			world_session.SetWorldSeed(opts.seed_override);
+		}
 		world_session.SetPodLivery(scene, static_cast<PodLivery>(opts.livery_index % static_cast<int>(PodLivery::Count)));
 		WorldScenarioPreset preset = scenarios[static_cast<size_t>(active.scenario_index)];
 		if (opts.has_time_override) preset.time_of_day = opts.time_override;
@@ -474,7 +477,7 @@ int RunRenderToPng(std::vector<AssetEntry>& entries, size_t target_idx,
 
 int RunWorldRenderToPng(const WorldPngOptions& opts) {
 	RenderScene scene;
-	World world;
+	World world(opts.has_seed_override ? opts.seed_override : sky::kDefaultTerrainSeed);
 	world.InitRenderResources(scene, opts.assets_dir);
 	world.SetDayCyclePaused(true);
 

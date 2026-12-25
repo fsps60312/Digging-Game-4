@@ -66,7 +66,8 @@ void PrintControlsLegend(const std::vector<AssetEntry>& entries);
 std::string BuildAssetHelpOverlay(const std::vector<AssetEntry>& entries, size_t active_pos,
 	const char* light_name, bool use_mtl, bool floor_on, bool gizmo_on);
 std::string BuildScenarioHelpOverlay(const std::vector<AssetEntry>& entries, size_t active_pos,
-	const std::string& time_str, bool live_play, const char* sun_expr_name, const char* event_name);
+	const std::string& time_str, bool live_play, const char* sun_expr_name, const char* event_name,
+	bool supports_seed, const std::string& seed_str);
 
 } // namespace viewer
 } // namespace dg4

@@ -4,8 +4,10 @@
 #include "render/sky_model.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <random>
 
 namespace dg4 {
 namespace viewer {
@@ -43,12 +45,12 @@ const std::vector<WorldScenarioPreset>& GetVerificationScenarios() {
 		  23.0, 3.0, -15.0, 42.0, -2.0, 60.0, false, false, -1, false, 0 },
 		{ "scene-underground", "Underground Cave & Soil Wall", "v0.5 Sky/World",
 		  "Dug pocket exposing recessed soil back wall & headlight shadows",
-		  15.0, 3.0, -55.5, 34.0, -2.5, 60.0, true, false, -1, false, 0 },
+		  15.0, 3.0, -55.5, 34.0, -2.5, 60.0, true, false, -1, false, 0, false },
 
 		// v0.6 — Cute 3D Sun & Distant Sky Spectacles
 		{ "scene-sun-closeup", "Cute Sun Close-Up (Expressions)", "v0.6 Cute Sun",
 		  "Telephoto 1 AU close-up; press F2 to cycle 8 expressions",
-		  15.0, 3.0, -15.0, 42.0, -2.0, 13.0, false, true, 0, false, 0 },
+		  15.0, 3.0, -15.0, 42.0, -2.0, 13.0, false, true, 0, false, 0, false },
 		{ "scene-sun-react", "Cute Sun Pod-Reactive (15:00)", "v0.6 Cute Sun",
 		  "Sun rotated toward pod via double-precision dir(pod - sun)",
 		  15.0, 3.0, -15.0, 42.0, -2.0, 60.0, false, false, -1, true, 0 },
@@ -78,6 +80,14 @@ const std::vector<WorldScenarioPreset>& GetVerificationScenarios() {
 		{ "scene-aerial-midnight", "Aerial Curved Ocean Midnight (00:00)", "v0.7 Curved Ocean",
 		  "Midnight sun occluded beneath horizon; moonlit ocean glitter",
 		  0.0, 3.0, 140.0, 42.0, -22.0, 72.0, false, false, -1, false, 0 },
+
+		// v0.8 — Native Arbitrary-X Non-Repeating Terrain
+		{ "scene-far-x-aerial", "Far-X Aerial Terrain (x = +120,000)", "v0.8 Arbitrary-X",
+		  "High-altitude view far east proving zero wrap & crisp precision",
+		  15.0, 120000.0, 95.0, 42.0, -14.0, 72.0, false, false, -1, false, 0, true },
+		{ "scene-far-x-negative", "Far-X Negative Coast (x = -85,000)", "v0.8 Arbitrary-X",
+		  "Sunset coast far west proving negative-X hash symmetry & variety",
+		  17.6, -85000.0, 75.0, 42.0, -10.0, 68.0, false, false, -1, false, 0, true },
 	};
 	return kScenarios;
 }
@@ -112,7 +122,7 @@ std::string FormatTimeHours(double hours) {
 
 void WorldScenarioSession::EnsureInitialized(RenderScene& scene, const std::string& assets_dir) {
 	if (initialized_ && loaded_assets_dir_ == assets_dir) return;
-	world_ = std::make_unique<World>();
+	world_ = std::make_unique<World>(world_seed_);
 	world_->InitRenderResources(scene, assets_dir);
 	world_->SetDayCycleSpeed(24.0 / 120.0); // pleasant 2-minute full day cycle when Space=PLAY
 	world_->SetDayCyclePaused(true);
@@ -183,6 +193,7 @@ void WorldScenarioSession::LoadPreset(const WorldScenarioPreset& preset, RenderS
 
 	live_play_ = false;
 	sun_anim_active_ = false;
+	active_supports_terrain_seed_ = preset.supports_terrain_seed;
 	sun_expr_override_ = preset.sun_expr;
 	scenario_rng_ = 0x2468ACE1u;
 
@@ -301,6 +312,46 @@ int WorldScenarioSession::CycleSkyEvent() {
 void WorldScenarioSession::SetPodLivery(RenderScene& scene, PodLivery livery) {
 	livery_ = livery;
 	if (world_) world_->PlayerPod().SetLivery(scene, livery);
+}
+
+void WorldScenarioSession::SetWorldSeed(uint64_t seed) {
+	world_seed_ = seed;
+	if (!world_) return;
+	world_->SetWorldSeed(seed);
+	if (cave_carved_) {
+		// World::SetWorldSeed regenerates underground chunks; preserve carved cave pocket.
+		cave_carved_ = false;
+		CarveCaveCells();
+	}
+}
+
+uint64_t WorldScenarioSession::RandomizeTerrainSeed() {
+	if (seed_rng_state_ == 0) {
+		std::random_device rd;
+		const uint64_t r0 = static_cast<uint64_t>(rd());
+		const uint64_t r1 = static_cast<uint64_t>(rd());
+		const uint64_t tick = static_cast<uint64_t>(
+			std::chrono::steady_clock::now().time_since_epoch().count());
+		seed_rng_state_ = ((r0 << 32) | r1) ^ tick ^ 0x9E3779B97F4A7C15ULL;
+	}
+	// SplitMix64 step for well-distributed non-repeating 64-bit seeds.
+	seed_rng_state_ += 0x9E3779B97F4A7C15ULL;
+	uint64_t z = seed_rng_state_;
+	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+	z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+	const uint64_t next_seed = z ^ (z >> 31);
+	SetWorldSeed(next_seed);
+	return next_seed;
+}
+
+void WorldScenarioSession::ResetTerrainSeed() {
+	SetWorldSeed(sky::kDefaultTerrainSeed);
+}
+
+std::string WorldScenarioSession::FormatSeedHex() const {
+	char buf[24];
+	std::snprintf(buf, sizeof(buf), "0x%016llX", static_cast<unsigned long long>(world_seed_));
+	return std::string(buf);
 }
 
 void WorldScenarioSession::Update(double dt, const CameraState& cam) {

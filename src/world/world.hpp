@@ -29,6 +29,8 @@ public:
 
 	void InitRenderResources(RenderScene& scene, const std::string& asset_dir = "assets");
 	void ResetSimulation(uint64_t rng_seed = 0x20261223CAFEBABEULL);
+	// Updates the terrain/sky generation seed in-place without resetting pod pose or active particles.
+	void SetWorldSeed(uint64_t rng_seed);
 	void ClearProps() { props_.clear(); chimney_emitters_.clear(); }
 
 	// Advances physics using CSRT's 4-phase adaptive substep loop.

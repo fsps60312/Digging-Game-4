@@ -73,6 +73,8 @@ struct PngExportOptions {
 	bool has_time_override = false;
 	double time_override = 15.0;
 	bool has_fov_override = false;
+	bool has_seed_override = false;
+	uint64_t seed_override = sky::kDefaultTerrainSeed;
 	StudioDisplayOptions display;
 };
 
@@ -95,6 +97,8 @@ struct WorldPngOptions {
 	bool sun_sheet = false;   // 2x2 close-up contact sheet of cute sun expressions
 	bool sun_react = false;   // trigger pod-reactive facing for visual verification
 	int sky_event = 0;        // 0=none, 1=Rocket, 2=Fireworks, 3=Meteor
+	bool has_seed_override = false;
+	uint64_t seed_override = sky::kDefaultTerrainSeed;
 };
 
 int RunHeadlessVerify(std::vector<AssetEntry>& entries, const std::vector<size_t>& targets,

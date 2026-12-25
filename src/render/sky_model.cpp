@@ -135,7 +135,9 @@ inline double SmoothStepD(double e0, double e1, double x) {
 inline double TerrainGaussD(double dx, double dz, double rx, double rz) {
 	const double u = dx / rx;
 	const double v = dz / rz;
-	return std::exp(-(u * u + v * v));
+	const double q = u * u + v * v;
+	if (q > 14.0) return 0.0;
+	return std::exp(-q);
 }
 
 float EvalTerrainHeightRaw(double surface_y, double ground_far_z, uint64_t terrain_seed, double x, double z) {

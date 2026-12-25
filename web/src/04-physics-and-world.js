@@ -1599,7 +1599,7 @@ class FarLandscapeMesh {
     });
 
     this.zs = [this.slabBackZ, this.slabBackZ - 2.0, -14.0, this.groundFarZ];
-    const tRows = 40;
+    const tRows = 28;
     for (let r = 1; r <= tRows; r++) {
       const tv = r / tRows;
       this.zs.push(this.groundFarZ + (this.terrainFarZ - this.groundFarZ) * (0.35 * tv + 0.65 * tv * tv));
@@ -1662,7 +1662,9 @@ class FarLandscapeMesh {
   }
   static gauss(dx, dz, rx, rz) {
     const u = dx / rx, v = dz / rz;
-    return Math.exp(-(u * u + v * v));
+    const q = u * u + v * v;
+    if (q > 14.0) return 0.0;
+    return Math.exp(-q);
   }
 
   evalHeight(x, z) {
@@ -1817,7 +1819,7 @@ class FarLandscapeMesh {
       if (oldestKey !== null) this.chunkCache.delete(oldestKey);
     }
 
-    const colsPerChunk = 13, cols = colsPerChunk + 1, rows = this.zs.length;
+    const colsPerChunk = 10, cols = colsPerChunk + 1, rows = this.zs.length;
     const x0 = chunkIx * this.chunkWidth, x1 = (chunkIx + 1) * this.chunkWidth;
     const grid = new Array(cols * rows);
     for (let rz = 0; rz < rows; rz++) {

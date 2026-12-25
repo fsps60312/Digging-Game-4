@@ -51,6 +51,9 @@ int RunAssetViewerGui(const ViewerConfig& cfg, std::vector<AssetEntry>& entries)
 	StudioScene studio;
 	studio.Init(scene);
 	WorldScenarioSession world_session;
+	if (cfg.has_explicit_seed) {
+		world_session.SetWorldSeed(cfg.world_seed);
+	}
 
 	size_t active_pos = cfg.start_pos;
 	bool auto_turntable = true;
@@ -82,7 +85,9 @@ int RunAssetViewerGui(const ViewerConfig& cfg, std::vector<AssetEntry>& entries)
 			renderer.SetOverlayText(BuildScenarioHelpOverlay(
 				entries, active_pos, FormatTimeHours(world_session.TimeOfDay()),
 				world_session.IsLivePlay(), SunExprName(world_session.SunExpression()),
-				SkyEventName(world_session.CurrentSkyEvent())));
+				SkyEventName(world_session.CurrentSkyEvent()),
+				world_session.SupportsTerrainSeed(),
+				world_session.FormatSeedHex()));
 		} else {
 			renderer.SetOverlayText(BuildAssetHelpOverlay(
 				entries, active_pos, kLightNames[opts.light_preset], opts.use_mtl, opts.show_floor, opts.show_gizmo));
@@ -256,9 +261,24 @@ int RunAssetViewerGui(const ViewerConfig& cfg, std::vector<AssetEntry>& entries)
 			DG4_LOG_INFO("VIEWER", "3D axes & AABB gizmo = ", opts.show_gizmo ? "ON" : "OFF");
 			refresh_help_if_open();
 		}
-		if (!is_scenario && in.WasPressed(Key::F7)) {
-			opts.pod_facing_left = !opts.pod_facing_left;
-			DG4_LOG_INFO("VIEWER", "Pod facing = ", opts.pod_facing_left ? "LEFT (180 deg)" : "RIGHT (0 deg)");
+		if (in.WasPressed(Key::F7)) {
+			if (is_scenario) {
+				if (world_session.SupportsTerrainSeed()) {
+					if (in.IsDown(Key::LeftShift)) {
+						world_session.ResetTerrainSeed();
+						DG4_LOG_INFO("VIEWER", "Reset terrain seed to default: ", world_session.FormatSeedHex());
+					} else {
+						world_session.RandomizeTerrainSeed();
+						DG4_LOG_INFO("VIEWER", "Randomized terrain seed: ", world_session.FormatSeedHex());
+					}
+					refresh_help_if_open();
+				} else {
+					DG4_LOG_INFO("VIEWER", "Terrain seed refresh is not applicable to this scenario");
+				}
+			} else {
+				opts.pod_facing_left = !opts.pod_facing_left;
+				DG4_LOG_INFO("VIEWER", "Pod facing = ", opts.pod_facing_left ? "LEFT (180 deg)" : "RIGHT (0 deg)");
+			}
 		}
 		if (in.WasPressed(Key::F8)) {
 			const auto next = static_cast<PodLivery>((static_cast<uint8_t>(studio.CurrentPodLivery()) + 1u) %
@@ -359,14 +379,18 @@ int RunAssetViewerGui(const ViewerConfig& cfg, std::vector<AssetEntry>& entries)
 			char title[256];
 			if (active.kind == AssetKind::WorldScenario) {
 				const std::string t_str = FormatTimeHours(world_session.TimeOfDay());
+				char seed_short[16];
+				std::snprintf(seed_short, sizeof(seed_short), "%08X",
+					static_cast<unsigned>(world_session.WorldSeed() & 0xFFFFFFFFULL));
 				std::snprintf(title, sizeof(title),
-					"DG4 v%s [#%d/%zu Scenario: %s] %.1f FPS | %d tris | %d BVH4 | T=%s %s | Sun:%s Ev:%s | ?=Help",
+					"DG4 v%s [#%d/%zu Scenario: %s] %.1f FPS | %d tris | %d BVH4 | T=%s %s | Sun:%s Ev:%s | Seed:%s | ?=Help",
 					EngineVersionString().data(),
 					active.id, total, active.name.c_str(),
 					frame_count / report_dt, rstats.triangle_count, rstats.bvh4_node_count,
 					t_str.c_str(), world_session.IsLivePlay() ? "PLAY" : "HOLD",
 					SunExprName(world_session.SunExpression()),
-					SkyEventName(world_session.CurrentSkyEvent()));
+					SkyEventName(world_session.CurrentSkyEvent()),
+					seed_short);
 			} else {
 				std::snprintf(title, sizeof(title),
 					"DG4 v%s [#%d/%zu %s: %s] %.1f FPS | %d tris | %d BVH4 | Light:%s %s | %s | ?=Help",

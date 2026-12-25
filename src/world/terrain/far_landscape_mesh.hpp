@@ -51,7 +51,11 @@ private:
 		std::vector<Triangle> tris;
 	};
 
-	size_t EnsureChunk(RenderScene& scene, int64_t chunk_ix);
+	// Pure thread-safe bake of one chunk's biome texture and shoreline-clipped mesh.
+	void BakeChunkData(int64_t chunk_ix, int32_t material_id,
+		std::vector<Vec4f>& out_px, std::vector<Triangle>& out_tris) const;
+
+	std::vector<size_t> EnsureChunksBatch(RenderScene& scene, const std::vector<int64_t>& chunk_indices);
 
 	bool initialized_ = false;
 	float surface_y_ = -24.0f;
@@ -62,7 +66,6 @@ private:
 	int32_t soil_wall_mtl_id_ = 0;
 	std::vector<ChunkSlot> slots_;
 	std::unordered_map<int64_t, size_t> chunk_to_slot_;
-	std::vector<Vec4f> scratch_px_;
 };
 
 } // namespace dg4

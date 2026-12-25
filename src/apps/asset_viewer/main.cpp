@@ -120,6 +120,14 @@ int main(int argc, char** argv) {
 			png_opts.display.light_preset = std::clamp(std::atoi(argv[++i]), 0, 2);
 		} else if (arg == "--livery" && i + 1 < argc) {
 			png_opts.livery_index = std::max(0, std::atoi(argv[++i]));
+		} else if (arg == "--seed" && i + 1 < argc) {
+			const uint64_t parsed_seed = static_cast<uint64_t>(std::strtoull(argv[++i], nullptr, 0));
+			cfg.has_explicit_seed = true;
+			cfg.world_seed = parsed_seed;
+			png_opts.has_seed_override = true;
+			png_opts.seed_override = parsed_seed;
+			world_opts.has_seed_override = true;
+			world_opts.seed_override = parsed_seed;
 		} else if (!arg.empty() && arg[0] != '-') {
 			cli_objs.push_back(arg);
 		}
@@ -157,6 +165,7 @@ int main(int argc, char** argv) {
 		          << "  --cam-x/y/z V --look-y-offset V --underground\n"
 		          << "  --views               Export 2x2 multi-angle sheet (front/hero/side/rear)\n"
 		          << "  --yaw D --pitch D --dist-scale F --fov D --light 0..2 --livery 0..2\n"
+		          << "  --seed <uint64>       Override terrain seed (decimal or 0x hex) in scenarios / world-png\n"
 		          << "  --no-floor --gizmo --no-mtl --ssaa --bg-black\n"
 		          << "  --width N --height N --no-vsync --no-sbvh\n";
 		return 0;

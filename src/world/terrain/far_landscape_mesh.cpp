@@ -1,23 +1,34 @@
 #include "world/terrain/far_landscape_mesh.hpp"
 
+#include "core/log.hpp"
 #include "render/sky_model.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <thread>
 
 namespace dg4 {
 namespace {
 
-constexpr int kColsPerChunk = 14;  // ~16.4 m vertex spacing over 230 m chunk width
+constexpr int kColsPerChunk = 10;  // 23 m vertex spacing over 230 m chunk width
 constexpr int kShelfRows    = 3;   // [-2.5..-4.5, -4.5..-16, -16..-36]
-constexpr int kTerrainRows  = 44;  // [-36..-1550] non-uniform density
+constexpr int kTerrainRows  = 30;  // [-36..-1550] non-uniform density
 constexpr int kTotalRowsZ   = kShelfRows + kTerrainRows;
 
 // Same horizontal texel density as legacy 512 / 1840 m (64 / 230 m); fixed 4.5 MiB static pool.
 constexpr int kChunkTexW = 64;
 constexpr int kChunkTexH = 256;
+
+// Padded heightfield grid for bilinearly interpolated albedo heights & exact cross-chunk normals
+// (cuts TerrainHeight evaluations ~35x per chunk while keeping full-res micro-noise & surf foam).
+constexpr int kHGridW = 33; // 32 intervals (power of 2 -> exact 7.1875 m step)
+constexpr int kHGridH = 65; // 64 intervals (power of 2 -> exact Z step)
+constexpr int kHPadW  = kHGridW + 2;
+constexpr int kHPadH  = kHGridH + 2;
 
 constexpr float kWallTileSize = 18.0f; // 3x3 grid of 6m blocks
 constexpr double kMaxViewHalfX = 1600.0; // Guarantees <= 15 chunks <= 18 LRU slots in one frame
@@ -160,8 +171,10 @@ void FarLandscapeMesh::Init(RenderScene& scene, float surface_y, float slab_back
 	frame_counter_ = 1;
 	chunk_to_slot_.clear();
 
-	// 1. Pre-register 16 fixed-size procedural texture & material slots (reused in-place by LRU cache).
-	scratch_px_.assign(static_cast<size_t>(kChunkTexW) * static_cast<size_t>(kChunkTexH), Vec4f(0.24f, 0.40f, 0.14f, 1.0f));
+	// 1. Pre-register 18 fixed-size procedural texture & material slots (reused in-place by LRU cache).
+	const std::vector<Vec4f> init_px(
+		static_cast<size_t>(kChunkTexW) * static_cast<size_t>(kChunkTexH),
+		Vec4f(0.24f, 0.40f, 0.14f, 1.0f));
 	slots_.clear();
 	slots_.resize(kMaxChunkSlots);
 	for (size_t i = 0; i < kMaxChunkSlots; ++i) {
@@ -170,7 +183,7 @@ void FarLandscapeMesh::Init(RenderScene& scene, float surface_y, float slab_back
 		std::snprintf(tex_buf, sizeof(tex_buf), "far_landscape_tex_%02zu", i);
 		std::snprintf(mtl_buf, sizeof(mtl_buf), "far_landscape_slot_%02zu", i);
 		slots_[i].tex_name = tex_buf;
-		const Vec3i tex_info = scene.RegisterProceduralTexture(slots_[i].tex_name, kChunkTexW, kChunkTexH, scratch_px_);
+		const Vec3i tex_info = scene.RegisterProceduralTexture(slots_[i].tex_name, kChunkTexW, kChunkTexH, init_px);
 
 		Material terrain_mtl;
 		terrain_mtl.diffuse = Vec3f(1.0f);
@@ -217,10 +230,16 @@ void FarLandscapeMesh::Init(RenderScene& scene, float surface_y, float slab_back
 
 	initialized_ = true;
 
-	// 3. Pre-warm the initial 8 chunks spanning [-920, +920] around spawn.
-	for (int64_t ix = -4; ix <= 3; ++ix) {
-		EnsureChunk(scene, ix);
-	}
+	// 3. Pre-warm the initial 10 chunks spanning [-1150, +1150] around spawn in parallel
+	//    so Frame 1 bakes zero chunks.
+	const auto t0 = std::chrono::steady_clock::now();
+	std::vector<int64_t> warm_chunks;
+	warm_chunks.reserve(10);
+	for (int64_t ix = -5; ix <= 4; ++ix) warm_chunks.push_back(ix);
+	EnsureChunksBatch(scene, warm_chunks);
+	const double init_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+	DG4_LOG_INFO("WORLD", "FarLandscapeMesh initialized (", chunk_to_slot_.size(), " chunks, ",
+		TotalTerrainTriangleCount(), " tris) in ", init_ms, " ms");
 }
 
 void FarLandscapeMesh::SetSeed(uint64_t terrain_seed) {
@@ -234,40 +253,10 @@ void FarLandscapeMesh::SetSeed(uint64_t terrain_seed) {
 	}
 }
 
-size_t FarLandscapeMesh::EnsureChunk(RenderScene& scene, int64_t chunk_ix) {
-	auto it = chunk_to_slot_.find(chunk_ix);
-	if (it != chunk_to_slot_.end()) {
-		slots_[it->second].last_used_frame = frame_counter_;
-		return it->second;
-	}
-
-	// Pick an unoccupied slot or evict the least-recently-used slot.
-	size_t target = 0;
-	bool found_free = false;
-	for (size_t i = 0; i < slots_.size(); ++i) {
-		if (!slots_[i].occupied) {
-			target = i;
-			found_free = true;
-			break;
-		}
-	}
-	if (!found_free) {
-		uint64_t oldest = slots_[0].last_used_frame;
-		for (size_t i = 1; i < slots_.size(); ++i) {
-			if (slots_[i].last_used_frame < oldest) {
-				oldest = slots_[i].last_used_frame;
-				target = i;
-			}
-		}
-		chunk_to_slot_.erase(slots_[target].chunk_ix);
-	}
-
-	ChunkSlot& slot = slots_[target];
-	slot.occupied = true;
-	slot.chunk_ix = chunk_ix;
-	slot.last_used_frame = frame_counter_;
-	slot.tris.clear();
-	chunk_to_slot_[chunk_ix] = target;
+void FarLandscapeMesh::BakeChunkData(int64_t chunk_ix, int32_t material_id,
+	std::vector<Vec4f>& out_px, std::vector<Triangle>& out_tris) const {
+	out_px.resize(static_cast<size_t>(kChunkTexW) * static_cast<size_t>(kChunkTexH));
+	out_tris.clear();
 
 	SkyState ts;
 	ts.enabled = true;
@@ -284,11 +273,48 @@ size_t FarLandscapeMesh::EnsureChunk(RenderScene& scene, int64_t chunk_ix) {
 	const float z_near = slab_back_z_;
 	const float z_far = sky::kTerrainFarZ;
 
-	// 1. Bake 64x256 biome + meadow shelf + shoreline foam albedo texture (exact chunk edges for zero seam).
+	// 1a. Sample TerrainHeight once on a padded 35x67 grid (exact power-of-2 steps for bit-identical edge normals).
+	const double hx_step = kChunkWidth / static_cast<double>(kHGridW - 1);
+	const double hz_step = static_cast<double>(z_far - z_near) / static_cast<double>(kHGridH - 1);
+	const float inv_2dx = static_cast<float>(1.0 / (2.0 * hx_step));
+	const float inv_2dz = static_cast<float>(1.0 / (2.0 * std::abs(hz_step)));
+	std::vector<float> hpad(static_cast<size_t>(kHPadW) * static_cast<size_t>(kHPadH));
+	for (int gy = 0; gy < kHPadH; ++gy) {
+		const double pz = static_cast<double>(z_near) + static_cast<double>(gy - 1) * hz_step;
+		const size_t row_off = static_cast<size_t>(gy) * static_cast<size_t>(kHPadW);
+		if (pz >= static_cast<double>(ground_far_z_)) {
+			for (int gx = 0; gx < kHPadW; ++gx) hpad[row_off + static_cast<size_t>(gx)] = surface_y_;
+		} else {
+			for (int gx = 0; gx < kHPadW; ++gx) {
+				const double px = x0 + static_cast<double>(gx - 1) * hx_step;
+				hpad[row_off + static_cast<size_t>(gx)] = sky::TerrainHeight(ts, px, pz);
+			}
+		}
+	}
+
+	std::vector<Vec3f> hnorm(static_cast<size_t>(kHGridW) * static_cast<size_t>(kHGridH));
+	for (int j = 0; j < kHGridH; ++j) {
+		const int gy = j + 1;
+		for (int i = 0; i < kHGridW; ++i) {
+			const int gx = i + 1;
+			const float hl = hpad[static_cast<size_t>(gy) * static_cast<size_t>(kHPadW) + static_cast<size_t>(gx - 1)];
+			const float hr = hpad[static_cast<size_t>(gy) * static_cast<size_t>(kHPadW) + static_cast<size_t>(gx + 1)];
+			// hz_step < 0 (z moves toward -inf as gy increases): hd is -Z (gy+1), hu is +Z (gy-1).
+			const float hd = hpad[static_cast<size_t>(gy + 1) * static_cast<size_t>(kHPadW) + static_cast<size_t>(gx)];
+			const float hu = hpad[static_cast<size_t>(gy - 1) * static_cast<size_t>(kHPadW) + static_cast<size_t>(gx)];
+			hnorm[static_cast<size_t>(j) * static_cast<size_t>(kHGridW) + static_cast<size_t>(i)] =
+				SafeNormalize(Vec3f((hl - hr) * inv_2dx, 1.0f, (hd - hu) * inv_2dz), Vec3f(0.0f, 1.0f, 0.0f));
+		}
+	}
+
+	// 1b. Bake 64x256 biome + meadow shelf + shoreline foam albedo texture via bilinear height/normal interp.
 	for (int iy = 0; iy < kChunkTexH; ++iy) {
 		const float v = static_cast<float>(iy) / static_cast<float>(kChunkTexH - 1);
 		const float z = Mix(z_near, z_far, v);
 		const float sea_y = CurvedSeaY(sea_y0, z);
+		const double fy = static_cast<double>(v) * static_cast<double>(kHGridH - 1);
+		const int j0 = std::min(static_cast<int>(fy), kHGridH - 2);
+		const float ty = static_cast<float>(fy - static_cast<double>(j0));
 		for (int ix = 0; ix < kChunkTexW; ++ix) {
 			const double u = static_cast<double>(ix) / static_cast<double>(kChunkTexW - 1);
 			const double x = x0 + (x1 - x0) * u;
@@ -306,13 +332,21 @@ size_t FarLandscapeMesh::EnsureChunk(RenderScene& scene, int64_t chunk_ix) {
 				const float far_blend = SmoothStep(ground_far_z_ + 12.0f, ground_far_z_, z);
 				albedo = Mix(g, Vec3f(0.22f, 0.39f, 0.13f), far_blend * 0.65f);
 			} else {
-				const double eps = 3.5;
-				const float hc = sky::TerrainHeight(ts, x, static_cast<double>(z));
-				const float hl = sky::TerrainHeight(ts, x - eps, static_cast<double>(z));
-				const float hr = sky::TerrainHeight(ts, x + eps, static_cast<double>(z));
-				const float hd = sky::TerrainHeight(ts, x, static_cast<double>(z) - eps);
-				const float hu = sky::TerrainHeight(ts, x, static_cast<double>(z) + eps);
-				const Vec3f n = SafeNormalize(Vec3f(hl - hr, static_cast<float>(2.0 * eps), hd - hu), Vec3f(0.0f, 1.0f, 0.0f));
+				const double fx = u * static_cast<double>(kHGridW - 1);
+				const int i0 = std::min(static_cast<int>(fx), kHGridW - 2);
+				const float tx = static_cast<float>(fx - static_cast<double>(i0));
+
+				const float h00 = hpad[static_cast<size_t>(j0 + 1) * static_cast<size_t>(kHPadW) + static_cast<size_t>(i0 + 1)];
+				const float h10 = hpad[static_cast<size_t>(j0 + 1) * static_cast<size_t>(kHPadW) + static_cast<size_t>(i0 + 2)];
+				const float h01 = hpad[static_cast<size_t>(j0 + 2) * static_cast<size_t>(kHPadW) + static_cast<size_t>(i0 + 1)];
+				const float h11 = hpad[static_cast<size_t>(j0 + 2) * static_cast<size_t>(kHPadW) + static_cast<size_t>(i0 + 2)];
+				const float hc = Mix(Mix(h00, h10, tx), Mix(h01, h11, tx), ty);
+
+				const Vec3f& n00 = hnorm[static_cast<size_t>(j0) * static_cast<size_t>(kHGridW) + static_cast<size_t>(i0)];
+				const Vec3f& n10 = hnorm[static_cast<size_t>(j0) * static_cast<size_t>(kHGridW) + static_cast<size_t>(i0 + 1)];
+				const Vec3f& n01 = hnorm[static_cast<size_t>(j0 + 1) * static_cast<size_t>(kHGridW) + static_cast<size_t>(i0)];
+				const Vec3f& n11 = hnorm[static_cast<size_t>(j0 + 1) * static_cast<size_t>(kHGridW) + static_cast<size_t>(i0 + 1)];
+				const Vec3f n = SafeNormalize(Mix(Mix(n00, n10, tx), Mix(n01, n11, tx), ty), Vec3f(0.0f, 1.0f, 0.0f));
 
 				const float rel = hc - surface_y_;
 				const float alt_sea = hc - sea_y;
@@ -357,12 +391,10 @@ size_t FarLandscapeMesh::EnsureChunk(RenderScene& scene, int64_t chunk_ix) {
 					albedo = Mix(albedo, Vec3f(0.90f, 0.95f, 0.99f), Saturate(foam * 0.85f));
 				}
 			}
-			scratch_px_[static_cast<size_t>(iy) * static_cast<size_t>(kChunkTexW) + static_cast<size_t>(ix)] =
+			out_px[static_cast<size_t>(iy) * static_cast<size_t>(kChunkTexW) + static_cast<size_t>(ix)] =
 				Vec4f(albedo.x, albedo.y, albedo.z, 1.0f);
 		}
 	}
-	// Overwrites pre-allocated slot in-place; TexturePixels().size() never grows!
-	scene.RegisterProceduralTexture(slot.tex_name, kChunkTexW, kChunkTexH, scratch_px_);
 
 	// 2. Build Z row table & vertex grid (shared exact edge coordinates across adjacent chunks).
 	std::vector<float> zs;
@@ -416,12 +448,119 @@ size_t FarLandscapeMesh::EnsureChunk(RenderScene& scene, int64_t chunk_ix) {
 			const ClipVert& v10 = grid[static_cast<size_t>(rz) * static_cast<size_t>(cols) + static_cast<size_t>(cx + 1)];
 			const ClipVert& v01 = grid[static_cast<size_t>(rz + 1) * static_cast<size_t>(cols) + static_cast<size_t>(cx)];
 			const ClipVert& v11 = grid[static_cast<size_t>(rz + 1) * static_cast<size_t>(cols) + static_cast<size_t>(cx + 1)];
-			EmitClippedAboveSea(slot.tris, v00, v01, v11, slot.material_id);
-			EmitClippedAboveSea(slot.tris, v00, v11, v10, slot.material_id);
+			EmitClippedAboveSea(out_tris, v00, v01, v11, material_id);
+			EmitClippedAboveSea(out_tris, v00, v11, v10, material_id);
+		}
+	}
+}
+
+std::vector<size_t> FarLandscapeMesh::EnsureChunksBatch(RenderScene& scene, const std::vector<int64_t>& chunk_indices) {
+	std::vector<size_t> result(chunk_indices.size(), 0);
+	std::vector<bool> need_assign(chunk_indices.size(), false);
+
+	// 1. Touch all already-cached chunks first so this frame never evicts a needed slot.
+	for (size_t i = 0; i < chunk_indices.size(); ++i) {
+		auto it = chunk_to_slot_.find(chunk_indices[i]);
+		if (it != chunk_to_slot_.end()) {
+			slots_[it->second].last_used_frame = frame_counter_;
+			result[i] = it->second;
+		} else {
+			need_assign[i] = true;
 		}
 	}
 
-	return target;
+	// 2. Reserve LRU slots for missing chunks (deduplicating any repeated chunk indices).
+	struct BakeJob {
+		size_t slot_idx = 0;
+		int64_t chunk_ix = 0;
+		int32_t material_id = 0;
+		std::vector<Vec4f> out_px;
+		std::vector<Triangle> out_tris;
+	};
+	std::vector<BakeJob> jobs;
+	for (size_t i = 0; i < chunk_indices.size(); ++i) {
+		if (!need_assign[i]) continue;
+		const int64_t chunk_ix = chunk_indices[i];
+		auto dup = chunk_to_slot_.find(chunk_ix);
+		if (dup != chunk_to_slot_.end()) {
+			slots_[dup->second].last_used_frame = frame_counter_;
+			result[i] = dup->second;
+			continue;
+		}
+
+		size_t target = 0;
+		bool found_free = false;
+		for (size_t s = 0; s < slots_.size(); ++s) {
+			if (!slots_[s].occupied) {
+				target = s;
+				found_free = true;
+				break;
+			}
+		}
+		if (!found_free) {
+			uint64_t oldest = slots_[0].last_used_frame;
+			for (size_t s = 1; s < slots_.size(); ++s) {
+				if (slots_[s].last_used_frame < oldest) {
+					oldest = slots_[s].last_used_frame;
+					target = s;
+				}
+			}
+			chunk_to_slot_.erase(slots_[target].chunk_ix);
+		}
+
+		ChunkSlot& slot = slots_[target];
+		slot.occupied = true;
+		slot.chunk_ix = chunk_ix;
+		slot.last_used_frame = frame_counter_;
+		slot.tris.clear();
+		chunk_to_slot_[chunk_ix] = target;
+		result[i] = target;
+
+		BakeJob job;
+		job.slot_idx = target;
+		job.chunk_ix = chunk_ix;
+		job.material_id = slot.material_id;
+		jobs.push_back(std::move(job));
+	}
+
+	if (jobs.empty()) return result;
+
+	// 3. Bake missing chunks (parallelized when >= 2 chunks are missing; zero shared mutable state).
+	if (jobs.size() == 1) {
+		BakeChunkData(jobs[0].chunk_ix, jobs[0].material_id, jobs[0].out_px, jobs[0].out_tris);
+	} else {
+		const unsigned hw = std::thread::hardware_concurrency();
+		const size_t n_threads = std::min(jobs.size(), static_cast<size_t>(std::max(1u, hw)));
+		if (n_threads <= 1) {
+			for (BakeJob& job : jobs) {
+				BakeChunkData(job.chunk_ix, job.material_id, job.out_px, job.out_tris);
+			}
+		} else {
+			std::atomic<size_t> next_job{ 0 };
+			std::vector<std::thread> workers;
+			workers.reserve(n_threads);
+			for (size_t t = 0; t < n_threads; ++t) {
+				workers.emplace_back([&]() {
+					for (;;) {
+						const size_t idx = next_job.fetch_add(1, std::memory_order_relaxed);
+						if (idx >= jobs.size()) break;
+						BakeJob& job = jobs[idx];
+						BakeChunkData(job.chunk_ix, job.material_id, job.out_px, job.out_tris);
+					}
+				});
+			}
+			for (std::thread& w : workers) w.join();
+		}
+	}
+
+	// 4. Upload textures in-place and commit triangles on the main thread.
+	for (BakeJob& job : jobs) {
+		ChunkSlot& slot = slots_[job.slot_idx];
+		scene.RegisterProceduralTexture(slot.tex_name, kChunkTexW, kChunkTexH, job.out_px);
+		slot.tris = std::move(job.out_tris);
+	}
+
+	return result;
 }
 
 size_t FarLandscapeMesh::TotalTerrainTriangleCount() const {
@@ -442,8 +581,11 @@ void FarLandscapeMesh::EmitVisible(RenderScene& scene, std::vector<Triangle>& ou
 	const int64_t ix0 = static_cast<int64_t>(std::floor((cam.position.x - half_x) / kChunkWidth));
 	const int64_t ix1 = static_cast<int64_t>(std::floor((cam.position.x + half_x) / kChunkWidth));
 
-	for (int64_t ix = ix0; ix <= ix1; ++ix) {
-		const size_t slot_idx = EnsureChunk(scene, ix);
+	std::vector<int64_t> needed;
+	needed.reserve(static_cast<size_t>(std::max<int64_t>(0, ix1 - ix0 + 1)));
+	for (int64_t ix = ix0; ix <= ix1; ++ix) needed.push_back(ix);
+	const std::vector<size_t> slot_indices = EnsureChunksBatch(scene, needed);
+	for (size_t slot_idx : slot_indices) {
 		const auto& ts = slots_[slot_idx].tris;
 		out.insert(out.end(), ts.begin(), ts.end());
 	}
