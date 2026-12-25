@@ -1,0 +1,37 @@
+[
+  {
+    "id": "modularize-compute-shader",
+    "title": "Split the compute shader into named modules",
+    "status": "inbox",
+    "area": "Shaders",
+    "size": "medium",
+    "timeSensitivity": "ongoing",
+    "reviewBy": "",
+    "whyDeferred": "",
+    "issue": "",
+    "files": [
+      "shaders/raytrace.comp",
+      "src/render/shader.cpp",
+      "tests/test_perf_budget.cpp"
+    ],
+    "details": "The single compute shader contains several distinct areas, including BVH traversal, shading, the curved ocean, and the sky dome. Explore a small dependency-free include-expansion step so the source can be organized into named GLSL modules while compiling into one shader. Preserve GLSL 4.3 compatibility, useful compiler line numbers, SSBO layouts, and shader complexity checks."
+  },
+  {
+    "id": "split-sky-model",
+    "title": "Split procedural sky code into named source files",
+    "status": "inbox",
+    "area": "Rendering",
+    "size": "medium",
+    "timeSensitivity": "ongoing",
+    "reviewBy": "",
+    "whyDeferred": "",
+    "issue": "",
+    "files": [
+      "src/render/sky_model.cpp",
+      "src/render/sky_model.hpp",
+      "shaders/raytrace.comp",
+      "web/src/03-sky.js"
+    ],
+    "details": "The current sky implementation also contains terrain and curved-ocean logic, so the file name does not reveal where those features live. Consider separating the C++ implementation into cohesive files with names such as ocean, sky dome, and sun/event behavior. Keep build lists and CPU/GPU/Web parity checks synchronized."
+  }
+]

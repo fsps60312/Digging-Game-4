@@ -21,6 +21,8 @@ Play directly in your browser (WebGPU primary + automatic WebGL 2 fallback, desk
 
 - **Standalone page**: [`web/index.html`](web/index.html) (local preview: `python3 -m http.server 8000`, open `http://localhost:8000/web/`)
 - **Blogspot snippet**: [`web/blogspot-post.html`](web/blogspot-post.html) (paste into Blogger **HTML view**; streams the 16 block PNGs & 5 3D station models from GitHub Pages with automatic `raw.githubusercontent.com` fallback)
+- **Developer ideas & code map**: [`www/index.html`](www/index.html) (also published at [fsps60312.github.io/Digging-Game-4/www](https://fsps60312.github.io/Digging-Game-4/www/); entries live in [`docs/developer/ideas/`](docs/developer/ideas/README.md))
+- **Developer website build & verification**: `node www/build.js && node www/test_verify.js`
 - **Rebuild & verify**: `node web/build.js && node web/test_verify.js`
 
 ## Building

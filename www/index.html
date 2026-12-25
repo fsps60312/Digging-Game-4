@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Browse future Digging Game 4 development ideas and find their related code.">
+  <title>Developer Ideas &amp; Code Map — Digging Game 4</title>
+  <link rel="stylesheet" href="site.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="eyebrow">Digging Game 4 / Developer Notes</div>
+      <h1>Ideas backlog</h1>
+      <p class="intro">A place for useful future work that is not ready for implementation yet. Entries live as Markdown in the repository; this page links each idea to the code it concerns.</p>
+    </header>
+
+    <section class="panel" aria-label="Filter ideas">
+      <div class="controls">
+        <label for="search">Search ideas
+          <input id="search" type="search" placeholder="Search title, details, or file path">
+        </label>
+        <label for="status">Status
+          <select id="status">
+            <option value="">All statuses</option>
+            <option value="inbox">Inbox</option>
+            <option value="accepted">Accepted</option>
+            <option value="deferred">Deferred</option>
+            <option value="closed">Closed</option>
+          </select>
+        </label>
+        <label for="area">Area
+          <select id="area"><option value="">All areas</option></select>
+        </label>
+        <label for="timing">Timing
+          <select id="timing">
+            <option value="">Any timing</option>
+            <option value="ongoing">Ongoing</option>
+            <option value="time-sensitive">Time-sensitive</option>
+          </select>
+        </label>
+      </div>
+      <div id="result-count" class="result-count" aria-live="polite">Loading ideas…</div>
+    </section>
+
+    <section id="ideas" class="ideas" aria-label="Development ideas"></section>
+
+    <h2>Project code map</h2>
+    <p class="section-intro">Start here when you know the subsystem but not the file name.</p>
+    <section class="map" aria-label="Project code map">
+      <article class="map-card">
+        <h3>Sky, terrain, and ocean</h3>
+        <p>CPU-side sky and curved-ocean evaluation, plus emitted far-landscape geometry.</p>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/src/render/sky_model.cpp" target="_blank" rel="noopener">src/render/sky_model.cpp</a>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/src/render/sky_model.hpp" target="_blank" rel="noopener">src/render/sky_model.hpp</a>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/src/world/terrain/far_landscape_mesh.cpp" target="_blank" rel="noopener">src/world/terrain/far_landscape_mesh.cpp</a>
+      </article>
+      <article class="map-card">
+        <h3>GPU ray tracing</h3>
+        <p>Compute shader, OpenGL shader loading, BVH building, and CPU reference renderer.</p>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/shaders/raytrace.comp" target="_blank" rel="noopener">shaders/raytrace.comp</a>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/src/render/shader.cpp" target="_blank" rel="noopener">src/render/shader.cpp</a>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/src/render/bvh_builder.cpp" target="_blank" rel="noopener">src/render/bvh_builder.cpp</a>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/src/render/cpu_raytracer.cpp" target="_blank" rel="noopener">src/render/cpu_raytracer.cpp</a>
+      </article>
+      <article class="map-card">
+        <h3>Pod and physics</h3>
+        <p>Articulated pod, tracks, world simulation, and collision routines.</p>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/src/world/pod/pod.cpp" target="_blank" rel="noopener">src/world/pod/pod.cpp</a>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/src/world/pod/pod_tracks.cpp" target="_blank" rel="noopener">src/world/pod/pod_tracks.cpp</a>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/src/world/world.cpp" target="_blank" rel="noopener">src/world/world.cpp</a>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/src/physics/collision2d.cpp" target="_blank" rel="noopener">src/physics/collision2d.cpp</a>
+      </article>
+      <article class="map-card">
+        <h3>Browser game port</h3>
+        <p>WebGPU/WebGL2 simulation and renderers; modules mirror native behavior.</p>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/web/src/03-sky.js" target="_blank" rel="noopener">web/src/03-sky.js</a>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/web/src/05-renderer-webgl2.js" target="_blank" rel="noopener">web/src/05-renderer-webgl2.js</a>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/web/src/06-renderer-webgpu.js" target="_blank" rel="noopener">web/src/06-renderer-webgpu.js</a>
+      </article>
+      <article class="map-card">
+        <h3>Verification</h3>
+        <p>Headless correctness, world-generation, rendering, and performance-budget tests.</p>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/tests/test_render.cpp" target="_blank" rel="noopener">tests/test_render.cpp</a>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/tests/test_world_gen.cpp" target="_blank" rel="noopener">tests/test_world_gen.cpp</a>
+        <a href="https://github.com/fsps60312/Digging-Game-4/blob/main/tests/test_perf_budget.cpp" target="_blank" rel="noopener">tests/test_perf_budget.cpp</a>
+      </article>
+    </section>
+
+    <h2>How ideas move forward</h2>
+    <section class="panel workflow">
+      <ol>
+        <li><strong>Inbox:</strong> capture a concrete improvement and why it matters.</li>
+        <li><strong>Accepted:</strong> the idea is worth doing; create or link a GitHub issue when it is ready to schedule.</li>
+        <li><strong>Deferred:</strong> record why it is waiting and when it should be reviewed again.</li>
+        <li><strong>Closed:</strong> completed, declined, or no longer relevant; explain the outcome in the entry.</li>
+      </ol>
+      <p>Add or update entries under <a href="https://github.com/fsps60312/Digging-Game-4/tree/main/docs/developer/ideas">docs/developer/ideas/</a>. Each idea is reviewed with normal repository changes.</p>
+    </section>
+
+    <footer>
+      <a href="https://github.com/fsps60312/Digging-Game-4">Repository</a>
+      <span>Backlog source: <a href="https://github.com/fsps60312/Digging-Game-4/tree/main/docs/developer">docs/developer/</a></span>
+    </footer>
+  </main>
+</body>
+</html>
