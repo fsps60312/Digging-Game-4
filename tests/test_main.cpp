@@ -6,6 +6,7 @@ int main() {
 	using namespace dg4_test;
 
 	TestMathAndFp16();
+	TestVersioningAndDocs();
 	TestFullPerimeterCollision2D();
 	TestPngAndObjLoaders();
 	TestBvh4Parity();

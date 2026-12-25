@@ -2,6 +2,7 @@
 
 #include "core/constants.hpp"
 #include "core/log.hpp"
+#include "core/version.hpp"
 #include "platform/window.hpp"
 #include "render/cpu_raytracer.hpp"
 #include "render/gl_loader.hpp"
@@ -20,7 +21,7 @@ namespace viewer {
 int RunAssetViewerGui(const ViewerConfig& cfg, std::vector<AssetEntry>& entries) {
 	PlatformWindow window;
 	WindowConfig win_cfg;
-	win_cfg.title = "Digging Game 4 — 3D Asset Viewer | ?=Help";
+	win_cfg.title = std::string("Digging Game 4 v") + std::string(EngineVersionString()) + " — 3D Asset Viewer | ?=Help";
 	win_cfg.width = cfg.width;
 	win_cfg.height = cfg.height;
 	win_cfg.resizable = true;
@@ -272,7 +273,8 @@ int RunAssetViewerGui(const ViewerConfig& cfg, std::vector<AssetEntry>& entries)
 		if (report_dt >= 0.5) {
 			char title[256];
 			std::snprintf(title, sizeof(title),
-				"[#%d/%zu %s: %s] %.1f FPS | %d tris | %d BVH4 | Light:%s %s | %s | ?=Help",
+				"DG4 v%s [#%d/%zu %s: %s] %.1f FPS | %d tris | %d BVH4 | Light:%s %s | %s | ?=Help",
+				EngineVersionString().data(),
 				active.id, total, active.category.c_str(), active.name.c_str(),
 				frame_count / report_dt, rstats.triangle_count, rstats.bvh4_node_count,
 				kLightNames[opts.light_preset], auto_turntable ? "SPIN" : "HOLD",

@@ -2,6 +2,8 @@
 
 Zero-external-dependency native **C++23 / OpenGL 4.3** 2.5D ray-traced mining game engine with precision double-precision physics, chunked terrain, genuine 3D particles (`Gravel` & `Fume`), and a compact 64-byte FP16 SoA BVH4 compute-shader ray tracer.
 
+Current version: **SemVer 2.0.0** in [`VERSION`](VERSION) (`v0.6.0`). See [`docs/versions/`](docs/versions/README.md) for per-version release notes, separated changelogs, and development render galleries (`failed/`, `iterations/`, `passed/`). Generate an integrated changelog anytime with `make changelog` (writes `build/make/CHANGELOG.md`).
+
 ## Architecture Highlights
 
 - **Zero external libraries**: Pure C++23 + OS/GPU system APIs only (`Win32/WGL` on Windows, `X11/GLX` on Linux/WSL). Replaces GLFW, GLEW, GLM, and SOIL with small, clean internal modules.

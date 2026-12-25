@@ -1,5 +1,6 @@
 #include "tools/physics_visualizer/visualizer_cli.hpp"
 
+#include "core/version.hpp"
 #include "render/render_scene.hpp"
 #include "scenarios/scenario.hpp"
 
@@ -22,7 +23,7 @@ void PrintScenarioList(const std::vector<size_t>& active_indices, size_t current
 }
 
 void PrintControlsLegend(const std::vector<size_t>& active_indices) {
-	std::cout << "\n=== Digging Game 4 — 3D Physics Simulation Visualizer ===\n";
+	std::cout << "\n=== Digging Game 4 v" << EngineVersionString() << " — 3D Physics Simulation Visualizer ===\n";
 	PrintScenarioList(active_indices);
 	std::cout << "Controls:\n"
 	          << "  [ / ] or P / N   Previous / Next scenario (scales to any scenario count)\n"
@@ -49,7 +50,7 @@ std::string BuildVisualizerHelpOverlay(const std::vector<size_t>& active_indices
 	const size_t total_pages = (total + page_size - 1) / page_size;
 
 	std::string s;
-	s += "# PHYSICS VISUALIZER HELP  (#" + std::to_string(sc.id) + "/" + std::to_string(total) + " " + sc.name + ")\n";
+	s += "# PHYSICS VISUALIZER v" + std::string(EngineVersionString()) + " HELP  (#" + std::to_string(sc.id) + "/" + std::to_string(total) + " " + sc.name + ")\n";
 	s += "[ / ] or P / N     Previous / Next scenario (wraps 1.." + std::to_string(total) + ")\n";
 	s += "PgUp / PgDn / Tab  Previous / Next page (Page " + std::to_string(page) + "/" + std::to_string(total_pages) + ")\n";
 	s += "1..9, 0            Quick-jump to slot 1..10 on current page\n";

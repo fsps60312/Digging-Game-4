@@ -1,6 +1,7 @@
 #include "tools/physics_visualizer/visualizer_app.hpp"
 
 #include "core/log.hpp"
+#include "core/version.hpp"
 #include "game/camera_controller.hpp"
 #include "platform/window.hpp"
 #include "render/gl_loader.hpp"
@@ -33,7 +34,7 @@ PodControlInput MapManualControls(const InputState& input) {
 int RunPhysicsVisualizerGui(const VisualizerConfig& cfg, const std::vector<size_t>& active_indices) {
 	PlatformWindow window;
 	WindowConfig wcfg;
-	wcfg.title = "Digging Game 4 — Physics Visualizer";
+	wcfg.title = std::string("Digging Game 4 v") + std::string(EngineVersionString()) + " — Physics Visualizer";
 	wcfg.width = cfg.width;
 	wcfg.height = cfg.height;
 	wcfg.resizable = true;
@@ -273,7 +274,8 @@ int RunPhysicsVisualizerGui(const VisualizerConfig& cfg, const std::vector<size_
 				: (evaluated ? (eval_passed ? "PASS" : "FAIL") : "RUN");
 			char title[256];
 			std::snprintf(title, sizeof(title),
-				"[#%d/%zu %s: %s] %s | t=%.2fs/%.1fs | %.2fx %s | %.1f FPS | %d tris | %d sub | %s %s | ?=Help",
+				"DG4 v%s [#%d/%zu %s: %s] %s | t=%.2fs/%.1fs | %.2fx %s | %.1f FPS | %d tris | %d sub | %s %s | ?=Help",
+				EngineVersionString().data(),
 				sc.id, total, sc.category.c_str(), sc.name.c_str(), status_str,
 				runner.Metrics().elapsed, sc.default_duration,
 				kTimeScales[scale_idx], paused ? "PAUSED" : "",

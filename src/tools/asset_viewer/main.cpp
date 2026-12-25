@@ -1,5 +1,6 @@
 #include "core/log.hpp"
 #include "core/paths.hpp"
+#include "core/version.hpp"
 #include "tools/asset_viewer/asset_catalog.hpp"
 #include "tools/asset_viewer/studio_scene.hpp"
 #include "tools/asset_viewer/viewer_app.hpp"
@@ -36,6 +37,9 @@ int main(int argc, char** argv) {
 			headless = true;
 		} else if (arg == "--list") {
 			list_only = true;
+		} else if (arg == "--version" || arg == "-v") {
+			std::cout << "Digging Game 4 Asset Viewer v" << EngineVersionString() << "\n";
+			return 0;
 		} else if (arg == "--help" || arg == "-h") {
 			show_help_cli = true;
 		} else if (arg == "--no-sbvh") {
@@ -134,6 +138,7 @@ int main(int argc, char** argv) {
 	if (show_help_cli) {
 		PrintControlsLegend(entries);
 		std::cout << "CLI Options:\n"
+		          << "  --version, -v         Print engine version (SemVer 2.0.0) and exit\n"
 		          << "  --list                List all discovered 3D assets (IDs, slugs, paths)\n"
 		          << "  --asset <id|slug>     Start at (or verify headless) a specific asset\n"
 		          << "  --obj <path.obj>      Load an arbitrary Wavefront OBJ file directly\n"
@@ -189,7 +194,7 @@ int main(int argc, char** argv) {
 		: cli_log;
 	log::Init(log_path);
 	log::InstallCrashHandlers();
-	DG4_LOG_INFO("BOOT", "Digging Game 4 — 3D Asset Viewer starting (assets='", paths.assets_dir,
+	DG4_LOG_INFO("BOOT", "Digging Game 4 v", EngineVersionString(), " — 3D Asset Viewer starting (assets='", paths.assets_dir,
 		"', shaders='", paths.shaders_dir, "', discovered=", entries.size(), ")");
 
 	PrintControlsLegend(entries);

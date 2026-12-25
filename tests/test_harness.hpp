@@ -21,6 +21,7 @@ inline void RecordNearFailure(const char* file, int line, double va, double vb, 
 }
 
 void TestMathAndFp16();
+void TestVersioningAndDocs();
 void TestFullPerimeterCollision2D();
 void TestPngAndObjLoaders();
 void TestBvh4Parity();

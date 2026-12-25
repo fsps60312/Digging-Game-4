@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Digging Game 4 — Real-Time WebGPU / WebGL2 Ray Tracing</title>
+<title>Digging Game 4 v0.6.0 — Real-Time WebGPU / WebGL2 Ray Tracing</title>
 <style>
 html, body {
   margin: 0;
@@ -54,9 +54,9 @@ html, body {
 <div id="dg4-root">
   <div id="dg4-stage" tabindex="0" title="Click to focus and control the pod">
     <canvas id="dg4-canvas"></canvas>
-    <div id="dg4-hud">Initializing GPU...</div>
+    <div id="dg4-hud">Digging Game 4 v0.6.0 &mdash; Initializing GPU...</div>
     <div id="dg4-overlay">
-      <div class="dg4-title">Click to Play &mdash; Digging Game 4 Ray-Traced Mining Pod</div>
+      <div class="dg4-title">Click to Play &mdash; Digging Game 4 v0.6.0 Ray-Traced Mining Pod</div>
       <div class="dg4-sub">W/A/S/D or Arrows: Fly, Drive &amp; Dig &middot; [ / ]: Time of Day &middot; F8: Livery &middot; ?: Help</div>
     </div>
     <div id="dg4-touch" aria-label="Touch controls">
@@ -107,7 +107,7 @@ html, body {
     </div>
   </div>
   <div id="dg4-help">
-    <strong>Digging Game 4 &mdash; WebGPU / WebGL 2 Real-Time Ray-Traced Engine</strong>
+    <strong>Digging Game 4 v0.6.0 &mdash; WebGPU / WebGL 2 Real-Time Ray-Traced Engine</strong>
     <ul>
       <li><kbd>W</kbd>/<kbd>&uarr;</kbd> Propeller thrust (fly) &middot; <kbd>S</kbd>/<kbd>&darr;</kbd> Brake / Dig down &middot; <kbd>A</kbd><kbd>D</kbd>/<kbd>&larr;</kbd><kbd>&rarr;</kbd> Drive, tilt &amp; dig left/right</li>
       <li><kbd>T</kbd><kbd>G</kbd><kbd>F</kbd><kbd>H</kbd><kbd>R</kbd><kbd>Y</kbd> Camera zoom &amp; pan &middot; <kbd>Z</kbd><kbd>X</kbd> FoV &middot; <kbd>F1</kbd> Reset camera</li>
@@ -120,6 +120,7 @@ html, body {
 <script>
 (() => {
 "use strict";
+const DG4_VERSION = "0.6.0";
 const DEFAULT_ASSET_BASES = ["../assets/","https://fsps60312.github.io/Digging-Game-4/assets/","https://raw.githubusercontent.com/fsps60312/Digging-Game-4/main/assets/"];
 const PI = Math.PI;
 const TWO_PI = PI * 2.0;
@@ -5482,7 +5483,7 @@ async function bootDiggingGame4(defaultAssetBases) {
     }
   }
   const reqBackend = (params.get("renderer") || "webgpu").toLowerCase();
-  hud.textContent = "Initializing GPU...";
+  hud.textContent = `Digging Game 4 v${typeof DG4_VERSION !== "undefined" ? DG4_VERSION : "dev"} | Initializing GPU...`;
   const ok = await initRenderer(reqBackend === "webgl2" ? "webgl2" : "webgpu");
   if (!ok) return;
   world.loadAssetsAsync(loader, null);
@@ -5655,7 +5656,8 @@ async function bootDiggingGame4(defaultAssetBases) {
       const tag = renderer ? renderer.name : "...";
       const loadTxt = loader.progressText();
       const loadPart = loadTxt ? ` | ${loadTxt}` : "";
-      hud.textContent = `[${tag}] ${ms.toFixed(1)} ms (${fps.toFixed(0)} FPS) | ${world.width}x${world.height} | ${world.bvh.triCount} tris | ${formatTimeOfDay(world.timeOfDay)}${loadPart}`;
+      const verTag = typeof DG4_VERSION !== "undefined" ? `v${DG4_VERSION} ` : "";
+      hud.textContent = `${verTag}[${tag}] ${ms.toFixed(1)} ms (${fps.toFixed(0)} FPS) | ${world.width}x${world.height} | ${world.bvh.triCount} tris | ${formatTimeOfDay(world.timeOfDay)}${loadPart}`;
       fpsAcc = 0; fpsFrames = 0;
     }
     requestAnimationFrame(loop);

@@ -31,14 +31,19 @@ dg4_core (core/, assets/)                   [zero OS/GL deps]
 ## Quick Verification Commands
 
 - **WSL build + headless tests**: `make -j4 && make test`
+- **Integrated changelog**: `make changelog` (generates `build/make/CHANGELOG.md` from `docs/versions/*/CHANGELOG.md`)
+- **Web build + verify**: `node web/build.js && node web/test_verify.js`
 - **Windows build**: `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release` (or open folder in Visual Studio 2026 using `x64-Release`).
 - **Windows runtime diagnostics**: Inspect `digging_game.log` at the repository root (`[BOOT]`, `[WIN32]`, `[WGL]`, `[GL]`, `[SHADER]`, `[ASSET]`, `[STALL]`, `[PERF]`, `[CRASH]`).
 
-## Directory Guide & Skills
+## Versioning, Docs & Skills
 
-- Every subdirectory contains its own `AGENTS.md` documenting local invariants.
+- **SemVer 2.0.0 single source of truth**: root [`VERSION`](VERSION) (`dg4::EngineVersion()`, `--version`/`-v`, CMake, Makefile, `web/build.js`).
+- **Per-version changelogs & galleries**: [`docs/versions/`](docs/versions/README.md) (`failed/`, `iterations/`, `passed/`). Do not commit an ever-growing root `CHANGELOG.md`.
+- Every directory (excluding `.git`, `.vs`, `build`, `out`) must contain `README.md`, `AGENTS.md`, or `SKILL.md` (enforced by `tests/test_version.cpp`).
 - On-demand procedures live in `.agents/skills/`:
   - `wsl-verify-and-windows-debug`
   - `raytracer-shader-and-bvh`
   - `create-asset-viewer`
   - `add-block-or-gameplay-feature`
+  - `versioning-and-gallery`

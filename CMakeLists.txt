@@ -1,5 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
-project(DiggingGame4 LANGUAGES CXX)
+
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" DG4_VERSION_RAW)
+string(STRIP "${DG4_VERSION_RAW}" DG4_VERSION_STRING)
+string(REGEX REPLACE "[-+].*$" "" DG4_VERSION_CORE "${DG4_VERSION_STRING}")
+
+project(DiggingGame4 VERSION ${DG4_VERSION_CORE} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,12 +18,14 @@ set(DG4_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # ---------------------------------------------------------------------------
 add_library(dg4_core STATIC
 	src/core/log.cpp
+	src/core/version.cpp
 	src/assets/png_decoder.cpp
 	src/assets/png_encoder.cpp
 	src/assets/obj_loader.cpp
 	src/assets/mesh_primitives.cpp
 )
 target_include_directories(dg4_core PUBLIC "${DG4_SRC_DIR}")
+target_compile_definitions(dg4_core PUBLIC DG4_VERSION_STRING="${DG4_VERSION_STRING}")
 
 # ---------------------------------------------------------------------------
 # 2. dg4_render_cpu — Headless BVH4/SBVH builder & RenderScene (no GL deps)
@@ -165,6 +172,7 @@ endif()
 # ---------------------------------------------------------------------------
 add_executable(dg4_tests
 	tests/test_core_math.cpp
+	tests/test_version.cpp
 	tests/test_collision2d.cpp
 	tests/test_assets.cpp
 	tests/test_render.cpp
@@ -183,3 +191,13 @@ endif()
 enable_testing()
 add_test(NAME dg4_headless_tests COMMAND dg4_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME dg4_asset_viewer_headless COMMAND asset_viewer --headless WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_FOUND)
+	add_custom_target(changelog
+		COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_changelog.py"
+			--output "${CMAKE_BINARY_DIR}/CHANGELOG.md"
+		WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+		COMMENT "Generating integrated CHANGELOG.md from docs/versions/*/CHANGELOG.md"
+	)
+endif()

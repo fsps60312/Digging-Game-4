@@ -2,6 +2,7 @@
 
 #include "assets/obj_loader.hpp"
 #include "core/log.hpp"
+#include "core/version.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -296,7 +297,7 @@ void PrintAssetList(const std::vector<AssetEntry>& entries, size_t active_pos) {
 }
 
 void PrintControlsLegend(const std::vector<AssetEntry>& entries) {
-	std::cout << "\n=== Digging Game 4 — 3D Ray-Traced Asset Viewer ===\n";
+	std::cout << "\n=== Digging Game 4 v" << EngineVersionString() << " — 3D Ray-Traced Asset Viewer ===\n";
 	PrintAssetList(entries);
 	std::cout << "Controls:\n"
 	          << "  [ / ] or P / N     Previous / Next asset (wraps 1.." << entries.size() << ")\n"
@@ -325,7 +326,7 @@ std::string BuildAssetHelpOverlay(const std::vector<AssetEntry>& entries, size_t
 	const size_t total_pages = (total + kPageSize - 1) / kPageSize;
 
 	std::string s;
-	s += "# 3D ASSET VIEWER HELP  (#" + std::to_string(e.id) + "/" + std::to_string(total) + " " + e.name + ")\n";
+	s += "# 3D ASSET VIEWER v" + std::string(EngineVersionString()) + " HELP  (#" + std::to_string(e.id) + "/" + std::to_string(total) + " " + e.name + ")\n";
 	s += "[ / ] or P / N     Previous / Next asset (wraps 1.." + std::to_string(total) + ")\n";
 	s += "PgUp / PgDn / Tab  Previous / Next page (Page " + std::to_string(page) + "/" + std::to_string(total_pages) + ")\n";
 	s += "1..9, 0            Quick-jump to slot 1..10 on current page\n";

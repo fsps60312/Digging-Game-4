@@ -1,5 +1,6 @@
 #include "core/log.hpp"
 #include "core/paths.hpp"
+#include "core/version.hpp"
 #include "game/game_app.hpp"
 
 #include <cstdlib>
@@ -32,9 +33,13 @@ int main(int argc, char** argv) {
 			cli_shaders = argv[++i];
 		} else if (arg == "--log" && i + 1 < argc) {
 			cli_log_file = argv[++i];
+		} else if (arg == "--version" || arg == "-v") {
+			std::cout << "Digging Game 4 v" << dg4::EngineVersionString() << "\n";
+			return 0;
 		} else if (arg == "--help" || arg == "-h") {
-			std::cout << "Digging Game 4\n"
+			std::cout << "Digging Game 4 v" << dg4::EngineVersionString() << "\n"
 			          << "Options:\n"
+			          << "  --version, -v  Print engine version (SemVer 2.0.0) and exit\n"
 			          << "  --width N      Window width (default 1280)\n"
 			          << "  --height N     Window height (default 720)\n"
 			          << "  --vsync        Enable VSync\n"
@@ -72,7 +77,7 @@ int main(int argc, char** argv) {
 	std::error_code cwd_ec;
 	const std::string cwd = std::filesystem::current_path(cwd_ec).string();
 
-	DG4_LOG_INFO("BOOT", "=== Digging Game 4 starting ===");
+	DG4_LOG_INFO("BOOT", "=== Digging Game 4 v", dg4::EngineVersionString(), " starting ===");
 	DG4_LOG_INFO("BOOT", "Platform=", os_name, " | Build=", build_cfg, " | LogFile='", paths.log_file, "' (opened=", log_ok, ")");
 	DG4_LOG_INFO("BOOT", "CWD='", cwd, "' | argv0='", (argc > 0 && argv[0] ? argv[0] : ""), "'");
 	DG4_LOG_INFO("BOOT", "Resolved root='", paths.root_dir, "' (auto_found=", paths.found_project_root, ")");

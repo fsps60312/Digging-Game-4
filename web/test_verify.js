@@ -9,9 +9,15 @@ const rootDir = path.resolve(__dirname, "..");
 const indexPath = path.join(__dirname, "index.html");
 const blogPath = path.join(__dirname, "blogspot-post.html");
 
-// 1. Verify both HTML files exist, stay compact, and contain valid JS syntax
+// 1. Verify root VERSION (SemVer 2.0.0) and both HTML files exist, stay compact, and contain valid JS syntax
+const versionStr = fs.readFileSync(path.join(rootDir, "VERSION"), "utf8").trim();
+assert.ok(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/.test(versionStr),
+          "Root VERSION must be valid SemVer 2.0.0: " + versionStr);
 const indexHtml = fs.readFileSync(indexPath, "utf8");
 const blogHtml = fs.readFileSync(blogPath, "utf8");
+assert.ok(indexHtml.includes('const DG4_VERSION = "' + versionStr + '";'), "web/index.html must embed exact DG4_VERSION");
+assert.ok(blogHtml.includes('const DG4_VERSION = "' + versionStr + '";'), "web/blogspot-post.html must embed exact DG4_VERSION");
+assert.ok(indexHtml.includes("v" + versionStr) && blogHtml.includes("v" + versionStr), "Both HTML files must display v" + versionStr);
 assert.ok(Buffer.byteLength(indexHtml) < 512 * 1024, "web/index.html must stay < 512 KB");
 assert.ok(Buffer.byteLength(blogHtml) < 512 * 1024, "web/blogspot-post.html must stay < 512 KB");
 

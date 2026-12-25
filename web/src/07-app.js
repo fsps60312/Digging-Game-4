@@ -78,7 +78,7 @@ async function bootDiggingGame4(defaultAssetBases) {
   }
 
   const reqBackend = (params.get("renderer") || "webgpu").toLowerCase();
-  hud.textContent = "Initializing GPU...";
+  hud.textContent = `Digging Game 4 v${typeof DG4_VERSION !== "undefined" ? DG4_VERSION : "dev"} | Initializing GPU...`;
   const ok = await initRenderer(reqBackend === "webgl2" ? "webgl2" : "webgpu");
   if (!ok) return;
 
@@ -268,7 +268,8 @@ async function bootDiggingGame4(defaultAssetBases) {
       const tag = renderer ? renderer.name : "...";
       const loadTxt = loader.progressText();
       const loadPart = loadTxt ? ` | ${loadTxt}` : "";
-      hud.textContent = `[${tag}] ${ms.toFixed(1)} ms (${fps.toFixed(0)} FPS) | ${world.width}x${world.height} | ${world.bvh.triCount} tris | ${formatTimeOfDay(world.timeOfDay)}${loadPart}`;
+      const verTag = typeof DG4_VERSION !== "undefined" ? `v${DG4_VERSION} ` : "";
+      hud.textContent = `${verTag}[${tag}] ${ms.toFixed(1)} ms (${fps.toFixed(0)} FPS) | ${world.width}x${world.height} | ${world.bvh.triCount} tris | ${formatTimeOfDay(world.timeOfDay)}${loadPart}`;
       fpsAcc = 0; fpsFrames = 0;
     }
     requestAnimationFrame(loop);

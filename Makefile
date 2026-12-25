@@ -1,11 +1,13 @@
-CXX      ?= g++
-CXXFLAGS ?= -std=c++23 -O2 -Wall -Wextra -Wpedantic -MMD -MP -Isrc
-LDFLAGS  ?= -lGL -lX11 -ldl -lpthread
+DG4_VERSION := $(shell tr -d '\r\n ' < VERSION)
+CXX         ?= g++
+CXXFLAGS    ?= -std=c++23 -O2 -Wall -Wextra -Wpedantic -MMD -MP -Isrc -DDG4_VERSION_STRING=\"$(DG4_VERSION)\"
+LDFLAGS     ?= -lGL -lX11 -ldl -lpthread
 
 BUILD_DIR := build/make
 
 CORE_SRCS := \
 	src/core/log.cpp \
+	src/core/version.cpp \
 	src/assets/png_decoder.cpp \
 	src/assets/png_encoder.cpp \
 	src/assets/obj_loader.cpp \
@@ -80,6 +82,7 @@ VIEWER_SRCS := \
 
 TEST_SRCS := \
 	tests/test_core_math.cpp \
+	tests/test_version.cpp \
 	tests/test_collision2d.cpp \
 	tests/test_assets.cpp \
 	tests/test_render.cpp \
@@ -99,9 +102,12 @@ VIS_OBJS        := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(VIS_SRCS))
 VIEWER_OBJS     := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(VIEWER_SRCS))
 TEST_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(TEST_SRCS))
 
-.PHONY: all test clean
+.PHONY: all test changelog clean
 
 all: $(BUILD_DIR)/digging_game $(BUILD_DIR)/physics_visualizer $(BUILD_DIR)/asset_viewer $(BUILD_DIR)/dg4_tests
+
+changelog:
+	python3 tools/generate_changelog.py --output $(BUILD_DIR)/CHANGELOG.md
 
 $(BUILD_DIR)/%.o: %.cpp
 	@mkdir -p $(dir $@)

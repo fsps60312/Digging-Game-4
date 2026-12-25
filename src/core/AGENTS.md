@@ -15,6 +15,7 @@ Part of `dg4_core`. Must never depend on OpenGL, X11, simulation, or rendering h
 - `events.hpp`: Flat `WorldEvents` queues (`gravel_spawns`, `fume_spawns`, `blocks_destroyed`, `pod_impacts`) for zero-overhead communication between physics and particles/gameplay.
 - `log.hpp` / `log.cpp`: Thread-safe timestamped logger writing to `digging_game.log` (flushed per line), console, and Win32 `OutputDebugStringA`. Also disables Win32 Console `ENABLE_QUICK_EDIT_MODE` (prevents accidental console-click freezes) and installs `std::set_terminate` + Win32 SEH / POSIX signal crash flushers.
 - `paths.hpp`: `ResolveProjectPaths()` walks up parent directories from CWD and `argv[0]` so Visual Studio 2026 (`out/build/x64-Release/`) and CLI runs locate `assets/`, `shaders/`, and `digging_game.log` automatically.
+- `version.hpp` / `version.cpp`: Strict Semantic Versioning 2.0.0 parser (`ParseSemVer`), §11 precedence comparator (`CompareSemVer`), formatter (`FormatSemVer`), and immutable `EngineVersionString()` / `EngineVersion()` accessors compiled from root `VERSION` via `DG4_VERSION_STRING`.
 
 ## Invariants
 

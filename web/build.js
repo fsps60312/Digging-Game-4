@@ -5,7 +5,12 @@ const fs = require("fs");
 const path = require("path");
 
 const webDir = __dirname;
+const rootDir = path.resolve(webDir, "..");
 const srcDir = path.join(webDir, "src");
+const DG4_VERSION = fs.readFileSync(path.join(rootDir, "VERSION"), "utf8").trim();
+if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(DG4_VERSION)) {
+  throw new Error("Invalid SemVer 2.0.0 string in root VERSION file: " + DG4_VERSION);
+}
 const files = [
   "01-math-and-assets.js",
   "02-bvh.js",
@@ -74,9 +79,9 @@ const widgetHtml = `
 <div id="dg4-root">
   <div id="dg4-stage" tabindex="0" title="Click to focus and control the pod">
     <canvas id="dg4-canvas"></canvas>
-    <div id="dg4-hud">Initializing GPU...</div>
+    <div id="dg4-hud">Digging Game 4 v${DG4_VERSION} &mdash; Initializing GPU...</div>
     <div id="dg4-overlay">
-      <div class="dg4-title">Click to Play &mdash; Digging Game 4 Ray-Traced Mining Pod</div>
+      <div class="dg4-title">Click to Play &mdash; Digging Game 4 v${DG4_VERSION} Ray-Traced Mining Pod</div>
       <div class="dg4-sub">W/A/S/D or Arrows: Fly, Drive &amp; Dig &middot; [ / ]: Time of Day &middot; F8: Livery &middot; ?: Help</div>
     </div>
     <div id="dg4-touch" aria-label="Touch controls">
@@ -127,7 +132,7 @@ const widgetHtml = `
     </div>
   </div>
   <div id="dg4-help">
-    <strong>Digging Game 4 &mdash; WebGPU / WebGL 2 Real-Time Ray-Traced Engine</strong>
+    <strong>Digging Game 4 v${DG4_VERSION} &mdash; WebGPU / WebGL 2 Real-Time Ray-Traced Engine</strong>
     <ul>
       <li><kbd>W</kbd>/<kbd>&uarr;</kbd> Propeller thrust (fly) &middot; <kbd>S</kbd>/<kbd>&darr;</kbd> Brake / Dig down &middot; <kbd>A</kbd><kbd>D</kbd>/<kbd>&larr;</kbd><kbd>&rarr;</kbd> Drive, tilt &amp; dig left/right</li>
       <li><kbd>T</kbd><kbd>G</kbd><kbd>F</kbd><kbd>H</kbd><kbd>R</kbd><kbd>Y</kbd> Camera zoom &amp; pan &middot; <kbd>Z</kbd><kbd>X</kbd> FoV &middot; <kbd>F1</kbd> Reset camera</li>
@@ -142,6 +147,7 @@ const widgetHtml = `
 const bootSnippet = (defaultBases) => `
 (() => {
 "use strict";
+const DG4_VERSION = ${JSON.stringify(DG4_VERSION)};
 const DEFAULT_ASSET_BASES = ${JSON.stringify(defaultBases)};
 ${compactJs(combinedJs)}
 if (typeof document !== "undefined") {
@@ -168,7 +174,7 @@ const indexHtml = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Digging Game 4 — Real-Time WebGPU / WebGL2 Ray Tracing</title>
+<title>Digging Game 4 v${DG4_VERSION} — Real-Time WebGPU / WebGL2 Ray Tracing</title>
 <style>
 html, body {
   margin: 0;

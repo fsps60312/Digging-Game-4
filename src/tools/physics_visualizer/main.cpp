@@ -1,5 +1,6 @@
 #include "core/log.hpp"
 #include "core/paths.hpp"
+#include "core/version.hpp"
 #include "scenarios/scenario.hpp"
 #include "tools/physics_visualizer/visualizer_app.hpp"
 #include "tools/physics_visualizer/visualizer_cli.hpp"
@@ -39,9 +40,14 @@ int main(int argc, char** argv) {
 		else if (arg == "--assets" && i + 1 < argc) cli_assets = argv[++i];
 		else if (arg == "--shaders" && i + 1 < argc) cli_shaders = argv[++i];
 		else if (arg == "--log" && i + 1 < argc) cli_log = argv[++i];
+		else if (arg == "--version" || arg == "-v") {
+			std::cout << "Digging Game 4 Physics Visualizer v" << EngineVersionString() << "\n";
+			return 0;
+		}
 		else if (arg == "--help" || arg == "-h") {
 			PrintControlsLegend(FilterScenariosByCategory(""));
 			std::cout << "CLI Options:\n"
+			          << "  --version, -v         Print engine version (SemVer 2.0.0) and exit\n"
 			          << "  --list                List all scenarios with IDs, slugs, and categories\n"
 			          << "  --scenario <id|slug>  Start at (or run headless) scenario by ID or slug\n"
 			          << "  --category <name>     Filter scenarios by category (e.g. Digging, Flight)\n"
@@ -94,7 +100,7 @@ int main(int argc, char** argv) {
 	log::Init(log_path, LogLevel::Debug);
 	log::InstallCrashHandlers();
 
-	DG4_LOG_INFO("BOOT", "=== Digging Game 4 Physics Visualizer starting ===");
+	DG4_LOG_INFO("BOOT", "=== Digging Game 4 Physics Visualizer v", EngineVersionString(), " starting ===");
 	DG4_LOG_INFO("BOOT", "Assets='", paths.assets_dir, "' | Shaders='", paths.shaders_dir,
 		"' | Scenarios=", active_indices.size());
 	PrintControlsLegend(active_indices);

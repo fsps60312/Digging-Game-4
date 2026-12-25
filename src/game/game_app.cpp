@@ -1,6 +1,7 @@
 #include "game/game_app.hpp"
 
 #include "core/log.hpp"
+#include "core/version.hpp"
 #include "render/gl_loader.hpp"
 
 #include <algorithm>
@@ -13,7 +14,7 @@ namespace {
 
 std::string BuildGameHelpOverlay() {
 	return
-		"# DIGGING GAME 4 - CONTROLS\n"
+		std::string("# DIGGING GAME 4 v") + std::string(EngineVersionString()) + " - CONTROLS\n"
 		"W / Up Arrow       Propeller thrust (fly upward)\n"
 		"S / Down Arrow     Brake / Dig downward\n"
 		"A / Left Arrow     Drive / Dig left\n"
@@ -46,7 +47,7 @@ PodControlInput GameApp::MapPodControls(const InputState& input) {
 
 int GameApp::Run(const AppConfig& config) {
 	WindowConfig win_cfg;
-	win_cfg.title = "Digging Game 4 — Compute Shader Ray Tracing";
+	win_cfg.title = std::string("Digging Game 4 v") + std::string(EngineVersionString()) + " — Compute Shader Ray Tracing";
 	win_cfg.width = config.width;
 	win_cfg.height = config.height;
 	win_cfg.resizable = true;
@@ -173,7 +174,8 @@ int GameApp::Run(const AppConfig& config) {
 			const int tod_m = tod_mins % 60;
 			char title_buf[224];
 			std::snprintf(title_buf, sizeof(title_buf),
-				"Digging Game 4 | %.2f ms (%.1f FPS) | %02d:%02d%s | %d tris | %d BVH4 | ?=Help",
+				"Digging Game 4 v%s | %.2f ms (%.1f FPS) | %02d:%02d%s | %d tris | %d BVH4 | ?=Help",
+				EngineVersionString().data(),
 				ms, frame_count / report_dt, tod_h, tod_m,
 				world_.IsDayCyclePaused() ? " [PAUSED]" : "",
 				rstats.triangle_count, rstats.bvh4_node_count);
