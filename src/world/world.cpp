@@ -12,7 +12,7 @@ namespace dg4 {
 World::World(uint64_t rng_seed)
 	: terrain_(Vec3d(0.0, 0.0, -constants::kBlockDepth * 0.5)),
 	  pod_(PodStats{}),
-	  landscape_seed_(static_cast<float>(rng_seed & 0xFFFFu) * 0.01f),
+	  landscape_seed_(sky::kFixedTerrainSeed),
 	  rng_(rng_seed) {
 	terrain_.SetDefaultDiggingGame2Generator(rng_seed);
 }
@@ -178,12 +178,7 @@ StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, 
 	{
 		const float sim_dt = static_cast<float>(stats.simulated_seconds);
 		const float surface_y = static_cast<float>(-4.0 * constants::kBlockHeight);
-		const float th = (static_cast<float>(time_of_day_) - 6.0f) / 12.0f * 3.14159265358979f;
-		const float s_sin = std::sin(th);
-		const Vec3f sun_pos(
-			-1000.0f * std::cos(th),
-			surface_y + 395.0f + ((s_sin >= 0.0f) ? (160.0f * s_sin) : (620.0f * s_sin)),
-			-2600.0f);
+		const Vec3f sun_pos = sky::ComputeSunPosition(surface_y, static_cast<float>(time_of_day_));
 		bool surface_exciting = (pod_.DiggingCell().has_value() && pod_.DiggingCell()->y >= -6);
 		for (const auto& ev : last_frame_events_.blocks_destroyed) {
 			if (ev.cell.y >= -6) { surface_exciting = true; break; }
@@ -229,7 +224,7 @@ void World::ExtractRenderScene(RenderScene& scene, const CameraState& camera, in
 	sky.enabled = sky_enabled_;
 	sky.surface_y = static_cast<float>(-4.0 * constants::kBlockHeight);
 	sky.slab_back_z = static_cast<float>(-constants::kBlockDepth * 0.5);
-	sky.ground_far_z = -90.0f;
+	sky.ground_far_z = -36.0f;
 	sky.seed = landscape_seed_;
 	sky.cloud_time = static_cast<float>(cloud_time_);
 	sky.soil_texture = soil_texture_;

@@ -235,16 +235,76 @@ void TestSkyAndLandscape() {
 	EXPECT_TRUE(rgba_wall[mid_px + 0] > rgba_wall[mid_px + 2] + 10);
 	EXPECT_TRUE(rgba_wall[mid_px + 0] > 20);
 
-	// Cute 3D Celestial Sun invariants: visible by day, hidden at night, distinct face/expression pixels
-	EXPECT_TRUE(noon.sun_sphere.w > 100.0f);
-	EXPECT_TRUE(dawn.sun_sphere.w > 100.0f);
-	EXPECT_TRUE(sunset.sun_sphere.w > 100.0f);
-	EXPECT_NEAR(night.sun_sphere.w, 0.0, 1e-5);
+	// Cute 3D Celestial Sun keeps CONSTANT radius across all 24h (never shrinks/enlarges!).
+	// Sunrise & sunset happen physically by rising from / dropping behind the >90-deg curved ocean horizon.
+	for (float h : { 0.0f, 5.75f, 6.0f, 12.0f, 18.0f, 23.5f }) {
+		SkyState hs = noon;
+		sky::UpdateTimeOfDay(hs, h);
+		EXPECT_NEAR(hs.sun_sphere.w, sky::kSunConstantRadius, 1e-4);
+	}
+
+	// Real 3D background terrain invariants: seamless shelf join, deterministic seed, peaks & coastal bays
+	{
+		SkyState ts;
+		ts.enabled = true;
+		ts.surface_y = -24.0f;
+		ts.ground_far_z = -36.0f;
+		ts.seed = sky::kFixedTerrainSeed;
+		const float sea_y = ts.surface_y + sky::kSeaLevelOffset;
+		for (float x : { -300.0f, -146.0f, 0.0f, 146.0f, 300.0f }) {
+			EXPECT_NEAR(sky::TerrainHeight(ts, x, ts.ground_far_z), ts.surface_y, 1e-3);
+		}
+		// Deterministic with fixed seed
+		EXPECT_NEAR(sky::TerrainHeight(ts, 146.0f, -520.0f), sky::TerrainHeight(ts, 146.0f, -520.0f), 1e-6);
+		// Genuine 3D massif height vs coastal ocean falloff at z = kOceanCurveZ
+		float max_peak = -1e9f;
+		for (float z = -220.0f; z >= -860.0f; z -= 40.0f) {
+			for (float x = -220.0f; x <= 220.0f; x += 25.0f) {
+				max_peak = std::max(max_peak, sky::TerrainHeight(ts, x, z));
+			}
+		}
+		EXPECT_TRUE(max_peak > ts.surface_y + 70.0f);
+		EXPECT_TRUE(sky::TerrainHeight(ts, 0.0f, sky::kOceanCurveZ) < sea_y);
+		EXPECT_TRUE(sky::TerrainHeight(ts, -290.0f, sky::kOceanCurveZ) < sea_y);
+		EXPECT_TRUE(sky::TerrainHeight(ts, 290.0f, sky::kOceanCurveZ) < sea_y);
+
+		// Curved ocean horizon (>90 deg cylinder) physically hides midnight sun from BOTH surface & high altitude
+		for (float cam_y : { -15.0f, 140.0f }) {
+			const Vec3f eye(3.0f, cam_y, 42.0f);
+			SkyState mid = ts;
+			sky::UpdateTimeOfDay(mid, 0.0f);
+			const Vec3f msun(mid.sun_sphere.x, mid.sun_sphere.y, mid.sun_sphere.z);
+			const Vec3f to_msun = SafeNormalize(msun - eye);
+			const float dist_msun = Length(msun - eye);
+			float ot = 0.0f; bool ocurved = false;
+			EXPECT_TRUE(sky::IntersectCurvedOcean(mid, eye, to_msun, 1e6f, ot, ocurved));
+			EXPECT_TRUE(ot < dist_msun);
+			// Even looking near the lower hemisphere edge, curved cylinder catches rays cleanly
+			float dt = 0.0f; bool dcurved = false;
+			EXPECT_TRUE(sky::IntersectCurvedOcean(mid, eye, SafeNormalize(Vec3f(0.0f, -0.35f, -0.94f)), 1e6f, dt, dcurved));
+		}
+
+		// Sunrise (06:00) & Sunset (18:00): upper sun limb clears curved ocean horizon while lower limb is occluded!
+		for (float h : { 6.0f, 18.0f }) {
+			const Vec3f eye(3.0f, -15.0f, 42.0f);
+			SkyState hs = ts;
+			sky::UpdateTimeOfDay(hs, h);
+			const Vec3f sp(hs.sun_sphere.x, hs.sun_sphere.y, hs.sun_sphere.z);
+			const float sr_v = hs.sun_sphere.w;
+			float ot_hi = 0.0f, ot_lo = 0.0f;
+			bool c_hi = false, c_lo = false;
+			const Vec3f d_hi = SafeNormalize((sp + Vec3f(0.0f, sr_v * 0.90f, 0.0f)) - eye);
+			const Vec3f d_lo = SafeNormalize((sp - Vec3f(0.0f, sr_v * 0.90f, 0.0f)) - eye);
+			EXPECT_TRUE(!sky::IntersectCurvedOcean(hs, eye, d_hi, 1e6f, ot_hi, c_hi));
+			EXPECT_TRUE(sky::IntersectCurvedOcean(hs, eye, d_lo, 1e6f, ot_lo, c_lo));
+		}
+	}
 
 	SkyState sun_s;
 	sun_s.enabled = true;
 	sun_s.surface_y = -24.0f;
-	sun_s.seed = 478.06f; // matches World default seed where the sun clears the alpine peaks at 15:00
+	sun_s.ground_far_z = -36.0f;
+	sun_s.seed = sky::kFixedTerrainSeed;
 	sky::UpdateTimeOfDay(sun_s, 15.0f);
 	const Vec3f sc(sun_s.sun_sphere.x, sun_s.sun_sphere.y, sun_s.sun_sphere.z);
 	const float sr = sun_s.sun_sphere.w;

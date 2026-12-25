@@ -7,17 +7,24 @@
 
 namespace dg4 {
 
-// Per-frame procedural sky / far-landscape / day-night state (zero OpenGL dependencies).
+// Per-frame procedural sky / real 3D terrain / curved-ocean horizon / day-night state (zero GL deps).
 //
-// The same state drives BOTH ray tracers:
-//   - GPU: uploaded as plain uniforms to shaders/raytrace.comp (no SSBO ABI change)
-//   - CPU: consumed by sky:: functions below inside CpuRaytracer (PNG self-verification)
+// The same state drives ALL four renderers:
+//   - CPU:     sky:: functions below inside CpuRaytracer (PNG self-verification)
+//   - OpenGL:  shaders/raytrace.comp
+//   - WebGL 2: web/src/05-renderer-webgl2.js
+//   - WebGPU:  web/src/06-renderer-webgpu.js
 //
 // Analytic (triangle-free) environment layers, ordered near -> far:
-//   1. Rear ground plane  y = surface_y,  ground_far_z < z < slab_back_z   (lit, shadowed, hazed)
-//   2. Soil back wall     z = slab_back_z - 0.02, y < surface_y           (lit, shadowed; seen through caves)
-//   3. 4 parallax hill / mountain silhouettes at real depths (ray-plane + 1D ridge height fields)
-//   4. Sky dome: gradient, sun glow/disk, moon, stars, drifting fbm cloud deck
+//   1. Rear meadow shelf    y = surface_y,  ground_far_z < z < slab_back_z (flat, shadowed, hazed)
+//   2. Soil back wall       z = slab_back_z - 0.02, y < surface_y          (recessed cave backdrop)
+//   3. Real 3D terrain      continuous heightfield h(x, z), z in [kOceanCurveZ, ground_far_z]
+//   4. Curved ocean         flat coastal bay water + C1-tangent 180-deg back half-cylinder (>90 deg)
+//                           bending downward at z <= kOceanCurveZ so the far edge & underside are
+//                           never visible from any altitude
+//   5. Sky dome             gradient, constant-radius Cute 3D Sun orbiting BEHIND the curved ocean
+//                           (physical horizon sunrise/sunset — never shrinks/enlarges), sky events,
+//                           stars, moon, drifting fbm cloud deck
 // When `enabled == false`, every function is inert and the renderers behave exactly as before.
 struct SkyState {
 	bool enabled = false;
@@ -34,26 +41,26 @@ struct SkyState {
 	Vec3f horizon{ 0.62f, 0.78f, 0.95f };
 	Vec3f cloud_color{ 1.0f };
 	float night = 0.0f;                  // star / moon visibility [0, 1]
-	float cloud_time = 0.0f;             // seconds of cloud drift
+	float cloud_time = 0.0f;             // seconds of cloud/wave drift
 
 	// World geometry anchors (filled by World)
-	float surface_y = -24.0f;            // top of the surface row / rear ground height
+	float surface_y = -24.0f;            // top of the surface row / flat station shelf height
 	float slab_back_z = -2.5f;           // back face of the 2.5D block slab
-	float ground_far_z = -90.0f;         // rear ground ends where the nearest hill layer stands
-	float seed = 0.0f;                   // landscape variation offset
+	float ground_far_z = -36.0f;         // flat shelf ends where the real 3D terrain begins
+	float seed = 42.17f;                 // fixed deterministic seed for 3D terrain generation
 	Vec3i soil_texture{ -1, -1, -1 };    // atlas info (w, h, offset) for the soil back wall
 
-	// Cute 3D Celestial Sun (rendered far behind the alpine mountains; no SSBO ABI change)
-	//   sun_sphere: (x, y, z, radius); w <= 0 hides the cute sun (night / disabled)
+	// Cute 3D Celestial Sun (constant radius at all 24h; hidden physically by curved ocean horizon)
+	//   sun_sphere: (x, y, z, radius); radius stays constant (kSunConstantRadius) day & night
 	//   sun_pose:   (head_yaw, head_pitch, head_roll, anim_time)
 	//   sun_eyes:   (gaze_x, gaze_y, blink_l, blink_r); blink 0=open, (0..+1]=blink, [-1..0)=happy '^'
 	//   sun_face:   (mouth_smile, mouth_o, brow_asym, blush_perk)
-	Vec4f sun_sphere{ 707.0f, 484.0f, -2600.0f, 0.0f };
+	Vec4f sun_sphere{ 792.0f, 375.0f, -2900.0f, 145.0f };
 	Vec4f sun_pose{ 0.0f, 0.0f, 0.0f, 0.0f };
 	Vec4f sun_eyes{ 0.0f, 0.0f, 0.0f, 0.0f };
 	Vec4f sun_face{ 0.15f, 0.0f, 0.0f, 0.15f };
 
-	// Distant 3D sky spectacle (rendered behind mountains at z=-1800..-1500, in front of the sun)
+	// Distant 3D sky spectacle (rendered behind mountains, in front of the sun)
 	//   sky_event_a: (x, y, z, progress); progress <= 0 hides event
 	//   sky_event_b: (aux_x, aux_y, kind, seed); kind: 1=Rocket, 2=Fireworks, 3=Meteor
 	Vec4f sky_event_a{ 0.0f, 0.0f, -1600.0f, 0.0f };
@@ -91,7 +98,7 @@ struct SkyEventController {
 };
 
 struct CuteSunInputs {
-	Vec3f sun_pos{ 707.0f, 484.0f, -2600.0f };
+	Vec3f sun_pos{ 792.0f, 375.0f, -2900.0f };
 	float surface_y = -24.0f;
 	float time_of_day = 15.0f;
 	Vec3f pod_pos{ 0.0f };
@@ -149,7 +156,24 @@ inline constexpr int kHitNone = 0;
 inline constexpr int kHitGround = 1;
 inline constexpr int kHitWall = 2;
 
-// Fills the time-dependent fields (sun / moon / palette / night / sun_sphere) for `hours`.
+// Shared geometry constants for deterministic 3D terrain, curved ocean (>90 deg), and sun orbit.
+inline constexpr float kFixedTerrainSeed  = 42.17f;
+inline constexpr float kSeaLevelOffset    = -4.0f;
+inline constexpr float kOceanCurveZ       = -1150.0f;
+inline constexpr float kOceanCurveRadius  = 1400.0f; // 180-deg back half-cylinder extends to z = -2550
+inline constexpr float kSunOrbitZ         = -2900.0f; // strictly behind cylinder back (-2550 - 145)
+inline constexpr float kSunConstantRadius = 145.0f;
+
+// Deterministic sun center position orbiting behind the curved ocean horizon.
+Vec3f ComputeSunPosition(float surface_y, float hours);
+
+// Deterministic continuous 3D background terrain heightfield h(x, z).
+float TerrainHeight(const SkyState& s, float x, float z);
+
+// Analytic intersection with flat coastal bay water + C1-tangent 180-deg curved ocean cylinder.
+bool IntersectCurvedOcean(const SkyState& s, const Vec3f& o, const Vec3f& d, float max_t, float& out_t, bool& out_curved);
+
+// Fills the time-dependent fields (sun / moon / palette / night / constant-radius sun_sphere).
 void UpdateTimeOfDay(SkyState& s, float hours);
 
 // Distant 3D sky spectacles (Rocket Launch, Fireworks, Meteor)
@@ -179,10 +203,10 @@ Vec3f AmbientScale(const SkyState& s, float y);
 // Whether the sun / moon may light a point at height y (no sunlight below the surface line).
 bool SunReaches(const SkyState& s, float y);
 
-// Nearest analytic surface (rear ground / soil wall) closer than max_t.
+// Nearest analytic surface (rear ground shelf / soil wall) closer than max_t.
 bool IntersectAnalytic(const SkyState& s, const Vec3f& o, const Vec3f& d, float max_t, float& out_t, int& out_kind);
 
-// True if the analytic soil (ground plane / back wall) blocks the segment o + d * [0, dist].
+// True if the analytic soil (ground shelf / back wall) blocks the segment o + d * [0, dist].
 bool AnalyticOccludes(const SkyState& s, const Vec3f& o, const Vec3f& d, float dist);
 
 Vec3f AnalyticNormal(int kind);
@@ -193,7 +217,7 @@ Vec3f AnalyticAlbedo(const SkyState& s, int kind, const Vec3f& p, const std::vec
 // Aerial perspective toward the horizon haze color.
 Vec3f ApplyAerialHaze(const SkyState& s, const Vec3f& col, float dist);
 
-// Far landscape + sky seen along a ray that hit nothing nearer.
+// 3D terrain + curved ocean horizon + sky seen along a ray that hit nothing nearer.
 Vec3f Backdrop(const SkyState& s, const Vec3f& o, const Vec3f& d);
 
 } // namespace sky

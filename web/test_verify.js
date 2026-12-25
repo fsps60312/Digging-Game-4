@@ -146,11 +146,14 @@ assert.ok(dawn.sun_dir[0] < 0, "Dawn sun should be in east (-X)");
 assert.ok(noon.sun_dir[1] > 0.8 && noon.night < 0.05, "Noon sun high, night ~0");
 assert.ok(sunset.sun_dir[0] > 0, "Sunset sun should be in west (+X)");
 assert.ok(night.sun_color[0] === 0 && night.night > 0.9 && night.moon_dir[1] > 0, "Night state OK");
-assert.ok(noon.sun_sphere[3] > 100, "Noon cute sun sphere should be visible");
-assert.strictEqual(night.sun_sphere[3], 0, "Night cute sun sphere should be hidden");
+assert.strictEqual(dawn.sun_sphere[3], 145.0, "Dawn sun radius must stay constant 145");
+assert.strictEqual(noon.sun_sphere[3], 145.0, "Noon sun radius must stay constant 145");
+assert.strictEqual(sunset.sun_sphere[3], 145.0, "Sunset sun radius must stay constant 145");
+assert.strictEqual(night.sun_sphere[3], 145.0, "Night sun radius must stay constant 145 (hidden by curved ocean)");
+assert.ok(night.sun_sphere[1] < -500.0, "Night sun must sit far below the curved ocean horizon");
 const sunTestWorld = new api.World();
 sunTestWorld.setTimeOfDay(15.0);
-assert.ok(sunTestWorld.sky.sun_sphere[3] > 100, "Afternoon cute sun sphere visible");
+assert.strictEqual(sunTestWorld.sky.sun_sphere[3], 145.0, "Afternoon cute sun constant radius 145");
 for (let i = 0; i < 600; i++) sunTestWorld.advance(1 / 30, { thrust: false, brake: false, left: false, right: false });
 for (const arr of [sunTestWorld.sky.sun_pose, sunTestWorld.sky.sun_eyes, sunTestWorld.sky.sun_face]) {
   for (const v of arr) assert.ok(Number.isFinite(v), "Cute sun state finite");

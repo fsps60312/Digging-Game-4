@@ -498,8 +498,8 @@ vec3 SkyAnalyticAlbedo(in int kind, in vec3 p) {
 		g = mix(g, vec3(0.43f, 0.35f, 0.22f), smoothstep(0.64f, 0.78f, SkyFbm2(p.x * 0.022f + 5.0f, p.z * 0.022f, 3)));
 		g *= 0.88f + 0.24f * n2;
 		g = mix(g, vec3(0.40f, 0.28f, 0.17f) * (0.9f + 0.2f * n2), smoothstep(slab_back_z - 1.8f, slab_back_z - 0.2f, p.z));
-		float far_blend = smoothstep(ground_far_z + 24.0f, ground_far_z, p.z);
-		g = mix(g, vec3(0.21f, 0.36f, 0.14f), far_blend * 0.85f);
+		float far_blend = smoothstep(ground_far_z + 12.0f, ground_far_z, p.z);
+		g = mix(g, vec3(0.22f, 0.39f, 0.13f), far_blend * 0.65f);
 		return g;
 	}
 	vec3 soil = vec3(0.36f, 0.24f, 0.14f);
@@ -517,105 +517,284 @@ vec3 SkyApplyAerialHaze(in vec3 col, in float dist) {
 	return mix(col, u_sky_horizon, fog);
 }
 
-float SkyCanopyEdge(in float x, in float freq, in float amp, in float seed) {
-	float n1 = SkyNoise1(x * freq + seed);
-	float n2 = SkyNoise1(x * freq * 2.13f + seed * 1.7f + 19.0f);
-	return amp * (0.65f * n1 + 0.35f * n2);
+const float SKY_SEA_LEVEL_OFFSET   = -4.0f;
+const float SKY_OCEAN_CURVE_Z      = -1150.0f;
+const float SKY_OCEAN_CURVE_RADIUS = 1400.0f;
+
+float SkyTerrainGauss(in float dx, in float dz, in float rx, in float rz) {
+	float u = dx / rx;
+	float v = dz / rz;
+	return exp(-(u * u + v * v));
 }
 
-float SkyLayerMacroHeight(in int layer, in float x) {
+float SkyEvalTerrainHeight(in float x, in float z) {
 	const float surface_y = u_sky_geom.x;
+	const float ground_far_z = u_sky_geom.z;
 	const float sd = u_sky_params.z;
-	if (layer == 0) return surface_y + 2.0f + 14.0f * SkyFbm1(x * 0.014f + sd * 1.3f + 11.0f, 3);
-	if (layer == 1) return surface_y + 10.0f + 36.0f * SkyFbm1(x * 0.0072f + sd * 1.7f + 23.0f, 4);
-	if (layer == 2) return surface_y + 22.0f + 148.0f * SkyRidge1(x * 0.0031f + sd * 2.1f + 5.0f, 4);
-	return surface_y + 62.0f + 290.0f * SkyRidge1(x * 0.00145f + sd * 2.9f + 41.0f, 4);
+	const float sea_y = surface_y + SKY_SEA_LEVEL_OFFSET;
+	float depth_t = max(ground_far_z - z, 0.0f);
+	float land_start = smoothstep(0.0f, 50.0f, depth_t);
+	if (land_start <= 0.0f) return surface_y;
+
+	float wx = x + 62.0f * (SkyFbm2(x * 0.0032f + sd * 0.7f + 3.1f, z * 0.0032f + 7.4f, 2) - 0.5f);
+	float wz = z + 62.0f * (SkyFbm2(x * 0.0032f + sd * 1.1f + 19.7f, z * 0.0032f + 2.3f, 2) - 0.5f);
+
+	float coast_n = (SkyFbm2(wx * 0.0036f + sd + 13.0f, wz * 0.0036f + 9.0f, 3) - 0.5f) * 190.0f;
+	float coast_falloff = 1.0f - smoothstep(430.0f, 790.0f, depth_t + coast_n);
+	float meadow_fade = smoothstep(180.0f, 560.0f, depth_t + coast_n * 0.65f);
+	float base_h = mix(surface_y, sea_y - 10.0f, meadow_fade);
+
+	float massifs =
+		1.02f * SkyTerrainGauss(wx + 116.0f, wz + 410.0f, 76.0f, 165.0f) +
+		0.98f * SkyTerrainGauss(wx - 110.0f, wz + 425.0f, 72.0f, 165.0f) +
+		0.88f * SkyTerrainGauss(wx + 372.0f, wz + 485.0f, 98.0f, 190.0f) +
+		0.90f * SkyTerrainGauss(wx - 385.0f, wz + 475.0f, 98.0f, 190.0f) +
+		0.22f * SkyTerrainGauss(wx + 24.0f,  wz + 490.0f, 65.0f, 125.0f);
+	if (abs(wx) > 520.0f) {
+		float wrap_x = mod(wx + 520.0f, 1040.0f) - 520.0f;
+		massifs += 0.80f * SkyTerrainGauss(wrap_x, wz + 495.0f, 120.0f, 185.0f);
+	}
+	float peak_mask = min(1.0f, massifs);
+
+	float foot = 26.0f * SkyFbm2(wx * 0.0085f + sd * 1.3f + 11.0f, wz * 0.0085f + 23.0f, 3) * smoothstep(45.0f, 210.0f, depth_t) * coast_falloff;
+	float alpine = 118.0f * (0.45f + 0.55f * SkyRidge2(wx * 0.0052f + sd * 1.9f + 5.0f, wz * 0.0052f + 17.0f, 4)) * peak_mask * coast_falloff;
+	float detail = 9.0f * (SkyRidge2(wx * 0.0185f + sd * 2.3f + 31.0f, wz * 0.0185f + 13.0f, 2) - 0.45f) * peak_mask * coast_falloff;
+	float strait_low = (1.0f - peak_mask) * smoothstep(120.0f, 340.0f, depth_t) * 8.0f;
+
+	float h = mix(sea_y - 10.0f, base_h + foot * (0.35f + 0.65f * peak_mask) + alpine + detail - strait_low, coast_falloff);
+	return mix(surface_y, h, land_start);
 }
 
-float SkyLayerHeight(in int layer, in float x) {
-	const float sd = u_sky_params.z;
-	float macro = SkyLayerMacroHeight(layer, x);
-	if (layer == 0) return macro + SkyCanopyEdge(x, 0.16f, 2.6f, sd + 3.0f);
-	if (layer == 1) return macro + SkyCanopyEdge(x, 0.095f, 4.2f, sd + 9.0f);
-	if (layer == 2) return macro + 12.0f * (SkyRidge1(x * 0.018f + sd * 2.1f + 17.0f, 2) - 0.5f);
-	return macro + 24.0f * (SkyRidge1(x * 0.0085f + sd * 2.9f + 53.0f, 2) - 0.5f);
-}
+bool SkyIntersectCurvedOcean(in vec3 o, in vec3 d, in float max_t, out float out_t, out bool out_curved) {
+	out_t = max_t;
+	out_curved = false;
+	const float sea_y = u_sky_geom.x + SKY_SEA_LEVEL_OFFSET;
+	const float ground_far_z = u_sky_geom.z;
+	bool hit = false;
 
-vec3 SkyShadeLayer(in int layer, in vec3 p, in float h, in float dist) {
-	const float rel = p.y - u_sky_geom.x;
-	const float below_crest = max(h - p.y, 0.0f);
-	const float sd = u_sky_params.z;
-	vec3 albedo;
-	vec3 n;
-	float rim = 0.0f;
-
-	if (layer < 2) {
-		float e = (layer == 0) ? 4.5f : 10.0f;
-		float dh = (SkyLayerMacroHeight(layer, p.x + e) - SkyLayerMacroHeight(layer, p.x - e)) / (2.0f * e);
-		float sc = (layer == 0) ? 0.12f : 0.055f;
-		float f0 = SkyFbm2(p.x * sc + sd, p.y * sc * 1.4f, 3);
-		float fx = SkyFbm2((p.x + 1.5f) * sc + sd, p.y * sc * 1.4f, 3);
-		float fy = SkyFbm2(p.x * sc + sd, (p.y + 1.5f) * sc * 1.4f, 3);
-		float gx = (fx - f0) * 1.8f;
-		float gy = (fy - f0) * 1.8f;
-		float crest_w = exp(-below_crest * ((layer == 0) ? 0.09f : 0.045f));
-		n = normalize(vec3(-dh * (0.45f + 0.55f * crest_w) - gx, 0.95f - gy, 1.35f));
-
-		if (layer == 0) {
-			vec3 meadow = mix(vec3(0.24f, 0.40f, 0.14f), vec3(0.35f, 0.46f, 0.17f), f0);
-			vec3 woods  = mix(vec3(0.14f, 0.29f, 0.13f), vec3(0.24f, 0.39f, 0.17f), f0);
-			albedo = mix(meadow, woods, smoothstep(1.5f, 9.5f, rel));
-			rim = smoothstep(3.0f, 0.0f, below_crest) * 0.22f;
-		} else {
-			vec3 low_forest  = vec3(0.14f, 0.27f, 0.18f);
-			vec3 high_forest = vec3(0.22f, 0.36f, 0.21f);
-			albedo = mix(low_forest, high_forest, smoothstep(0.32f, 0.72f, f0));
-			rim = smoothstep(6.0f, 0.0f, below_crest) * 0.20f;
-		}
-	} else {
-		float e = (layer == 2) ? 14.0f : 32.0f;
-		float dh = (SkyLayerMacroHeight(layer, p.x + e) - SkyLayerMacroHeight(layer, p.x - e)) / (2.0f * e);
-		float sc = (layer == 2) ? 0.017f : 0.0085f;
-		float eps = (layer == 2) ? 4.0f : 9.0f;
-		float r0 = SkyRidge2(p.x * sc + sd * 1.3f, p.y * sc * 0.85f, 3);
-		float rx = SkyRidge2((p.x + eps) * sc + sd * 1.3f, p.y * sc * 0.85f, 3);
-		float ry = SkyRidge2(p.x * sc + sd * 1.3f, (p.y + eps) * sc * 0.85f, 3);
-		float gx = (rx - r0) * 6.5f;
-		float gy = (ry - r0) * 5.0f;
-		float crest_w = exp(-below_crest * ((layer == 2) ? 0.010f : 0.0055f));
-		n = normalize(vec3(-dh * (0.35f + 0.95f * crest_w) - gx, 0.65f + gy * 0.5f, 0.95f));
-
-		float rock_var = SkyFbm2(p.x * sc * 2.2f + 4.1f, p.y * sc * 2.2f + 2.7f, 3);
-		if (layer == 2) {
-			vec3 timber = vec3(0.20f, 0.31f, 0.21f);
-			vec3 granite = mix(vec3(0.32f, 0.31f, 0.34f), vec3(0.49f, 0.45f, 0.42f), rock_var);
-			vec3 rock = mix(timber, granite, smoothstep(26.0f, 78.0f + rock_var * 24.0f, rel));
-			float snow_elev = rel + (r0 - 0.5f) * 46.0f + (rock_var - 0.5f) * 26.0f + n.y * 18.0f;
-			float snow_mask = smoothstep(122.0f, 142.0f, snow_elev) * smoothstep(65.0f, 95.0f, rel);
-			albedo = mix(rock, vec3(0.93f, 0.95f, 0.99f), snow_mask);
-			rim = smoothstep(14.0f, 0.0f, below_crest) * 0.28f;
-		} else {
-			vec3 alpine_rock = mix(vec3(0.33f, 0.36f, 0.44f), vec3(0.50f, 0.52f, 0.59f), rock_var);
-			float snow_elev = rel + (r0 - 0.5f) * 85.0f + (rock_var - 0.5f) * 45.0f + n.y * 32.0f;
-			float snow_mask = smoothstep(195.0f, 232.0f, snow_elev) * smoothstep(120.0f, 165.0f, rel);
-			albedo = mix(alpine_rock, vec3(0.95f, 0.97f, 1.0f), snow_mask);
-			rim = smoothstep(24.0f, 0.0f, below_crest) * 0.32f;
+	if (d.y < -1e-6f && o.y > sea_y) {
+		float tf = (sea_y - o.y) / d.y;
+		if (tf > 1e-3f && tf < out_t) {
+			float pz = o.z + d.z * tf;
+			if (pz <= ground_far_z && pz >= SKY_OCEAN_CURVE_Z) {
+				out_t = tf;
+				out_curved = false;
+				hit = true;
+			}
 		}
 	}
 
+	float yc = sea_y - SKY_OCEAN_CURVE_RADIUS;
+	float zc = SKY_OCEAN_CURVE_Z;
+	float oy = o.y - yc;
+	float oz = o.z - zc;
+	float a = d.y * d.y + d.z * d.z;
+	if (a > 1e-8f) {
+		float b = oy * d.y + oz * d.z;
+		float c = oy * oy + oz * oz - SKY_OCEAN_CURVE_RADIUS * SKY_OCEAN_CURVE_RADIUS;
+		float disc = b * b - a * c;
+		if (disc >= 0.0f) {
+			float sq = sqrt(disc);
+			float t0 = (-b - sq) / a;
+			float t1 = (-b + sq) / a;
+			if (t0 > 1e-3f && t0 < out_t && (o.z + d.z * t0) <= zc + 0.5f) {
+				out_t = t0;
+				out_curved = true;
+				hit = true;
+			} else if (t1 > 1e-3f && t1 < out_t && (o.z + d.z * t1) <= zc + 0.5f) {
+				out_t = t1;
+				out_curved = true;
+				hit = true;
+			}
+		}
+	}
+	return hit;
+}
+
+bool SkyIntersectTerrain3D(in vec3 o, in vec3 d, in float max_t, out float out_t, out vec3 out_p) {
+	out_t = max_t;
+	out_p = o;
+	const float z_near = u_sky_geom.z;
+	const float z_far = SKY_OCEAN_CURVE_Z;
+	if (d.z >= -1e-4f && (o.z > z_near || o.z < z_far)) return false;
+
+	float t_min = 0.0f;
+	float t_max = max_t;
+	if (abs(d.z) > 1e-6f) {
+		float tz0 = (z_near - o.z) / d.z;
+		float tz1 = (z_far - o.z) / d.z;
+		t_min = max(t_min, min(tz0, tz1));
+		t_max = min(t_max, max(tz0, tz1));
+	} else if (o.z > z_near || o.z < z_far) {
+		return false;
+	}
+	if (t_max <= t_min + 1e-3f) return false;
+
+	float max_h = u_sky_geom.x + 165.0f;
+	if (d.y > 1e-6f) {
+		if (o.y > max_h) return false;
+		if ((max_h - o.y) / d.y < t_min) return false;
+	} else if (d.y < -1e-6f && o.y > max_h) {
+		t_min = max(t_min, (max_h - o.y) / d.y);
+		if (t_max <= t_min + 1e-3f) return false;
+	} else if (o.y > max_h) {
+		return false;
+	}
+
+	float t = t_min;
+	float prev_t = t;
+	vec3 p = o + d * t;
+	float prev_gap = p.y - SkyEvalTerrainHeight(p.x, p.z);
+	if (prev_gap <= 0.0f && t > 1e-3f) {
+		out_t = t;
+		out_p = p;
+		return true;
+	}
+
+	for (int i = 0; i < 96; ++i) {
+		float st = max(3.5f, 0.032f * t);
+		t = min(t + st, t_max);
+		p = o + d * t;
+		float gap = p.y - SkyEvalTerrainHeight(p.x, p.z);
+		if (gap <= 0.0f) {
+			float lo = prev_t;
+			float hi = t;
+			for (int k = 0; k < 6; ++k) {
+				float mid = 0.5f * (lo + hi);
+				vec3 mp = o + d * mid;
+				if (mp.y - SkyEvalTerrainHeight(mp.x, mp.z) <= 0.0f) hi = mid;
+				else lo = mid;
+			}
+			out_t = hi;
+			out_p = o + d * hi;
+			return true;
+		}
+		if (t >= t_max) break;
+		prev_t = t;
+	}
+	return false;
+}
+
+vec3 SkyTerrainNormal(in vec3 p, in float dist) {
+	float eps = max(1.0f, 0.005f * dist);
+	float hl = SkyEvalTerrainHeight(p.x - eps, p.z);
+	float hr = SkyEvalTerrainHeight(p.x + eps, p.z);
+	float hd = SkyEvalTerrainHeight(p.x, p.z - eps);
+	float hu = SkyEvalTerrainHeight(p.x, p.z + eps);
+	vec3 raw = vec3(hl - hr, 2.0f * eps, hd - hu);
+	float rl = length(raw);
+	return (rl > 1e-6f) ? (raw / rl) : vec3(0.0f, 1.0f, 0.0f);
+}
+
+float SkyTerrainShadow(in vec3 p) {
+	if (u_sky_sun_dir.y <= 0.02f || (u_sky_sun_color.x + u_sky_sun_color.y + u_sky_sun_color.z) < 0.01f) return 1.0f;
+	float shade = 1.0f;
+	for (int i = 1; i <= 5; ++i) {
+		float st = float(i) * (14.0f + 10.0f * float(i));
+		vec3 sp = p + u_sky_sun_dir * st;
+		if (sp.z > u_sky_geom.z || sp.z < SKY_OCEAN_CURVE_Z) break;
+		float h = SkyEvalTerrainHeight(sp.x, sp.z);
+		if (h > sp.y + 0.5f) {
+			shade = min(shade, 1.0f - 0.62f * smoothstep(0.0f, 18.0f, h - sp.y));
+		}
+	}
+	return shade;
+}
+
+vec3 SkyShadeTerrain3D(in vec3 p, in float dist) {
+	vec3 n = SkyTerrainNormal(p, dist);
+	float sea_y = u_sky_geom.x + SKY_SEA_LEVEL_OFFSET;
+	float rel = p.y - u_sky_geom.x;
+	float alt_sea = p.y - sea_y;
+	float slope = 1.0f - clamp(n.y, 0.0f, 1.0f);
+
+	float tex_n = SkyFbm2(p.x * 0.045f + u_sky_params.z, p.z * 0.045f + 3.0f, 3);
+	float fine_n = SkyNoise2(p.x * 0.22f, p.z * 0.22f);
+
+	vec3 shore = mix(vec3(0.46f, 0.40f, 0.28f), vec3(0.32f, 0.30f, 0.28f), smoothstep(0.28f, 0.60f, slope));
+	vec3 meadow = mix(vec3(0.22f, 0.39f, 0.13f), vec3(0.34f, 0.46f, 0.17f), tex_n);
+	vec3 forest = mix(vec3(0.12f, 0.25f, 0.14f), vec3(0.21f, 0.35f, 0.17f), tex_n);
+	vec3 granite = mix(vec3(0.33f, 0.33f, 0.38f), vec3(0.51f, 0.47f, 0.45f), tex_n);
+	vec3 snow = vec3(0.94f, 0.96f, 1.0f);
+
+	vec3 albedo = mix(shore, meadow, smoothstep(1.8f, 9.5f, alt_sea));
+	float shelf_blend = 1.0f - smoothstep(0.0f, 22.0f, u_sky_geom.z - p.z);
+	albedo = mix(albedo, meadow, shelf_blend * 0.85f);
+	albedo = mix(albedo, forest, smoothstep(4.0f, 16.0f, rel) * (1.0f - smoothstep(0.42f, 0.66f, slope)));
+	float rock_mask = max(smoothstep(28.0f, 52.0f, rel + (tex_n - 0.5f) * 18.0f), smoothstep(0.34f, 0.58f, slope));
+	albedo = mix(albedo, granite, rock_mask);
+	float snow_elev = rel + (tex_n - 0.5f) * 22.0f + n.y * 18.0f - slope * 32.0f;
+	albedo = mix(albedo, snow, smoothstep(54.0f, 74.0f, snow_elev) * smoothstep(34.0f, 52.0f, rel));
+	albedo *= (0.90f + 0.18f * fine_n);
+
 	float sun_l = max(dot(n, u_sky_sun_dir), 0.0f);
 	float moon_l = max(dot(n, u_sky_moon_dir), 0.0f);
-	vec3 shadow_fill = mix(u_sky_ambient, u_sky_zenith * 0.85f + u_sky_horizon * 0.35f, 0.35f);
-	vec3 col = albedo * (shadow_fill * 0.68f + u_sky_sun_color * (sun_l * 1.12f) + u_sky_moon_color * (moon_l * 1.35f));
+	float sh = SkyTerrainShadow(p);
+	vec3 shadow_fill = mix(u_sky_ambient, u_sky_zenith * 0.82f + u_sky_horizon * 0.36f, 0.36f);
+	vec3 col = albedo * (shadow_fill * 0.72f + u_sky_sun_color * (sun_l * 1.18f * sh) + u_sky_moon_color * (moon_l * 1.38f));
 
-	vec3 rim_col = u_sky_sun_tint * (0.45f * smoothstep(-0.08f, 0.15f, u_sky_sun_dir.y)) +
-		vec3(0.30f, 0.42f, 0.68f) * (0.45f * u_sky_params.x);
-	col += rim_col * rim;
+	float mist = (1.0f - smoothstep(0.0f, 38.0f, alt_sea)) * 0.16f * smoothstep(60.0f, 350.0f, dist);
+	return SkyApplyAerialHaze(mix(col, u_sky_horizon, mist), dist);
+}
 
-	float mist_h = (layer == 0) ? 10.0f : ((layer == 1) ? 22.0f : ((layer == 2) ? 55.0f : 110.0f));
-	float valley_mist = (1.0f - smoothstep(0.0f, mist_h, rel)) * ((layer == 0) ? 0.22f : 0.36f);
-	col = mix(col, u_sky_horizon, valley_mist);
-	return SkyApplyAerialHaze(col, dist);
+vec3 SkyShadeCurvedOcean(in vec3 d, in vec3 p, in float dist, in bool curved) {
+	float sea_y = u_sky_geom.x + SKY_SEA_LEVEL_OFFSET;
+	float yc = sea_y - SKY_OCEAN_CURVE_RADIUS;
+	float zc = SKY_OCEAN_CURVE_Z;
+
+	vec3 n = vec3(0.0f, 1.0f, 0.0f);
+	float arc_s = p.z - zc;
+	vec3 t_arc = vec3(0.0f, 0.0f, 1.0f);
+	if (curved) {
+		vec3 raw = vec3(0.0f, p.y - yc, p.z - zc);
+		float rl = length(raw);
+		n = (rl > 1e-6f) ? (raw / rl) : vec3(0.0f, 1.0f, 0.0f);
+		arc_s = -atan(zc - p.z, p.y - yc) * SKY_OCEAN_CURVE_RADIUS;
+		t_arc = vec3(0.0f, n.z, -n.y);
+	}
+
+	float wave_fade = exp(-dist * 0.00055f);
+	float drift = u_sky_params.y * 1.15f;
+	float w0 = SkyFbm2(p.x * 0.036f + drift * 0.18f, arc_s * 0.052f - drift * 0.34f, 2);
+	float wx = SkyFbm2((p.x + 2.5f) * 0.036f + drift * 0.18f, arc_s * 0.052f - drift * 0.34f, 2);
+	float wz = SkyFbm2(p.x * 0.036f + drift * 0.18f, (arc_s + 2.5f) * 0.052f - drift * 0.34f, 2);
+	vec3 nw = normalize(n - vec3((wx - w0) * 0.42f * wave_fade, 0.0f, 0.0f) - t_arc * ((wz - w0) * 0.56f * wave_fade));
+
+	vec3 v = -d;
+	float ndv = max(dot(nw, v), 0.0f);
+	float fresnel = 0.04f + 0.96f * pow(1.0f - ndv, 4.2f);
+
+	vec3 water_body = mix(vec3(0.03f, 0.14f, 0.29f), vec3(0.05f, 0.22f, 0.40f), 0.35f + 0.65f * w0);
+	float foam = 0.0f;
+	if (!curved) {
+		float th = SkyEvalTerrainHeight(p.x, p.z);
+		float depth = max(sea_y - th, 0.0f);
+		float shallow = 1.0f - smoothstep(0.0f, 9.0f, depth);
+		water_body = mix(water_body, vec3(0.10f, 0.46f, 0.48f), shallow * 0.72f);
+		foam = (1.0f - smoothstep(0.0f, 1.35f, depth)) * (0.65f + 0.35f * SkyNoise2(p.x * 0.25f + drift, p.z * 0.25f));
+	}
+
+	vec3 refl = d - nw * (2.0f * dot(d, nw));
+	vec3 sky_refl = mix(u_sky_horizon, u_sky_zenith, smoothstep(0.0f, 1.0f, pow(max(refl.y, 0.0f), 0.55f)));
+
+	vec3 l_raw = u_sky_sun_sphere.xyz - p;
+	float ll = length(l_raw);
+	vec3 l_sun = (ll > 1e-6f) ? (l_raw / ll) : u_sky_sun_dir;
+	float sun_vis = smoothstep(-0.18f, 0.05f, l_sun.y + 0.06f) * (1.0f - u_sky_params.x * 0.92f);
+	vec3 h_sun = normalize(l_sun + v);
+	float sd_h = max(dot(nw, h_sun), 0.0f);
+	vec3 sun_glint = u_sky_sun_tint * (sun_vis * (pow(sd_h, 110.0f) * 2.15f + pow(sd_h, 16.0f) * 0.34f));
+
+	vec3 h_moon = normalize(u_sky_moon_dir + v);
+	float m_spec = pow(max(dot(nw, h_moon), 0.0f), 64.0f) * u_sky_params.x * smoothstep(-0.04f, 0.05f, u_sky_moon_dir.y);
+	vec3 moon_glint = vec3(0.55f, 0.68f, 0.96f) * (m_spec * 0.55f);
+
+	vec3 lit_body = water_body * (u_sky_ambient * 0.85f + u_sky_sun_color * (0.45f * max(dot(nw, u_sky_sun_dir), 0.0f)) + u_sky_moon_color * 0.8f);
+	vec3 col = mix(lit_body, sky_refl, clamp(fresnel * 0.88f + 0.14f, 0.0f, 1.0f));
+	col += sun_glint + moon_glint;
+	col = mix(col, mix(vec3(0.88f, 0.93f, 0.98f), u_sky_horizon, 0.25f), clamp(foam * 0.82f, 0.0f, 1.0f));
+	float fog = (1.0f - exp(-min(dist, 2400.0f) * 0.00052f)) * 0.62f;
+	return mix(col, u_sky_horizon, fog);
 }
 
 float SkyCuteSdEllipse(in float px, in float py, in float rx, in float ry) {
@@ -1048,18 +1227,16 @@ vec3 SkyDomeColor(in vec3 o, in vec3 d) {
 }
 
 vec3 SkyBackdrop(in vec3 o, in vec3 d) {
-	const float kLayerZ[4] = float[4](-90.0f, -210.0f, -520.0f, -1200.0f);
-	if (d.z < -1e-4f) {
-		for (int layer = 0; layer < 4; ++layer) {
-			float t = (kLayerZ[layer] - o.z) / d.z;
-			if (t <= 0.0f) continue;
-			vec3 p = o + d * t;
-			float h = SkyLayerHeight(layer, p.x);
-			if (p.y < h) {
-				return SkyShadeLayer(layer, p, h, t);
-			}
-		}
-	}
+	float ocean_t = FLT_MAX;
+	bool ocean_curved = false;
+	bool ocean_hit = SkyIntersectCurvedOcean(o, d, FLT_MAX, ocean_t, ocean_curved);
+
+	float terr_t = FLT_MAX;
+	vec3 terr_p = o;
+	bool terr_hit = SkyIntersectTerrain3D(o, d, ocean_hit ? ocean_t : FLT_MAX, terr_t, terr_p);
+
+	if (terr_hit) return SkyShadeTerrain3D(terr_p, terr_t);
+	if (ocean_hit) return SkyShadeCurvedOcean(d, o + d * ocean_t, ocean_t, ocean_curved);
 	return (d.y >= 0.0f || d.z < -1e-4f) ? SkyDomeColor(o, d) : u_sky_horizon * 0.6f;
 }
 

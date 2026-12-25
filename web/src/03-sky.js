@@ -32,9 +32,9 @@ function createSkyState() {
     cloud_time: 0.0,
     surface_y: -24.0,
     slab_back_z: -2.5,
-    ground_far_z: -90.0,
-    seed: 1.37,
-    sun_sphere: [707.0, 484.0, -2600.0, 0.0],
+    ground_far_z: -36.0,
+    seed: 42.17,
+    sun_sphere: [792.0, 375.0, -2900.0, 145.0],
     sun_pose: [0.0, 0.0, 0.0, 0.0],
     sun_eyes: [0.0, 0.0, 0.0, 0.0],
     sun_face: [0.15, 0.0, 0.0, 0.15],
@@ -43,6 +43,13 @@ function createSkyState() {
   };
   updateTimeOfDay(s, 15.0);
   return s;
+}
+
+function computeSunPosition(surfaceY, hours) {
+  hours = hours % 24.0;
+  if (hours < 0.0) hours += 24.0;
+  const th = (hours - 6.0) / 12.0 * PI;
+  return [-1240.0 * Math.cos(th), (surfaceY - 25.0) + 600.0 * Math.sin(th), -2900.0];
 }
 
 function updateTimeOfDay(s, hours) {
@@ -70,10 +77,9 @@ function updateTimeOfDay(s, hours) {
   const sd = mix3(a.sun, b.sun, t);
   s.sun_color = [sd[0] * sunGate, sd[1] * sunGate, sd[2] * sunGate];
 
-  const sunVis = smoothStep(5.1, 5.7, hours) * (1.0 - smoothStep(18.3, 18.9, hours));
-  const sx = -1000.0 * sCos;
-  const sy = s.surface_y + 395.0 + (sSin >= 0.0 ? 160.0 * sSin : 620.0 * sSin);
-  s.sun_sphere = [sx, sy, -2600.0, 128.0 * sunVis];
+  // Cute 3D sun keeps constant radius (145.0) at all 24h; sunrise/sunset are physical horizon occlusion.
+  const sunPos = computeSunPosition(s.surface_y, hours);
+  s.sun_sphere = [sunPos[0], sunPos[1], sunPos[2], 145.0];
 
   const mh = (hours + 12.0) % 24.0;
   const tm = (mh - 6.0) / 12.0 * PI;
