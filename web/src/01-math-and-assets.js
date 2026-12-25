@@ -1,47 +1,39 @@
 // ============================================================================
-// Constants & Block Catalog (exact Digging Game 2 / Digging Game 4 parity)
+// Constants & Block Catalog (compiled from C++ via web/tools/cpp2js.js)
 // ============================================================================
-const PI = Math.PI;
-const TWO_PI = PI * 2.0;
-const HALF_PI = PI * 0.5;
-const DEG_TO_RAD = PI / 180.0;
+const PI = CPP_CONST.kPi;
+const TWO_PI = CPP_CONST.kTwoPi;
+const HALF_PI = CPP_CONST.kHalfPi;
+const DEG_TO_RAD = CPP_CONST.kDegToRad;
 const FLT_MAX = 3.402823466e+38;
 
 const CONST = {
-  gravity: 9.8,
-  block_width: 6.0,
-  block_height: 6.0,
-  block_depth: 5.0,
-  block_gap: 0.2,
-  world_width: 100,
-  world_height: 300,
-  world_min_x: -50,
-  world_max_x: 49,
-  surface_cell_y: -5,
-  cave_probability: 0.20,
-  station_xs: [-30, -15, 0, 15, 30]
+  gravity: CPP_CONST.kGravity,
+  block_width: CPP_CONST.kBlockWidth,
+  block_height: CPP_CONST.kBlockHeight,
+  block_depth: CPP_CONST.kBlockDepth,
+  block_gap: CPP_CONST.kBlockGap,
+  world_width: CPP_CONST.kWorldWidth,
+  world_height: CPP_CONST.kWorldHeight,
+  world_min_x: CPP_CONST.kWorldMinX,
+  world_max_x: CPP_CONST.kWorldMaxX,
+  surface_cell_y: CPP_CONST.kSurfaceCellY,
+  cave_probability: CPP_CONST.kCaveProbability,
+  station_xs: CPP_CONST.kStationCellXs
 };
 
-// BlockType IDs (0 = Empty, 1..16 = atlas tile id - 1)
-const BLOCK_DEFS = [
-  { id: 0,  name: "Empty",    file: "",             hardness: 0,     value: 0,        solid: false, drillable: false, color: [0, 0, 0] },
-  { id: 1,  name: "Soil",     file: "Soil.png",     hardness: 0,     value: 0,        solid: true,  drillable: true,  color: [148, 86, 36] },
-  { id: 2,  name: "Coal",     file: "Coal.png",     hardness: 1,     value: 10,       solid: true,  drillable: true,  color: [56, 58, 62] },
-  { id: 3,  name: "Sulfur",   file: "Sulfur.png",   hardness: 16,    value: 30,       solid: true,  drillable: true,  color: [222, 208, 48] },
-  { id: 4,  name: "Copper",   file: "Copper.png",   hardness: 81,    value: 100,      solid: true,  drillable: true,  color: [204, 118, 56] },
-  { id: 5,  name: "Iron",     file: "Iron.png",     hardness: 256,   value: 300,      solid: true,  drillable: true,  color: [146, 150, 156] },
-  { id: 6,  name: "Crystal",  file: "Crystal.png",  hardness: 625,   value: 1000,     solid: true,  drillable: true,  color: [215, 228, 245] },
-  { id: 7,  name: "Jadeite",  file: "Jadeite.png",  hardness: 1296,  value: 3000,     solid: true,  drillable: true,  color: [76, 186, 116] },
-  { id: 8,  name: "Silver",   file: "Silver.png",   hardness: 2401,  value: 10000,    solid: true,  drillable: true,  color: [208, 214, 224] },
-  { id: 9,  name: "Gold",     file: "Gold.png",     hardness: 4096,  value: 30000,    solid: true,  drillable: true,  color: [242, 198, 46] },
-  { id: 10, name: "Emerald",  file: "Emerald.png",  hardness: 6561,  value: 100000,   solid: true,  drillable: true,  color: [40, 204, 92] },
-  { id: 11, name: "Ruby",     file: "Ruby.png",     hardness: 10000, value: 300000,   solid: true,  drillable: true,  color: [218, 38, 62] },
-  { id: 12, name: "Sapphire", file: "Sapphire.png", hardness: 14641, value: 1000000,  solid: true,  drillable: true,  color: [38, 76, 220] },
-  { id: 13, name: "Diamond",  file: "Diamond.png",  hardness: 20736, value: 10000000, solid: true,  drillable: true,  color: [210, 232, 248] },
-  { id: 14, name: "Lava",     file: "Lava.png",     hardness: 28561, value: 0,        solid: true,  drillable: true,  color: [232, 92, 24] },
-  { id: 15, name: "Rock",     file: "Rock.png",     hardness: 50000, value: 0,        solid: true,  drillable: true,  color: [96, 98, 104] },
-  { id: 16, name: "Ground",   file: "Ground.png",   hardness: -1,    value: 0,        solid: true,  drillable: false, color: [88, 134, 52] }
+// Fallback preview RGB while PNG block textures stream from assets/
+const BLOCK_FALLBACK_COLORS = [
+  [0, 0, 0], [148, 86, 36], [56, 58, 62], [222, 208, 48], [204, 118, 56],
+  [146, 150, 156], [215, 228, 245], [76, 186, 116], [208, 214, 224], [242, 198, 46],
+  [40, 204, 92], [218, 38, 62], [38, 76, 220], [210, 232, 248], [232, 92, 24],
+  [96, 98, 104], [88, 134, 52]
 ];
+const BLOCK_DEFS = CPP_BLOCK_CATALOG.map(d => ({
+  id: d.id, name: d.name, file: d.file, hardness: d.hardness,
+  value: d.value, solid: d.solid, drillable: d.drillable,
+  color: BLOCK_FALLBACK_COLORS[d.id] || [128, 128, 128]
+}));
 
 // ============================================================================
 // 3D Vector & Column-Major 4x4 Matrix Math
@@ -518,43 +510,9 @@ function parseObjModel(objText, mtlText, prefix, xform, materialMgr, useMtl = tr
 }
 
 // ============================================================================
-// Procedural 256x256 Multi-Material Pod Liveries (port of pod_livery.cpp)
+// Procedural 256x256 Multi-Material Pod Liveries (palettes compiled from pod_livery.cpp)
 // ============================================================================
-const POD_LIVERIES = [
-  {
-    name: "Deep-Earth Rig",
-    hull_primary: [0.90, 0.58, 0.09], hull_shade: [0.72, 0.42, 0.05],
-    stripe_main: [0.94, 0.95, 0.96],  stripe_accent: [0.84, 0.18, 0.14],
-    chassis_dark: [0.18, 0.21, 0.25], hazard_bright: [0.96, 0.72, 0.10],
-    hazard_dark: [0.11, 0.12, 0.14],  glass_top: [0.28, 0.76, 0.92],
-    glass_bot: [0.06, 0.16, 0.28],    glass_glint: [0.84, 0.96, 1.00],
-    stencil_color: [0.12, 0.14, 0.17], propeller_blade: [0.95, 0.76, 0.14],
-    drill_blade: [0.36, 0.40, 0.46],  drill_support: [0.62, 0.65, 0.70],
-    track_gear: [0.74, 0.54, 0.20],   track_tooth: [0.22, 0.24, 0.28]
-  },
-  {
-    name: "Cobalt Vanguard",
-    hull_primary: [0.15, 0.36, 0.76], hull_shade: [0.09, 0.22, 0.54],
-    stripe_main: [0.95, 0.96, 0.98],  stripe_accent: [0.96, 0.42, 0.10],
-    chassis_dark: [0.17, 0.20, 0.26], hazard_bright: [0.92, 0.94, 0.97],
-    hazard_dark: [0.14, 0.26, 0.52],  glass_top: [0.98, 0.76, 0.26],
-    glass_bot: [0.36, 0.18, 0.05],    glass_glint: [1.00, 0.95, 0.78],
-    stencil_color: [0.10, 0.16, 0.30], propeller_blade: [0.96, 0.46, 0.14],
-    drill_blade: [0.42, 0.46, 0.52],  drill_support: [0.70, 0.74, 0.80],
-    track_gear: [0.26, 0.62, 0.86],   track_tooth: [0.22, 0.25, 0.30]
-  },
-  {
-    name: "Crimson Rescue",
-    hull_primary: [0.80, 0.16, 0.17], hull_shade: [0.56, 0.09, 0.11],
-    stripe_main: [0.96, 0.95, 0.90],  stripe_accent: [0.96, 0.76, 0.12],
-    chassis_dark: [0.16, 0.17, 0.20], hazard_bright: [0.96, 0.78, 0.12],
-    hazard_dark: [0.11, 0.12, 0.14],  glass_top: [0.30, 0.80, 0.88],
-    glass_bot: [0.06, 0.18, 0.24],    glass_glint: [0.88, 0.98, 1.00],
-    stencil_color: [0.16, 0.12, 0.14], propeller_blade: [0.96, 0.82, 0.18],
-    drill_blade: [0.38, 0.40, 0.44],  drill_support: [0.64, 0.66, 0.70],
-    track_gear: [0.82, 0.26, 0.24],   track_tooth: [0.20, 0.21, 0.24]
-  }
-];
+const POD_LIVERIES = CPP_POD_LIVERIES;
 
 function sdfRoundedBox(x, y, cx, cy, hx, hy, rad) {
   const dx = Math.abs(x - cx) - (hx - rad);

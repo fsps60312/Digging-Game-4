@@ -3,6 +3,9 @@
 // Zero external dependencies; pure Node.js fs/path.
 const fs = require("fs");
 const path = require("path");
+const cpp2js = require("./tools/cpp2js");
+
+cpp2js.generate();
 
 const webDir = __dirname;
 const rootDir = path.resolve(webDir, "..");
@@ -12,6 +15,7 @@ if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-
   throw new Error("Invalid SemVer 2.0.0 string in root VERSION file: " + DG4_VERSION);
 }
 const files = [
+  "00-generated-from-cpp.js",
   "01-math-and-assets.js",
   "02-bvh.js",
   "03-sky.js",
@@ -121,9 +125,9 @@ const widgetHtml = `
       <label for="dg4-scale">Scale:</label>
       <select id="dg4-scale">
         <option value="0.35">35%</option>
-        <option value="0.5" selected>50%</option>
+        <option value="0.5">50%</option>
         <option value="0.75">75%</option>
-        <option value="1.0">100%</option>
+        <option value="1.0" selected>100%</option>
       </select>
       <button id="dg4-touch-toggle" type="button">Touch</button>
       <button id="dg4-reset" type="button">Reset</button>

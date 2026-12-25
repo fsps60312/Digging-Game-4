@@ -227,18 +227,24 @@ async function bootDiggingGame4(defaultAssetBases) {
     stage.focus();
   });
 
-  let resScale = parseFloat(scaleSel.value) || 0.5;
+  let resScale = parseFloat(scaleSel.value) || 1.0;
   function updateResolution() {
     const rect = stage.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(160, Math.round(rect.width * dpr * resScale));
-    const h = Math.max(90,  Math.round(rect.height * dpr * resScale));
+    const isFs = !!document.fullscreenElement;
+    const dpr = Math.min(window.devicePixelRatio || 1, isFs ? 1.5 : 1.25);
+    let w = Math.max(160, Math.round(rect.width * dpr * resScale));
+    let h = Math.max(90,  Math.round(rect.height * dpr * resScale));
+    const maxW = isFs ? 1920 : 1280;
+    if (w > maxW) {
+      h = Math.max(90, Math.round(h * (maxW / w)));
+      w = maxW;
+    }
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w; canvas.height = h;
       world.width = w; world.height = h;
     }
   }
-  scaleSel.addEventListener("change", () => { resScale = parseFloat(scaleSel.value) || 0.5; updateResolution(); stage.focus(); });
+  scaleSel.addEventListener("change", () => { resScale = parseFloat(scaleSel.value) || 1.0; updateResolution(); stage.focus(); });
   window.addEventListener("resize", updateResolution);
   document.addEventListener("fullscreenchange", updateResolution);
   updateResolution();

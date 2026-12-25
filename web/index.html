@@ -96,9 +96,9 @@ html, body {
       <label for="dg4-scale">Scale:</label>
       <select id="dg4-scale">
         <option value="0.35">35%</option>
-        <option value="0.5" selected>50%</option>
+        <option value="0.5">50%</option>
         <option value="0.75">75%</option>
-        <option value="1.0">100%</option>
+        <option value="1.0" selected>100%</option>
       </select>
       <button id="dg4-touch-toggle" type="button">Touch</button>
       <button id="dg4-reset" type="button">Reset</button>
@@ -122,44 +122,299 @@ html, body {
 "use strict";
 const DG4_VERSION = "0.7.0";
 const DEFAULT_ASSET_BASES = ["../assets/","https://fsps60312.github.io/Digging-Game-4/assets/","https://raw.githubusercontent.com/fsps60312/Digging-Game-4/main/assets/"];
-const PI = Math.PI;
-const TWO_PI = PI * 2.0;
-const HALF_PI = PI * 0.5;
-const DEG_TO_RAD = PI / 180.0;
+const CPP_CONST = {"kPi":3.141592653589793,"kTwoPi":6.283185307179586,"kHalfPi":1.5707963267948966,"kDegToRad":0.017453292519943295,"kGravity":9.8,"kBlockWidth":6,"kBlockHeight":6,"kBlockDepth":5,"kBlockGap":0.2,"kWorldWidth":100,"kWorldHeight":300,"kWorldMinX":-50,"kWorldMaxX":49,"kSurfaceCellY":-5,"kCaveProbability":0.2,"kStationCellXs":[-30,-15,0,15,30]};
+const CPP_POD_STATS = {"body_mass":0.8,"body_radius":1.5,"propeller_friction":1,"propeller_max_power":50,"propeller_max_torque":20,"propeller_folding_time":0.5,"dig_speed":1,"track_drive_accel":25,"track_brake_decel":50,"track_coast_decel":10};
+const CPP_BLOCK_CATALOG = [{"id":0,"name":"Empty","file":"","hardness":0,"value":0,"solid":false,"drillable":false},{"id":1,"name":"Soil","file":"Soil.png","hardness":0,"value":0,"solid":true,"drillable":true},{"id":2,"name":"Coal","file":"Coal.png","hardness":1,"value":10,"solid":true,"drillable":true},{"id":3,"name":"Sulfur","file":"Sulfur.png","hardness":16,"value":30,"solid":true,"drillable":true},{"id":4,"name":"Copper","file":"Copper.png","hardness":81,"value":100,"solid":true,"drillable":true},{"id":5,"name":"Iron","file":"Iron.png","hardness":256,"value":300,"solid":true,"drillable":true},{"id":6,"name":"Crystal","file":"Crystal.png","hardness":625,"value":1000,"solid":true,"drillable":true},{"id":7,"name":"Jadeite","file":"Jadeite.png","hardness":1296,"value":3000,"solid":true,"drillable":true},{"id":8,"name":"Silver","file":"Silver.png","hardness":2401,"value":10000,"solid":true,"drillable":true},{"id":9,"name":"Gold","file":"Gold.png","hardness":4096,"value":30000,"solid":true,"drillable":true},{"id":10,"name":"Emerald","file":"Emerald.png","hardness":6561,"value":100000,"solid":true,"drillable":true},{"id":11,"name":"Ruby","file":"Ruby.png","hardness":10000,"value":300000,"solid":true,"drillable":true},{"id":12,"name":"Sapphire","file":"Sapphire.png","hardness":14641,"value":1000000,"solid":true,"drillable":true},{"id":13,"name":"Diamond","file":"Diamond.png","hardness":20736,"value":10000000,"solid":true,"drillable":true},{"id":14,"name":"Lava","file":"Lava.png","hardness":28561,"value":0,"solid":true,"drillable":true},{"id":15,"name":"Rock","file":"Rock.png","hardness":50000,"value":0,"solid":true,"drillable":true},{"id":16,"name":"Ground","file":"Ground.png","hardness":-1,"value":0,"solid":true,"drillable":false}];
+const CPP_WORLD_GEN_SPECS = [{"type":16,"avg":0.5,"std_dev":0,"ratio":0},{"type":15,"avg":1,"std_dev":0.2,"ratio":500},{"type":1,"avg":0.5,"std_dev":1000000,"ratio":2000},{"type":2,"avg":0.2,"std_dev":0.2,"ratio":500},{"type":3,"avg":0.3,"std_dev":0.18,"ratio":400},{"type":4,"avg":0.4,"std_dev":0.16,"ratio":350},{"type":5,"avg":0.5,"std_dev":0.14,"ratio":300},{"type":6,"avg":0.6,"std_dev":0.12,"ratio":250},{"type":7,"avg":0.7,"std_dev":0.1,"ratio":200},{"type":8,"avg":0.75,"std_dev":0.09,"ratio":150},{"type":9,"avg":0.8,"std_dev":0.08,"ratio":100},{"type":10,"avg":0.85,"std_dev":0.07,"ratio":70},{"type":11,"avg":0.9,"std_dev":0.06,"ratio":50},{"type":12,"avg":0.95,"std_dev":0.05,"ratio":35},{"type":13,"avg":1,"std_dev":0.04,"ratio":20},{"type":14,"avg":1,"std_dev":0.15,"ratio":500}];
+const CPP_POD_LIVERIES = [{"name":"Deep-Earth Rig","hull_primary":[0.9,0.58,0.09],"hull_shade":[0.72,0.42,0.05],"stripe_main":[0.94,0.95,0.96],"stripe_accent":[0.84,0.18,0.14],"chassis_dark":[0.18,0.21,0.25],"hazard_bright":[0.96,0.72,0.1],"hazard_dark":[0.11,0.12,0.14],"glass_top":[0.28,0.76,0.92],"glass_bot":[0.06,0.16,0.28],"glass_glint":[0.84,0.96,1],"stencil_color":[0.12,0.14,0.17],"propeller_blade":[0.95,0.76,0.14],"drill_blade":[0.36,0.4,0.46],"drill_support":[0.62,0.65,0.7],"track_gear":[0.74,0.54,0.2],"track_tooth":[0.22,0.24,0.28]},{"name":"Cobalt Vanguard","hull_primary":[0.15,0.36,0.76],"hull_shade":[0.09,0.22,0.54],"stripe_main":[0.95,0.96,0.98],"stripe_accent":[0.96,0.42,0.1],"chassis_dark":[0.17,0.2,0.26],"hazard_bright":[0.92,0.94,0.97],"hazard_dark":[0.14,0.26,0.52],"glass_top":[0.98,0.76,0.26],"glass_bot":[0.36,0.18,0.05],"glass_glint":[1,0.95,0.78],"stencil_color":[0.1,0.16,0.3],"propeller_blade":[0.96,0.46,0.14],"drill_blade":[0.42,0.46,0.52],"drill_support":[0.7,0.74,0.8],"track_gear":[0.26,0.62,0.86],"track_tooth":[0.22,0.25,0.3]},{"name":"Crimson Rescue","hull_primary":[0.8,0.16,0.17],"hull_shade":[0.56,0.09,0.11],"stripe_main":[0.96,0.95,0.9],"stripe_accent":[0.96,0.76,0.12],"chassis_dark":[0.16,0.17,0.2],"hazard_bright":[0.96,0.78,0.12],"hazard_dark":[0.11,0.12,0.14],"glass_top":[0.3,0.8,0.88],"glass_bot":[0.06,0.18,0.24],"glass_glint":[0.88,0.98,1],"stencil_color":[0.16,0.12,0.14],"propeller_blade":[0.96,0.82,0.18],"drill_blade":[0.38,0.4,0.44],"drill_support":[0.64,0.66,0.7],"track_gear":[0.82,0.26,0.24],"track_tooth":[0.2,0.21,0.24]}];
+const CPP_SKY_CONSTANTS = {"kSeaLevelOffset":-4,"kTerrainFarZ":-1550,"kOceanCylinderRadius":6371000,"kSunAltitudeMeters":149600000000,"kSunOrbitRadiusMeters":149606371000,"kSunOrbitHalfAngleDeg":14.5,"kSunAngularRadiusRad":0.04799655442984406,"kSunRadiusMeters":7177528027,"kSunGpuRadius":100,"kSunOrbitInGpuUnits":2084.372};
+const CPP_SKY_KEYS = [{"h":0,"zenith":[0.014,0.026,0.072],"horizon":[0.048,0.076,0.148],"sun":[0,0,0],"tint":[0,0,0],"amb":[0.2,0.24,0.38],"cloud":[0.09,0.12,0.2]},{"h":4.6,"zenith":[0.014,0.026,0.072],"horizon":[0.048,0.076,0.148],"sun":[0,0,0],"tint":[0,0,0],"amb":[0.2,0.24,0.38],"cloud":[0.09,0.12,0.2]},{"h":5.5,"zenith":[0.08,0.1,0.26],"horizon":[0.55,0.36,0.44],"sun":[0,0,0],"tint":[0.65,0.35,0.32],"amb":[0.32,0.3,0.42],"cloud":[0.58,0.42,0.48]},{"h":6.4,"zenith":[0.2,0.36,0.68],"horizon":[0.98,0.72,0.62],"sun":[0.8,0.56,0.38],"tint":[1,0.72,0.5],"amb":[0.5,0.48,0.56],"cloud":[1,0.84,0.78]},{"h":8.5,"zenith":[0.2,0.47,0.86],"horizon":[0.7,0.85,0.97],"sun":[0.94,0.89,0.78],"tint":[1,0.92,0.76],"amb":[0.64,0.68,0.78],"cloud":[0.98,0.98,1]},{"h":12,"zenith":[0.15,0.42,0.88],"horizon":[0.64,0.82,0.98],"sun":[1,0.97,0.92],"tint":[1,0.96,0.86],"amb":[0.68,0.72,0.82],"cloud":[1,1,1]},{"h":15.5,"zenith":[0.18,0.41,0.82],"horizon":[0.78,0.82,0.88],"sun":[0.96,0.86,0.68],"tint":[1,0.86,0.6],"amb":[0.64,0.64,0.7],"cloud":[1,0.96,0.89]},{"h":17.6,"zenith":[0.2,0.2,0.48],"horizon":[1,0.48,0.2],"sun":[0.82,0.4,0.16],"tint":[1,0.5,0.18],"amb":[0.48,0.38,0.42],"cloud":[1,0.6,0.36]},{"h":18.5,"zenith":[0.08,0.08,0.25],"horizon":[0.52,0.22,0.28],"sun":[0,0,0],"tint":[0.45,0.16,0.12],"amb":[0.3,0.26,0.38],"cloud":[0.42,0.22,0.28]},{"h":19.6,"zenith":[0.014,0.026,0.072],"horizon":[0.048,0.076,0.148],"sun":[0,0,0],"tint":[0,0,0],"amb":[0.2,0.24,0.38],"cloud":[0.09,0.12,0.2]},{"h":24,"zenith":[0.014,0.026,0.072],"horizon":[0.048,0.076,0.148],"sun":[0,0,0],"tint":[0,0,0],"amb":[0.2,0.24,0.38],"cloud":[0.09,0.12,0.2]}];
+const CPP_FAR_LANDSCAPE_CONST = {"kChunkWidth":230,"kMaxChunkSlots":18,"kColsPerChunk":12,"kShelfRows":3,"kTerrainRows":34,"kChunkTexW":96,"kChunkTexH":256,"kHGridW":33,"kHGridH":65,"kHPadW":35,"kHPadH":67,"kWallTileSize":18,"kMaxViewHalfX":1600};
+function cppFmod(x, y) { return x - Math.trunc(x / y) * y; }
+function cppClamp(x, lo, hi) { return x < lo ? lo : (x > hi ? hi : x); }
+function cppSaturate(x) { return x < 0.0 ? 0.0 : (x > 1.0 ? 1.0 : x); }
+function cppSmoothStep(e0, e1, x) {
+  const t = cppSaturate((x - e0) / (e1 - e0));
+  return t * t * (3.0 - 2.0 * t);
+}
+function cppMix3(a, b, t) {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+function cppMix3In(dst, b, t) {
+  dst[0] += (b[0] - dst[0]) * t;
+  dst[1] += (b[1] - dst[1]) * t;
+  dst[2] += (b[2] - dst[2]) * t;
+  return dst;
+}
+function cppScale3(a, s) {
+  return [a[0] * s, a[1] * s, a[2] * s];
+}
+function cppTerrainGaussD(dx, dz, rx, rz) {
+  const u = dx / rx;
+  const v = dz / rz;
+  const q = u * u + v * v;
+  if (q > 14.0) return 0.0;
+  return Math.exp(-q);
+}
+function cppSkyPcg(v) {
+  const state = (Math.imul(v >>> 0, 747796405) + 2891336453) >>> 0;
+  const word = Math.imul(((state >>> ((state >>> 28) + 4)) ^ state) >>> 0, 277803737) >>> 0;
+  return ((word >>> 22) ^ word) >>> 0;
+}
+function cppHash2DCoordU32(ix, iy, s_lo, s_hi, salt) {
+  const uxLo = (ix | 0) >>> 0;
+  const uxHi = (Math.floor(ix / 4294967296.0) | 0) >>> 0;
+  const uyLo = (iy | 0) >>> 0;
+  const uyHi = (Math.floor(iy / 4294967296.0) | 0) >>> 0;
+  let h = cppSkyPcg((uxLo ^ (salt >>> 0)) >>> 0);
+  h = cppSkyPcg((h ^ uxHi) >>> 0);
+  h = cppSkyPcg((h ^ ((uyLo + 0x9E3779B9) >>> 0)) >>> 0);
+  h = cppSkyPcg((h ^ uyHi) >>> 0);
+  h = cppSkyPcg((h ^ (s_lo >>> 0)) >>> 0);
+  h = cppSkyPcg((h ^ (s_hi >>> 0)) >>> 0);
+  return h;
+}
+function cppHash2DCoord(ix, iy, s_lo, s_hi, salt) {
+  return cppHash2DCoordU32(ix, iy, s_lo, s_hi, salt) * (1.0 / 4294967296.0);
+}
+function cppSkyNoise2D(x, y, s_lo, s_hi, salt) {
+  const ix_d = Math.floor(x), iy_d = Math.floor(y);
+  const fx = x - ix_d, fy = y - iy_d;
+  const ux = fx * fx * (3.0 - 2.0 * fx);
+  const uy = fy * fy * (3.0 - 2.0 * fy);
+  const a = cppHash2DCoord(ix_d, iy_d, s_lo, s_hi, salt);
+  const b = cppHash2DCoord(ix_d + 1, iy_d, s_lo, s_hi, salt);
+  const c = cppHash2DCoord(ix_d, iy_d + 1, s_lo, s_hi, salt);
+  const d = cppHash2DCoord(ix_d + 1, iy_d + 1, s_lo, s_hi, salt);
+  const ab = a + (b - a) * ux;
+  const cd = c + (d - c) * ux;
+  return ab + (cd - ab) * uy;
+}
+function cppSkyFbm2D(x, y, s_lo, s_hi, salt, octaves) {
+  let sum = 0.0, amp = 0.5, norm = 0.0;
+  for (let o = 0; o < octaves; o++) {
+    sum += amp * cppSkyNoise2D(x, y, s_lo, s_hi, (salt + Math.imul(o, 0x1003)) >>> 0);
+    norm += amp;
+    x = x * 2.02 + 13.7;
+    y = y * 2.02 + 7.3;
+    amp *= 0.5;
+  }
+  return sum / norm;
+}
+function cppSkyRidge2D(x, y, s_lo, s_hi, salt, octaves) {
+  let sum = 0.0, amp = 0.5, norm = 0.0;
+  for (let o = 0; o < octaves; o++) {
+    const r = 1.0 - Math.abs(cppSkyNoise2D(x, y, s_lo, s_hi, (salt + Math.imul(o, 0x2017)) >>> 0) * 2.0 - 1.0);
+    sum += amp * r * r;
+    norm += amp;
+    const nx = x * 1.95 - y * 0.45 + 11.3;
+    const ny = x * 0.45 + y * 1.95 + 5.7;
+    x = nx;
+    y = ny;
+    amp *= 0.5;
+  }
+  return sum / norm;
+}
+function cppEvalTerrainHeightRaw(surface_y, ground_far_z, s_lo, s_hi, x, z) {
+	const sea_y = surface_y + CPP_SKY_CONSTANTS.kSeaLevelOffset;
+	const depth_t = Math.max(ground_far_z - z, 0.0);
+	const land_start = cppSmoothStep(0.0, 55.0, depth_t);
+	if (land_start <= 0.0) return (surface_y);
+	const wx = x + 78.0 * (cppSkyFbm2D(x * 0.0024 + 3.1, z * 0.0024 + 7.4, s_lo, s_hi, 0x11, 2) - 0.5);
+	const wz = z + 78.0 * (cppSkyFbm2D(x * 0.0024 + 19.7, z * 0.0024 + 2.3, s_lo, s_hi, 0x29, 2) - 0.5);
+	const bay_macro = cppSkyFbm2D(wx * 0.0014 + 5.2, wz * 0.0012 + 1.7, s_lo, s_hi, 0x35, 2);
+	const cove_raw  = cppSkyFbm2D(wx * 0.00095 + 91.3, wz * 0.00075 + 14.2, s_lo, s_hi, 0x3D, 2);
+	const cove_inlet = cppSmoothStep(0.68, 0.85, cove_raw);
+	const coast_det = cppSkyFbm2D(wx * 0.0038 + 13.0, wz * 0.0038 + 9.0, s_lo, s_hi, 0x43, 3);
+	const coast_dist = 960.0 + (bay_macro - 0.5) * 420.0 - cove_inlet * 540.0 + (coast_det - 0.5) * 180.0;
+	const coast_falloff = 1.0 - cppSmoothStep(coast_dist - 180.0, coast_dist + 200.0, depth_t);
+	const bay_open = Math.max(cppSmoothStep(0.54, 0.26, bay_macro), cove_inlet);
+	const plain_slope = cppSmoothStep(Math.max(110.0, coast_dist * 0.26), coast_dist + 40.0, depth_t);
+	let base_h = surface_y + ((sea_y - 12.0) - surface_y) * plain_slope;
+	const beach_band = (1.0 - Math.abs(cppSmoothStep(sea_y - 2.0, sea_y + 6.0, base_h) * 2.0 - 1.0)) * (0.4 + 0.6 * bay_open);
+	base_h += beach_band * 1.8;
+	const reg_hill = cppSkyFbm2D(wx * 0.0019 + 41.0, wz * 0.0022 + 12.0, s_lo, s_hi, 0x51, 2);
+	const reg_plat = cppSkyFbm2D(wx * 0.0021 + 73.0, wz * 0.0021 + 29.0, s_lo, s_hi, 0x57, 3);
+	const reg_mtn  = cppSkyFbm2D(wx * 0.0015 + 17.0, wz * 0.0016 + 61.0, s_lo, s_hi, 0x5D, 2);
+	const hill_n = cppSkyFbm2D(wx * 0.0068 + 11.0, wz * 0.0068 + 23.0, s_lo, s_hi, 0x61, 3);
+	const hill_env = cppSmoothStep(50.0, 220.0, depth_t) * coast_falloff * (1.0 - 0.55 * bay_open);
+	const hills = (10.0 + 30.0 * cppSmoothStep(0.28, 0.72, reg_hill)) * (hill_n * hill_n * 1.35) * hill_env;
+	const p_raw = cppSmoothStep(0.52, 0.74, reg_plat) * cppSmoothStep(110.0, 290.0, depth_t) * coast_falloff * (1.0 - 0.75 * bay_open);
+	const p_wall = cppSmoothStep(0.14, 0.38, p_raw);
+	const p_bench = cppSmoothStep(0.66, 0.84, p_raw);
+	const plateau = (36.0 * p_wall + 16.0 * p_bench) * (0.90 + 0.10 * cppSkyFbm2D(wx * 0.014, wz * 0.014, s_lo, s_hi, 0x6B, 2));
+	function eval_belt(cell_w, present_p, z_min, z_span, rx0, rx_s, rz0, rz_s, amp0, amp_s, salt_base, spur_p) {
+		const bci = Math.trunc(Math.floor(wx / cell_w));
+		let acc = 0.0;
+		for (let dc = -2; dc <= 2; ++dc) {
+			const ci = bci + dc;
+			if (cppHash2DCoord(ci, 0, s_lo, s_hi, ((salt_base + 1) >>> 0)) >= present_p) continue;
+			const hx   = cppHash2DCoord(ci, 0, s_lo, s_hi, ((salt_base + 2) >>> 0));
+			const hz   = cppHash2DCoord(ci, 0, s_lo, s_hi, ((salt_base + 3) >>> 0));
+			const hrx  = cppHash2DCoord(ci, 0, s_lo, s_hi, ((salt_base + 4) >>> 0));
+			const hrz  = cppHash2DCoord(ci, 0, s_lo, s_hi, ((salt_base + 5) >>> 0));
+			const hamp = cppHash2DCoord(ci, 0, s_lo, s_hi, ((salt_base + 6) >>> 0));
+			const cx = ((ci) + 0.14 + 0.72 * hx) * cell_w;
+			const cz = -(z_min + z_span * hz);
+			const rx = rx0 + rx_s * hrx;
+			const rz = rz0 + rz_s * hrz;
+			const amp = amp0 + amp_s * hamp;
+			acc += amp * cppTerrainGaussD(wx - cx, wz - cz, rx, rz);
+			if (cppHash2DCoord(ci, 0, s_lo, s_hi, ((salt_base + 7) >>> 0)) < spur_p) {
+				const ang = cppHash2DCoord(ci, 0, s_lo, s_hi, ((salt_base + 8) >>> 0)) * 6.283185307179586;
+				const dist_s = 55.0 + 55.0 * cppHash2DCoord(ci, 0, s_lo, s_hi, ((salt_base + 9) >>> 0));
+				const sdx = Math.cos(ang) * dist_s;
+				const sdz = Math.sin(ang) * dist_s * 0.75;
+				acc += (0.68 * amp) * cppTerrainGaussD(wx - (cx + sdx), wz - (cz + sdz), rx * 0.74, rz * 0.76);
+				if (cppHash2DCoord(ci, 0, s_lo, s_hi, ((salt_base + 10) >>> 0)) < 0.55) {
+					acc += (0.50 * amp) * cppTerrainGaussD(wx - (cx - sdx * 0.9), wz - (cz - sdz * 0.8), rx * 0.68, rz * 0.72);
+				}
+			}
+		}
+		return acc;
+	}
+	const belt_mid = eval_belt(250.0, 0.74, 340.0, 260.0, 46.0, 32.0, 105.0, 50.0, 0.36, 0.44, 0xA00, 0.55);
+	const belt_far = eval_belt(230.0, 0.84, 620.0, 380.0, 56.0, 40.0, 145.0, 70.0, 0.62, 0.48, 0xB00, 0.72);
+	const ridge_chain = cppSkyRidge2D(wx * 0.0028 + 5.0, wz * 0.0028 + 17.0, s_lo, s_hi, 0x83, 4);
+	const ridge_fine  = cppSkyRidge2D(wx * 0.0115 + 31.0, wz * 0.0115 + 13.0, s_lo, s_hi, 0x97, 2);
+	const bay_suppress = 1.0 - 0.76 * bay_open;
+	const chain_mask = cppSmoothStep(0.46, 0.82, reg_mtn) * cppSmoothStep(200.0, 540.0, depth_t) * bay_suppress;
+	const peak_mask = Math.min(1.25, (belt_mid + belt_far) * (0.40 + 0.60 * bay_suppress) + 0.55 * chain_mask);
+	const alpine = 128.0 * (0.34 + 0.66 * ridge_chain) * Math.pow(peak_mask, 1.10) * coast_falloff;
+	const detail = 11.0 * (ridge_fine - 0.42) * Math.min(1.0, peak_mask) * coast_falloff;
+	const strait_low = (1.0 - Math.min(1.0, peak_mask)) * bay_open * cppSmoothStep(160.0, 480.0, depth_t) * 10.0;
+	let h = base_h + hills + plateau + alpine + detail - strait_low;
+	h = (sea_y - 12.0) + (h - (sea_y - 12.0)) * coast_falloff;
+	return (surface_y + (h - surface_y) * land_start);
+}
+function cppTerrainHeight(surface_y, ground_far_z, s_lo, s_hi, x, z) {
+  return cppEvalTerrainHeightRaw(surface_y, ground_far_z, s_lo, s_hi, x, z);
+}
+function cppEvalSunCylinderUnit(hours) {
+  hours = cppFmod(hours, 24.0);
+  if (hours < 0.0) hours += 24.0;
+  const halfAngle = CPP_SKY_CONSTANTS.kSunOrbitHalfAngleDeg * (CPP_CONST.kPi / 180.0);
+  const th = (hours - 6.0) / 12.0 * CPP_CONST.kPi;
+  const phi = halfAngle * Math.sin(th);
+  const x_over_r = -halfAngle * Math.cos(th);
+  return [x_over_r, Math.sin(phi), -Math.cos(phi)];
+}
+function cppComputeSunDirection(hours) {
+  const u = cppEvalSunCylinderUnit(hours);
+  const l = Math.hypot(u[0], u[1], u[2]);
+  return l > 1e-12 ? [u[0] / l, u[1] / l, u[2] / l] : [0.0, 0.0, -1.0];
+}
+function cppComputeSunPositionD(surface_y, hours) {
+  const cyl = cppEvalSunCylinderUnit(hours);
+  const sea_y = surface_y + CPP_SKY_CONSTANTS.kSeaLevelOffset;
+  const r_earth = CPP_SKY_CONSTANTS.kOceanCylinderRadius;
+  return [
+    cyl[0] * CPP_SKY_CONSTANTS.kSunOrbitRadiusMeters,
+    (sea_y - r_earth) + cyl[1] * CPP_SKY_CONSTANTS.kSunOrbitRadiusMeters,
+    cyl[2] * CPP_SKY_CONSTANTS.kSunOrbitRadiusMeters
+  ];
+}
+function cppCloudSeedFromWorldSeed(worldSeedBigInt) {
+  const ws = BigInt(worldSeedBigInt);
+  const lo = Number(ws & 0xFFFFFFFFn) >>> 0;
+  const hi = Number((ws >> 32n) & 0xFFFFFFFFn) >>> 0;
+  const h = cppSkyPcg((lo ^ cppSkyPcg((hi + 0x9E3779B9) >>> 0)) >>> 0);
+  return (h & 0x00FFFFFF) * (1024.0 / 16777216.0);
+}
+function cppCurvedSeaY(sea_y0, z) {
+  return sea_y0 - (z * z) / (2.0 * CPP_SKY_CONSTANTS.kOceanCylinderRadius);
+}
+const cppFlmHash2D = cppHash2DCoord;
+const cppFlmNoise2D = cppSkyNoise2D;
+const cppFlmFbm2D = cppSkyFbm2D;
+function cppEvalShelfAlbedo(x, z, slab_back_z, ground_far_z, s_lo, s_hi, outRgb) {
+  let albedo;
+  const n1 = cppFlmFbm2D(x * 0.055, (z) * 0.055, s_lo, s_hi, 0x301, 3);
+  const n2 = cppFlmNoise2D(x * 0.45, (z) * 0.45, s_lo, s_hi, 0x317);
+  let g = cppMix3([0.22,0.38,0.13],[0.36,0.46,0.17],n1);
+  cppMix3In(g,[0.43,0.35,0.22],cppSmoothStep(0.64, 0.78, cppFlmFbm2D(x * 0.022 + 5.0, (z) * 0.022, s_lo, s_hi, 0x331, 3)));
+  const _s_g = 0.88 + 0.24 * n2; g[0] *= _s_g; g[1] *= _s_g; g[2] *= _s_g;
+  cppMix3In(g,cppScale3([0.40,0.28,0.17],0.9 + 0.2 * n2),cppSmoothStep(slab_back_z - 1.8, slab_back_z - 0.2, z));
+  const far_blend = cppSmoothStep(ground_far_z + 12.0, ground_far_z, z);
+  albedo = cppMix3(g,[0.22,0.39,0.13],far_blend * 0.65);
+  outRgb[0] = albedo[0];
+  outRgb[1] = albedo[1];
+  outRgb[2] = albedo[2];
+}
+function cppEvalTerrainBiomeAlbedo(x, z, hc, nx, ny, nz, surface_y, sea_y, ground_far_z, s_lo, s_hi, outRgb) {
+  let albedo;
+  const rel = hc - surface_y;
+  const alt_sea = hc - sea_y;
+  const slope = 1.0 - cppClamp(ny, 0.0, 1.0);
+  const tex_n = cppFlmFbm2D(x * 0.045, (z) * 0.045 + 3.0, s_lo, s_hi, 0x401, 3);
+  const fine_n = cppFlmNoise2D(x * 0.22, (z) * 0.22, s_lo, s_hi, 0x419);
+  const beach = [0.74,0.66,0.48];
+  const coast_rock = [0.30,0.29,0.31];
+  const shore = cppMix3(beach,coast_rock,cppSmoothStep(0.22, 0.36, slope));
+  const meadow = cppMix3([0.22,0.40,0.13],[0.38,0.47,0.18],tex_n);
+  const dry_grass = [0.46,0.41,0.24];
+  const plain = cppMix3(meadow,dry_grass,cppSmoothStep(0.62, 0.80, tex_n) * (1.0 - cppSmoothStep(4.0, 20.0, rel)));
+  const steppe = [0.30,0.42,0.18];
+  const strata = 0.5 + 0.5 * Math.sin(rel * 0.65 + tex_n * 2.5);
+  const sandstone = cppMix3([0.42,0.35,0.28],[0.55,0.45,0.34],strata);
+  const forest = cppMix3([0.11,0.25,0.14],[0.21,0.36,0.17],tex_n);
+  const granite = cppMix3([0.32,0.33,0.39],[0.52,0.49,0.48],tex_n);
+  const snow = [0.95,0.97,1.0];
+  albedo = cppMix3(shore,plain,cppSmoothStep(2.2, 8.5, alt_sea));
+  const shelf_blend = 1.0 - cppSmoothStep(0.0, 24.0, ground_far_z - z);
+  cppMix3In(albedo,meadow,shelf_blend * 0.85);
+  cppMix3In(albedo,forest,cppSmoothStep(5.0, 19.0, rel) * (1.0 - cppSmoothStep(0.38, 0.60, slope)));
+  const plateau_top = cppSmoothStep(18.0, 26.0, rel) * (1.0 - cppSmoothStep(56.0, 68.0, rel)) *
+					(1.0 - cppSmoothStep(0.12, 0.20, slope));
+  const escarpment = cppSmoothStep(10.0, 20.0, rel) * (1.0 - cppSmoothStep(52.0, 66.0, rel)) *
+					cppSmoothStep(0.30, 0.44, slope);
+  cppMix3In(albedo,steppe,plateau_top * 0.78);
+  cppMix3In(albedo,sandstone,escarpment * 0.82);
+  const rock_mask = Math.max(cppSmoothStep(40.0, 58.0, rel + (tex_n - 0.5) * 16.0), cppSmoothStep(0.42, 0.60, slope));
+  cppMix3In(albedo,granite,rock_mask);
+  const snow_elev = rel + (tex_n - 0.5) * 18.0 + ny * 16.0 - slope * 38.0;
+  cppMix3In(albedo,snow,cppSmoothStep(60.0, 78.0, snow_elev) * cppSmoothStep(44.0, 62.0, rel) * (1.0 - cppSmoothStep(0.48, 0.66, slope)));
+  const _s_albedo = (0.90 + 0.18 * fine_n); albedo[0] *= _s_albedo; albedo[1] *= _s_albedo; albedo[2] *= _s_albedo;
+  const foam = (1.0 - cppSmoothStep(0.0, 1.65, Math.max(alt_sea, 0.0))) *
+					(0.65 + 0.35 * cppFlmNoise2D(x * 0.25, (z) * 0.25, s_lo, s_hi, 0x433));
+  if (alt_sea < 2.4) {
+  cppMix3In(albedo,[0.90,0.95,0.99],cppSaturate(foam * 0.85));
+}
+  outRgb[0] = albedo[0];
+  outRgb[1] = albedo[1];
+  outRgb[2] = albedo[2];
+}
+const CPP_GLSL_ES3_SKY_SRC = "uint SkyPcg(in uint v) {\n\tuint state = v * 747796405u + 2891336453u;\n\tuint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;\n\treturn (word >> 22u) ^ word;\n}\nfloat SkyHash1(in int i) {\n\treturn float(SkyPcg(uint(i))) * (1.0 / 4294967296.0);\n}\nfloat SkyHash2(in int x, in int y) {\n\treturn float(SkyPcg(uint(x) ^ SkyPcg(uint(y) + 0x9E3779B9u))) * (1.0 / 4294967296.0);\n}\nfloat SkyHash3(in int x, in int y, in int z) {\n\treturn float(SkyPcg(uint(x) ^ SkyPcg(uint(y) ^ SkyPcg(uint(z))))) * (1.0 / 4294967296.0);\n}\nfloat SkyNoise1(in float x) {\n\tfloat i = floor(x);\n\tfloat f = x - i;\n\tfloat u = f * f * (3.0 - 2.0 * f);\n\tint ii = int(i);\n\treturn mix(SkyHash1(ii), SkyHash1(ii + 1), u);\n}\nfloat SkyNoise2(in float x, in float y) {\n\tfloat ix = floor(x), iy = floor(y);\n\tfloat fx = x - ix, fy = y - iy;\n\tfloat ux = fx * fx * (3.0 - 2.0 * fx);\n\tfloat uy = fy * fy * (3.0 - 2.0 * fy);\n\tint xi = int(ix), yi = int(iy);\n\tfloat a = SkyHash2(xi, yi), b = SkyHash2(xi + 1, yi);\n\tfloat c = SkyHash2(xi, yi + 1), d = SkyHash2(xi + 1, yi + 1);\n\treturn mix(mix(a, b, ux), mix(c, d, ux), uy);\n}\nfloat SkyFbm1(in float x, in int octaves) {\n\tfloat sum = 0.0, amp = 0.5, norm = 0.0;\n\tfor (int o = 0; o < 6; ++o) {\n\t\tif (o >= octaves) break;\n\t\tsum += amp * SkyNoise1(x);\n\t\tnorm += amp;\n\t\tx = x * 2.03 + 17.1;\n\t\tamp *= 0.5;\n\t}\n\treturn sum / norm;\n}\nfloat SkyRidge1(in float x, in int octaves) {\n\tfloat sum = 0.0, amp = 0.5, norm = 0.0;\n\tfor (int o = 0; o < 6; ++o) {\n\t\tif (o >= octaves) break;\n\t\tfloat r = 1.0 - abs(SkyNoise1(x) * 2.0 - 1.0);\n\t\tsum += amp * r * r;\n\t\tnorm += amp;\n\t\tx = x * 2.07 + 31.7;\n\t\tamp *= 0.5;\n\t}\n\treturn sum / norm;\n}\nfloat SkyFbm2(in float x, in float y, in int octaves) {\n\tfloat sum = 0.0, amp = 0.5, norm = 0.0;\n\tfor (int o = 0; o < 6; ++o) {\n\t\tif (o >= octaves) break;\n\t\tsum += amp * SkyNoise2(x, y);\n\t\tnorm += amp;\n\t\tx = x * 2.02 + 13.7;\n\t\ty = y * 2.02 + 7.3;\n\t\tamp *= 0.5;\n\t}\n\treturn sum / norm;\n}\nfloat SkyRidge2(in float x, in float y, in int octaves) {\n\tfloat sum = 0.0, amp = 0.5, norm = 0.0;\n\tfor (int o = 0; o < 6; ++o) {\n\t\tif (o >= octaves) break;\n\t\tfloat r = 1.0 - abs(SkyNoise2(x, y) * 2.0 - 1.0);\n\t\tsum += amp * r * r;\n\t\tnorm += amp;\n\t\tfloat nx = x * 1.95 - y * 0.45 + 11.3;\n\t\tfloat ny = x * 0.45 + y * 1.95 + 5.7;\n\t\tx = nx;\n\t\ty = ny;\n\t\tamp *= 0.5;\n\t}\n\treturn sum / norm;\n}\nfloat SkySurfaceFactor(in vec3 p) {\n\tif (p.z < u_sky_geom.y - 0.5) return 1.0;\n\treturn smoothstep(u_sky_geom.x - 9.0, u_sky_geom.x + 0.5, p.y);\n}\nvec3 SkyAmbientScale(in vec3 p) {\n\tif (u_sky_enabled == 0) return vec3(1.0);\n\treturn mix(vec3(1.0), u_sky_ambient, SkySurfaceFactor(p));\n}\nbool SkySunReaches(in vec3 p) {\n\tif (u_sky_enabled == 0) return false;\n\tif (p.z < u_sky_geom.y - 0.5) return true;\n\treturn p.y >= u_sky_geom.x - 0.35;\n}\nvec3 SkyApplyAerialHaze(in vec3 col, in float dist) {\n\tfloat fog = 1.0 - exp(-dist * 0.00072);\n\treturn mix(col, u_sky_horizon, fog);\n}\nconst float SKY_SEA_LEVEL_OFFSET    = -4.0;\nconst float SKY_TERRAIN_FAR_Z       = -1550.0;\nconst float SKY_OCEAN_CYL_RADIUS    = 6371000.0;\nconst float SKY_SUN_SCALE_TO_GPU    = 100.0 / 7177528027.0;\nbool SkyIntersectCurvedOcean(in vec3 o, in vec3 d, in float max_t, out float out_t, out bool out_curved) {\n\tout_t = max_t;\n\tout_curved = false;\n\tconst float sea_y = u_sky_geom.x + SKY_SEA_LEVEL_OFFSET;\n\tconst float R = SKY_OCEAN_CYL_RADIUS;\n\tconst float h = o.y - sea_y;\n\tfloat a = d.y * d.y + d.z * d.z;\n\tif (a <= 1e-10) return false;\n\tfloat b = R * d.y + (h * d.y + o.z * d.z);\n\tfloat c = o.z * o.z + 2.0 * R * h + h * h;\n\tfloat disc = b * b - a * c;\n\tif (disc < 0.0) return false;\n\tfloat sq = sqrt(disc);\n\tfloat t0 = (-b - sq) / a;\n\tfloat t1 = (-b + sq) / a;\n\tif (t0 > 1e-3 && t0 < max_t && (o.z + d.z * t0) <= u_sky_geom.z) {\n\t\tout_t = t0; out_curved = true; return true;\n\t}\n\tif (t1 > 1e-3 && t1 < max_t && (o.z + d.z * t1) <= u_sky_geom.z) {\n\t\tout_t = t1; out_curved = true; return true;\n\t}\n\treturn false;\n}\nvec3 SkyShadeCurvedOcean(in vec3 d, in vec3 p, in float dist, in bool curved) {\n\tfloat sea_y = u_sky_geom.x + SKY_SEA_LEVEL_OFFSET;\n\tfloat R = SKY_OCEAN_CYL_RADIUS;\n\tfloat inv_r = 1.0 / R;\n\tfloat ny_rel = 1.0 + (p.y - sea_y) * inv_r;\n\tfloat nz_rel = p.z * inv_r;\n\tvec3 raw = vec3(0.0, ny_rel, nz_rel);\n\tfloat rl = length(raw);\n\tvec3 n = (rl > 1e-6) ? (raw / rl) : vec3(0.0, 1.0, 0.0);\n\tfloat arc_s = -R * atan(-nz_rel, ny_rel);\n\tvec3 t_arc = vec3(0.0, n.z, -n.y);\n\tfloat grazing = smoothstep(0.012, 0.14, abs(dot(d, n)));\n\tfloat wave_fade = exp(-dist * 0.00022) * grazing;\n\tfloat drift = u_sky_params.y * 1.15;\n\tfloat w0 = SkyNoise2(p.x * 0.042 + drift * 0.18, arc_s * 0.062 - drift * 0.34);\n\tfloat wx = SkyNoise2((p.x + 2.5) * 0.042 + drift * 0.18, arc_s * 0.062 - drift * 0.34);\n\tfloat wz = SkyNoise2(p.x * 0.042 + drift * 0.18, (arc_s + 2.5) * 0.062 - drift * 0.34);\n\tvec3 nw = normalize(n - vec3((wx - w0) * 0.42 * wave_fade, 0.0, 0.0) - t_arc * ((wz - w0) * 0.56 * wave_fade));\n\tvec3 v = -d;\n\tfloat ndv = max(dot(nw, v), 0.0);\n\tfloat fresnel = 0.04 + 0.96 * pow(1.0 - ndv, 4.2);\n\tvec3 water_body = mix(vec3(0.03, 0.14, 0.29), vec3(0.06, 0.26, 0.44), 0.35 + 0.65 * w0);\n\tvec3 refl = d - nw * (2.0 * dot(d, nw));\n\tvec3 sky_refl = mix(u_sky_horizon, u_sky_zenith, smoothstep(0.0, 1.0, pow(max(refl.y, 0.0), 0.55)));\n\tfloat ll = length(u_sky_sun_sphere.xyz);\n\tvec3 l_sun = (ll > 1e-6) ? (u_sky_sun_sphere.xyz / ll) : u_sky_sun_dir;\n\tfloat sun_vis = smoothstep(-0.14, 0.03, l_sun.y + 0.05) * (1.0 - u_sky_params.x * 0.92);\n\tvec3 h_sun = normalize(l_sun + v);\n\tfloat sd_h = max(dot(nw, h_sun), 0.0);\n\tvec3 sun_glint = u_sky_sun_tint * (sun_vis * (pow(sd_h, 110.0) * 2.15 + pow(sd_h, 16.0) * 0.34));\n\tvec3 h_moon = normalize(u_sky_moon_dir + v);\n\tfloat m_spec = pow(max(dot(nw, h_moon), 0.0), 64.0) * u_sky_params.x * smoothstep(-0.04, 0.05, u_sky_moon_dir.y);\n\tvec3 moon_glint = vec3(0.55, 0.68, 0.96) * (m_spec * 0.55);\n\tvec3 lit_body = water_body * (u_sky_ambient * 0.85 + u_sky_sun_color * (0.45 * max(dot(nw, u_sky_sun_dir), 0.0)) + u_sky_moon_color * 0.8);\n\tvec3 col = mix(lit_body, sky_refl, clamp(fresnel * 0.88 + 0.14, 0.0, 1.0));\n\tcol += sun_glint + moon_glint;\n\tfloat fog = (1.0 - exp(-min(dist, 45000.0) * 0.000095)) * 0.65;\n\treturn mix(col, u_sky_horizon, fog);\n}\nfloat SkyCuteSdEllipse(in float px, in float py, in float rx, in float ry) {\n\tfloat nx = px / rx;\n\tfloat ny = py / ry;\n\treturn (sqrt(nx * nx + ny * ny) - 1.0) * min(rx, ry);\n}\nfloat SkyCuteSdSegment(in float px, in float py, in float ax, in float ay, in float bx, in float by) {\n\tfloat pax = px - ax, pay = py - ay;\n\tfloat bax = bx - ax, bay = by - ay;\n\tfloat h = clamp((pax * bax + pay * bay) / max(bax * bax + bay * bay, 1e-8), 0.0, 1.0);\n\tfloat dx = pax - bax * h, dy = pay - bay * h;\n\treturn sqrt(dx * dx + dy * dy);\n}\nfloat SkyCuteSdParabolaArc(in float px, in float py, in float half_w, in float k) {\n\tfloat cx = clamp(px, -half_w, half_w);\n\tfloat cy = k * cx * cx;\n\tfloat dx = px - cx;\n\tfloat dy = py - cy;\n\tif (abs(px) <= half_w) {\n\t\tfloat slope = 2.0 * k * cx;\n\t\treturn abs(dy) / sqrt(1.0 + slope * slope);\n\t}\n\treturn sqrt(dx * dx + dy * dy);\n}\nvoid SkyEvalCuteSun(in vec3 o, in vec3 d, inout vec3 col, out float sun_mask) {\n\tsun_mask = 0.0;\n\tfloat R = u_sky_sun_sphere.w;\n\tif (R <= 1.0) return;\n\tvec3 o_gpu = (o - vec3(0.0, u_sky_geom.x + SKY_SEA_LEVEL_OFFSET, 0.0)) * SKY_SUN_SCALE_TO_GPU;\n\tvec3 C = u_sky_sun_sphere.xyz;\n\tvec3 oc = o_gpu - C;\n\tfloat b = dot(oc, d);\n\tfloat t_closest = -b;\n\tif (t_closest <= 0.0) return;\n\tvec3 oc_cross_d = cross(oc, d);\n\tfloat rho = length(oc_cross_d) / R;\n\tif (rho > 3.6) return;\n\tvec3 q = cross(d, oc_cross_d);\n\tfloat yaw = u_sky_sun_pose.x;\n\tfloat pitch = u_sky_sun_pose.y;\n\tfloat roll = u_sky_sun_pose.z;\n\tfloat anim_time = u_sky_sun_pose.w;\n\tfloat gaze_x = u_sky_sun_eyes.x;\n\tfloat gaze_y = u_sky_sun_eyes.y;\n\tfloat blink_l = u_sky_sun_eyes.z;\n\tfloat blink_r = u_sky_sun_eyes.w;\n\tfloat mouth_smile = u_sky_sun_face.x;\n\tfloat mouth_o = u_sky_sun_face.y;\n\tfloat brow_asym = u_sky_sun_face.z;\n\tfloat blush_perk = u_sky_sun_face.w;\n\tvec3 halo_tint = mix(vec3(1.0, 0.86, 0.42), u_sky_sun_tint, 0.5);\n\tfloat halo_fade = smoothstep(3.6, 1.25, rho);\n\tfloat halo = (exp(-max(rho - 0.85, 0.0) * 1.75) * 0.46\n\t\t+ exp(-max(rho - 0.95, 0.0) * 0.80) * 0.15) * halo_fade;\n\tcol += halo_tint * halo;\n\tfloat cyw = cos(yaw), syw = sin(yaw);\n\tfloat cpt = cos(pitch), spt = sin(pitch);\n\tfloat crl = cos(roll), srl = sin(roll);\n\tvec3 r1 = vec3(cyw, 0.0, -syw);\n\tvec3 face_fwd = vec3(syw * cpt, spt, cyw * cpt);\n\tvec3 u1 = vec3(-syw * spt, cpt, -cyw * spt);\n\tvec3 face_right = r1 * crl + u1 * srl;\n\tvec3 face_up = u1 * crl - r1 * srl;\n\tif (rho < 1.55) {\n\t\tfloat ang = atan(dot(q, face_up), dot(q, face_right));\n\t\tfloat phase = ang + anim_time * 0.16;\n\t\tfloat petal = pow(0.5 + 0.5 * cos(phase * 12.0), 1.6);\n\t\tfloat breath = 1.0 + 0.045 * sin(anim_time * 2.4 + phase * 3.0) + 0.08 * blush_perk;\n\t\tfloat ray_outer = 1.02 + (0.28 * petal + 0.04) * breath;\n\t\tfloat petal_mask = smoothstep(ray_outer + 0.045, ray_outer - 0.025, rho)\n\t\t\t* smoothstep(0.88, 1.01, rho);\n\t\tif (petal_mask > 0.001) {\n\t\t\tfloat tip_t = clamp((rho - 0.96) / max(ray_outer - 0.96, 0.05), 0.0, 1.0);\n\t\t\tvec3 p_base = mix(vec3(1.0, 0.72, 0.24), u_sky_sun_tint, 0.35);\n\t\t\tvec3 p_tip  = mix(vec3(1.0, 0.95, 0.55), u_sky_sun_tint, 0.25);\n\t\t\tvec3 p_col  = mix(p_base, p_tip, tip_t) * (1.02 + 0.12 * petal);\n\t\t\tcol = mix(col, p_col, petal_mask * 0.92);\n\t\t\tsun_mask = max(sun_mask, petal_mask * 0.62);\n\t\t}\n\t}\n\tif (rho < 1.0) {\n\t\tfloat dz_n = sqrt(max(1.0 - rho * rho, 0.0));\n\t\tvec3 N = q / R - d * dz_n;\n\t\t{\n\t\t\tfloat ndv = max(dot(N, -d), 0.0);\n\t\t\tvec3 key_raw = face_fwd * 0.75 + face_up * 0.48 - face_right * 0.42;\n\t\t\tfloat kl = length(key_raw);\n\t\t\tvec3 key_dir = (kl > 1e-6) ? (key_raw / kl) : face_fwd;\n\t\t\tfloat ndl = max(dot(N, key_dir), 0.0);\n\t\t\tfloat gran = 0.97 + 0.03 * SkyFbm2(N.x * 7.5 + anim_time * 0.08, N.y * 7.5 - anim_time * 0.06, 2);\n\t\t\tvec3 sun_edge = mix(vec3(1.0, 0.62, 0.20), u_sky_sun_tint, 0.25);\n\t\t\tvec3 sun_mid  = mix(vec3(1.0, 0.85, 0.32), u_sky_sun_tint, 0.25);\n\t\t\tvec3 sun_warm = mix(vec3(1.0, 0.97, 0.68), u_sky_sun_tint, 0.18);\n\t\t\tvec3 sc = mix(sun_edge, sun_mid, smoothstep(0.05, 0.58, ndv));\n\t\t\tsc = mix(sc, sun_warm, smoothstep(0.42, 0.96, ndl) * 0.72);\n\t\t\tsc *= gran;\n\t\t\tsc += vec3(1.0, 0.93, 0.65) * (pow(1.0 - ndv, 3.0) * 0.42);\n\t\t\tif (dot(N, face_fwd) > 0.0) {\n\t\t\t\tfloat fx = dot(N, face_right);\n\t\t\t\tfloat fy = dot(N, face_up);\n\t\t\t\tconst float aa = 0.020;\n\t\t\t\tvec3 ink = vec3(0.24, 0.11, 0.05);\n\t\t\t\tvec3 cheek_col = vec3(1.0, 0.44, 0.36);\n\t\t\t\tvec3 mouth_in = vec3(0.56, 0.17, 0.12);\n\t\t\t\tvec3 tongue_col = vec3(1.0, 0.52, 0.52);\n\t\t\t\tvec3 shine_col = vec3(1.0, 1.0, 0.96);\n\t\t\t\tfloat ch_l = SkyCuteSdEllipse(fx + 0.42, fy + 0.07, 0.155, 0.095);\n\t\t\t\tfloat ch_r = SkyCuteSdEllipse(fx - 0.42, fy + 0.07, 0.155, 0.095);\n\t\t\t\tfloat ch_m = smoothstep(0.065, -0.04, min(ch_l, ch_r));\n\t\t\t\tsc = mix(sc, cheek_col, ch_m * (0.48 + 0.34 * blush_perk));\n\t\t\t\tfloat gx = gaze_x * 0.055;\n\t\t\t\tfloat gy = gaze_y * 0.045;\n\t\t\t\tfor (int side = 0; side < 2; ++side) {\n\t\t\t\t\tfloat ex = (side == 0) ? -0.25 : 0.25;\n\t\t\t\t\tfloat ey = 0.10;\n\t\t\t\t\tfloat b_val = (side == 0) ? blink_l : blink_r;\n\t\t\t\t\tfloat happy_w = clamp(-b_val, 0.0, 1.0);\n\t\t\t\t\tfloat wince_w = clamp(b_val - 1.0, 0.0, 1.0);\n\t\t\t\t\tfloat squish = clamp(b_val, 0.0, 1.0);\n\t\t\t\t\tif (happy_w > 0.01) {\n\t\t\t\t\t\tfloat lx = fx - ex;\n\t\t\t\t\t\tfloat ly = fy - (ey + 0.045);\n\t\t\t\t\t\tfloat arc_d = SkyCuteSdParabolaArc(lx, ly, 0.105, -6.5) - 0.026;\n\t\t\t\t\t\tfloat arc_m = smoothstep(aa, -aa, arc_d);\n\t\t\t\t\t\tsc = mix(sc, ink, arc_m * happy_w);\n\t\t\t\t\t}\n\t\t\t\t\tif (wince_w > 0.01) {\n\t\t\t\t\t\tfloat sgn = (side == 0) ? 1.0 : -1.0;\n\t\t\t\t\t\tfloat d1 = SkyCuteSdSegment(fx, fy, ex - sgn * 0.075, ey + 0.055, ex + sgn * 0.055, ey);\n\t\t\t\t\t\tfloat d2 = SkyCuteSdSegment(fx, fy, ex + sgn * 0.055, ey, ex - sgn * 0.075, ey - 0.055);\n\t\t\t\t\t\tsc = mix(sc, ink, smoothstep(aa, -aa, min(d1, d2) - 0.022) * wince_w);\n\t\t\t\t\t}\n\t\t\t\t\tfloat open_w = (1.0 - happy_w) * (1.0 - wince_w);\n\t\t\t\t\tif (open_w > 0.01) {\n\t\t\t\t\t\tfloat ox = fx - (ex + gx);\n\t\t\t\t\t\tfloat oy = fy - (ey + gy);\n\t\t\t\t\t\tfloat ry = mix(0.112, 0.018, squish);\n\t\t\t\t\t\tfloat eye_d = SkyCuteSdEllipse(ox, oy, 0.095, ry);\n\t\t\t\t\t\tfloat eye_m = smoothstep(aa, -aa, eye_d);\n\t\t\t\t\t\tsc = mix(sc, ink, eye_m * open_w);\n\t\t\t\t\t\tif (squish < 0.55) {\n\t\t\t\t\t\t\tfloat shine_fade = 1.0 - smoothstep(0.15, 0.55, squish);\n\t\t\t\t\t\t\tfloat s1_d = SkyCuteSdEllipse(ox + 0.032, oy - 0.042, 0.033, 0.036);\n\t\t\t\t\t\t\tfloat s2_d = SkyCuteSdEllipse(ox - 0.034, oy + 0.038, 0.016, 0.016);\n\t\t\t\t\t\t\tfloat s_m = max(smoothstep(0.012, -0.008, s1_d), smoothstep(0.010, -0.006, s2_d));\n\t\t\t\t\t\t\tsc = mix(sc, shine_col, s_m * eye_m * shine_fade * open_w);\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tfor (int side = 0; side < 2; ++side) {\n\t\t\t\t\tfloat bx_c = (side == 0) ? -0.25 : 0.25;\n\t\t\t\t\tfloat by_c = (side == 0)\n\t\t\t\t\t\t? (0.265 + max(-brow_asym, 0.0) * 0.055 - max(brow_asym, 0.0) * 0.015)\n\t\t\t\t\t\t: (0.265 + abs(brow_asym) * 0.065);\n\t\t\t\t\tfloat tilt = (side == 0) ? (0.14 * max(brow_asym, 0.0)) : (-0.10 * brow_asym);\n\t\t\t\t\tfloat lbx = fx - bx_c;\n\t\t\t\t\tfloat lby = fy - (by_c + 0.018) - tilt * lbx;\n\t\t\t\t\tfloat br_d = SkyCuteSdParabolaArc(lbx, lby, 0.082, -2.6) - 0.015;\n\t\t\t\t\tsc = mix(sc, ink, smoothstep(0.016, -0.014, br_d) * 0.78);\n\t\t\t\t}\n\t\t\t\tfloat smile_w = 1.0 - smoothstep(0.06, 0.36, mouth_o);\n\t\t\t\tif (smile_w > 0.01) {\n\t\t\t\t\tif (mouth_smile <= 0.06) {\n\t\t\t\t\t\tfloat m_d = SkyCuteSdParabolaArc(fx, fy + 0.195, 0.155, 2.8) - 0.023;\n\t\t\t\t\t\tsc = mix(sc, ink, smoothstep(aa, -aa, m_d) * smile_w);\n\t\t\t\t\t} else {\n\t\t\t\t\t\tfloat half_w = 0.165 + 0.025 * mouth_smile;\n\t\t\t\t\t\tfloat u = fx / half_w;\n\t\t\t\t\t\tfloat depth = mix(0.015, 0.170, mouth_smile);\n\t\t\t\t\t\tfloat y_top = -0.115 + 0.024 * u * u;\n\t\t\t\t\t\tfloat y_bot = y_top - depth * max(0.0, 1.0 - u * u);\n\t\t\t\t\t\tfloat inside_x = (abs(u) <= 1.0) ? 1.0 : 0.0;\n\t\t\t\t\t\tfloat d_top = fy - y_top;\n\t\t\t\t\t\tfloat d_bot = y_bot - fy;\n\t\t\t\t\t\tfloat d_edge = abs(fx) - half_w;\n\t\t\t\t\t\tfloat in_sdf = max(max(d_top, d_bot), d_edge);\n\t\t\t\t\t\tfloat grin_arc = SkyCuteSdParabolaArc(fx, fy + 0.195, 0.155, 2.8) - 0.023;\n\t\t\t\t\t\tfloat blend_open = smoothstep(0.06, 0.25, mouth_smile);\n\t\t\t\t\t\tfloat out_m = smoothstep(0.020, -0.008, in_sdf) * inside_x;\n\t\t\t\t\t\tfloat fill_m = smoothstep(-0.004, -0.022, in_sdf) * inside_x;\n\t\t\t\t\t\tfloat tng_d = SkyCuteSdEllipse(fx, fy + 0.255, 0.090, 0.056);\n\t\t\t\t\t\tfloat tng_m = smoothstep(0.014, -0.012, tng_d) * fill_m;\n\t\t\t\t\t\tsc = mix(sc, ink, smoothstep(aa, -aa, grin_arc) * (1.0 - blend_open) * smile_w);\n\t\t\t\t\t\tsc = mix(sc, ink, out_m * blend_open * smile_w);\n\t\t\t\t\t\tsc = mix(sc, mouth_in, fill_m * blend_open * smile_w);\n\t\t\t\t\t\tsc = mix(sc, tongue_col, tng_m * blend_open * smile_w);\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tfloat om_w = smoothstep(0.18, 0.52, mouth_o);\n\t\t\t\tif (om_w > 0.01) {\n\t\t\t\t\tfloat o_scale = mix(0.74, 1.0, clamp((mouth_o - 0.35) / 0.65, 0.0, 1.0));\n\t\t\t\t\tfloat od = SkyCuteSdEllipse(fx, fy + 0.175, 0.068 * o_scale, 0.082 * o_scale);\n\t\t\t\t\tfloat out_m = smoothstep(0.022, 0.002, od);\n\t\t\t\t\tfloat fill_m = smoothstep(0.002, -0.016, od);\n\t\t\t\t\tfloat tng_d = SkyCuteSdEllipse(fx, fy + 0.175 + 0.045 * o_scale, 0.044 * o_scale, 0.032 * o_scale);\n\t\t\t\t\tfloat tng_m = smoothstep(0.012, -0.010, tng_d) * fill_m;\n\t\t\t\t\tsc = mix(sc, ink, out_m * om_w);\n\t\t\t\t\tsc = mix(sc, mouth_in, fill_m * om_w);\n\t\t\t\t\tsc = mix(sc, tongue_col, tng_m * om_w);\n\t\t\t\t}\n\t\t\t}\n\t\t\tfloat edge_aa = smoothstep(1.006, 0.992, rho);\n\t\t\tcol = mix(col, sc, edge_aa);\n\t\t\tsun_mask = max(sun_mask, edge_aa);\n\t\t}\n\t}\n}\nvoid SkyEvalEvent(in vec3 o, in vec3 d, inout vec3 col) {\n\tfloat u = u_sky_event_a.w;\n\tint kind = int(u_sky_event_b.z + 0.5);\n\tif (u <= 0.0 || kind <= 0 || d.z >= -1e-4) return;\n\tfloat t = (u_sky_event_a.z - o.z) / d.z;\n\tif (t <= 0.0) return;\n\tfloat px = o.x + d.x * t, py = o.y + d.y * t;\n\tfloat hx = u_sky_event_a.x, hy = u_sky_event_a.y;\n\tfloat aux_x = u_sky_event_b.x, aux_y = u_sky_event_b.y, seed = u_sky_event_b.w;\n\tfloat rx = px - hx, ry = py - hy;\n\tif (kind == 1) {\n\t\tfloat alen = max(sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6);\n\t\tfloat ax = aux_x / alen, ay = aux_y / alen;\n\t\tfloat along = rx * ax + ry * ay;\n\t\tfloat across = -rx * ay + ry * ax;\n\t\tif (along > 110.0 || along < -460.0 || abs(across) > 115.0) return;\n\t\tfloat vis = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.88, 1.0, u));\n\t\tif (along < -6.0) {\n\t\t\tfloat back = -along - 6.0;\n\t\t\tfloat puff_n = SkyNoise1(back * 0.045 + seed * 3.1) * 2.0 - 1.0;\n\t\t\tfloat puff_w = SkyNoise1(back * 0.085 + seed * 7.3);\n\t\t\tfloat hw = 5.5 + back * 0.055 + puff_w * 4.5;\n\t\t\tfloat dc = abs(across - puff_n * (1.8 + back * 0.015));\n\t\t\tfloat smoke = smoothstep(hw + 4.0, hw * 0.25, dc) * exp(-back * 0.0045) * smoothstep(440.0, 240.0, back);\n\t\t\tvec3 sc = mix(u_sky_cloud_color * 1.08, vec3(1.0, 0.80, 0.48), exp(-back * 0.032));\n\t\t\tcol = mix(col, sc, clamp(smoke * 0.90, 0.0, 1.0) * vis);\n\t\t}\n\t\tif (along >= -58.0 && along <= -4.0) {\n\t\t\tfloat fl_len = smoothstep(-58.0, -16.0, along) * smoothstep(-4.0, -10.0, along);\n\t\t\tfloat flick = 0.85 + 0.15 * sin(u * 140.0 + along * 0.5);\n\t\t\tfloat fl_w = exp(-abs(across) / (5.5 * flick));\n\t\t\tfloat core = exp(-abs(across) / 2.6) * smoothstep(-32.0, -10.0, along);\n\t\t\tcol += (vec3(1.0, 0.52, 0.12) * (fl_w * fl_len * 1.55) + vec3(1.0, 0.96, 0.72) * (core * fl_len * 1.45)) * vis;\n\t\t}\n\t\tfloat hdist_r = sqrt(along * along + across * across);\n\t\tcol += vec3(1.0, 0.78, 0.42) * (exp(-hdist_r * 0.035) * smoothstep(100.0, 30.0, hdist_r) * 0.35 * vis);\n\t\tif (along >= -12.0 && along <= 22.0 && abs(across) <= 13.0) {\n\t\t\tfloat bhw = (along > 6.0) ? (5.2 * (1.0 - clamp((along - 6.0) / 15.0, 0.0, 1.0))) : 5.2;\n\t\t\tfloat bm = smoothstep(bhw + 1.2, bhw - 0.8, abs(across)) * smoothstep(-12.0, -9.5, along) * smoothstep(22.0, 19.5, along);\n\t\t\tfloat fhw = 5.0 + 7.5 * clamp((-along - 3.0) / 8.0, 0.0, 1.0);\n\t\t\tfloat fm = (along >= -12.0 && along <= -2.0) ? (smoothstep(fhw + 1.2, fhw - 0.8, abs(across)) * smoothstep(-12.0, -10.5, along)) : 0.0;\n\t\t\tvec3 hc = (along > 6.0) ? vec3(0.92, 0.24, 0.20) : (vec3(0.94, 0.95, 0.98) * (0.85 + 0.15 * (1.0 - abs(across) / 5.5)));\n\t\t\tcol = mix(col, vec3(0.88, 0.22, 0.18), fm * vis);\n\t\t\tcol = mix(col, hc, bm * vis);\n\t\t}\n\t\treturn;\n\t}\n\tif (kind == 2) {\n\t\tif (u < 0.35) {\n\t\t\tfloat au = u / 0.35;\n\t\t\tfloat sx = hx - aux_x * (1.0 - au), sy = hy - aux_y * (1.0 - au);\n\t\t\tfloat alen = max(sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6);\n\t\t\tfloat ax = aux_x / alen, ay = aux_y / alen;\n\t\t\tfloat srx = px - sx, sry = py - sy;\n\t\t\tfloat along = srx * ax + sry * ay, across = -srx * ay + sry * ax;\n\t\t\tcol += vec3(1.0, 0.90, 0.56) * (exp(-sqrt(srx * srx + sry * sry) * 0.11) * 1.6);\n\t\t\tif (along < 0.0 && along > -130.0 && abs(across) < 10.0) {\n\t\t\t\tcol += vec3(1.0, 0.72, 0.32) * (exp(along * 0.022) * exp(-abs(across) / 2.8) * 0.95);\n\t\t\t}\n\t\t\treturn;\n\t\t}\n\t\tfloat bu = clamp((u - 0.35) / 0.65, 0.0, 1.0);\n\t\tfloat rdist = sqrt(rx * rx + ry * ry);\n\t\tif (rdist > 205.0) return;\n\t\tfloat fade = 1.0 - smoothstep(0.60, 1.0, bu);\n\t\tcol += vec3(1.0, 0.96, 0.80) * (exp(-bu * 8.5) * exp(-rdist * 0.032) * 1.85);\n\t\tint pal = int(seed * 3.0) % 3;\n\t\tvec3 ca = (pal == 0) ? vec3(1.0, 0.86, 0.25) : ((pal == 1) ? vec3(0.28, 0.92, 1.0) : vec3(1.0, 0.38, 0.56));\n\t\tvec3 cb = (pal == 0) ? vec3(1.0, 0.34, 0.26) : ((pal == 1) ? vec3(1.0, 0.36, 0.88) : vec3(0.45, 1.0, 0.68));\n\t\tfloat radius = 148.0 * pow(bu, 0.58), droop = 48.0 * bu * bu;\n\t\tint sb = int(seed * 53.0);\n\t\tvec3 acc = vec3(0.0);\n\t\tfor (int k = 0; k < 16; ++k) {\n\t\t\tfloat ang = (float(k) / 16.0) * 6.2831853 + (SkyHash1(sb + k * 7) - 0.5) * 0.16;\n\t\t\tfloat spd = 0.72 + 0.42 * SkyHash1(sb + k * 13 + 3);\n\t\t\tfloat dk = cos(ang), dyk = sin(ang);\n\t\t\tfloat ex = dk * radius * spd, ey = dyk * radius * spd - droop * spd;\n\t\t\tfloat tx = dk * radius * spd * 0.58, ty = dyk * radius * spd * 0.58 - droop * spd * 0.45;\n\t\t\tfloat hd = sqrt((rx - ex) * (rx - ex) + (ry - ey) * (ry - ey));\n\t\t\tfloat sdl = SkyCuteSdSegment(rx, ry, tx, ty, ex, ey);\n\t\t\tfloat tw = 0.78 + 0.22 * sin(bu * 36.0 + float(k) * 2.3);\n\t\t\tacc += ((k % 2 == 0) ? ca : cb) * (exp(-hd * 0.14) * 1.35 * tw + exp(-sdl * 0.22) * 0.52);\n\t\t}\n\t\tcol += acc * fade;\n\t\treturn;\n\t}\n\tif (kind == 3) {\n\t\tfloat alen = max(sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6);\n\t\tfloat ax = aux_x / alen, ay = aux_y / alen;\n\t\tfloat along = rx * ax + ry * ay, across = -rx * ay + ry * ax;\n\t\tif (along > 120.0 || along < -380.0 || abs(across) > 120.0) return;\n\t\tfloat vis = smoothstep(0.0, 0.10, u) * (1.0 - smoothstep(0.78, 1.0, u));\n\t\tfloat hdist = sqrt(along * along + across * across);\n\t\tfloat hfade = smoothstep(115.0, 28.0, hdist);\n\t\tcol += (vec3(0.88, 0.98, 1.0) * (exp(-hdist * 0.10) * 2.4) + vec3(1.0, 0.68, 0.25) * (exp(-hdist * 0.042) * 0.95)) * hfade * vis;\n\t\tif (along < 4.0) {\n\t\t\tfloat back = max(-along, 0.0);\n\t\t\tfloat taper = max(1.0 - back / 360.0, 0.12);\n\t\t\tfloat tfade = smoothstep(375.0, 240.0, back) * smoothstep(115.0, 40.0, abs(across));\n\t\t\tfloat core = exp(-abs(across) / (3.8 * taper)) * exp(-back * 0.0085);\n\t\t\tfloat halo = exp(-abs(across) / (11.5 * taper)) * exp(-back * 0.011);\n\t\t\tfloat ember = smoothstep(0.65, 0.95, SkyNoise2(back * 0.09 + seed * 5.0, across * 0.18)) * exp(-abs(across) / (15.0 * taper)) * exp(-back * 0.009);\n\t\t\tvec3 tc = mix(vec3(0.70, 0.94, 1.0), vec3(1.0, 0.54, 0.18), clamp(back / 190.0, 0.0, 1.0));\n\t\t\tcol += (tc * (core * 1.45 + halo * 0.55) + vec3(1.0, 0.85, 0.42) * (ember * 0.75)) * tfade * vis;\n\t\t}\n\t}\n}\nvec3 SkyDomeColor(in vec3 o, in vec3 d) {\n\tfloat up_y = max(d.y, 0.0);\n\tvec3 col = mix(u_sky_horizon, u_sky_zenith, smoothstep(0.0, 1.0, pow(up_y, 0.46)));\n\tcol = mix(col, u_sky_horizon * 1.08, exp(-up_y * 9.0) * 0.25);\n\tfloat sd = max(dot(d, u_sky_sun_dir), 0.0);\n\tfloat sun_vis = smoothstep(-0.12, 0.05, u_sky_sun_dir.y);\n\tcol += u_sky_sun_tint * (sun_vis * (0.20 * pow(sd, 3.5) + 0.30 * pow(sd, 32.0)));\n\tfloat cute_sun_mask = 0.0;\n\tif (u_sky_sun_sphere.w > 1.0) {\n\t\tSkyEvalCuteSun(o, d, col, cute_sun_mask);\n\t} else {\n\t\tcol += u_sky_sun_tint * (sun_vis * 5.5 * smoothstep(0.99945, 0.99972, sd));\n\t}\n\tSkyEvalEvent(o, d, col);\n\tconst float night = u_sky_params.x;\n\tif (night > 0.01 && d.y > 0.0) {\n\t\tfloat elev_fade = smoothstep(0.01, 0.14, d.y);\n\t\t{\n\t\t\tvec3 q = d * 115.0;\n\t\t\tivec3 c = ivec3(floor(q));\n\t\t\tfloat h = SkyHash3(c.x, c.y, c.z);\n\t\t\tif (h > 0.978) {\n\t\t\t\tvec3 j = vec3(c) + 0.5 + (vec3(\n\t\t\t\t\tSkyHash3(c.x + 7, c.y, c.z),\n\t\t\t\t\tSkyHash3(c.x, c.y + 13, c.z),\n\t\t\t\t\tSkyHash3(c.x, c.y, c.z + 29)) - 0.5) * 0.65;\n\t\t\t\tfloat dist = length(q - j);\n\t\t\t\tfloat mag = (h - 0.978) / 0.022;\n\t\t\t\tfloat star = smoothstep(0.28, 0.03, dist) * (0.45 + 0.95 * mag) * night * elev_fade;\n\t\t\t\tfloat tint_h = SkyHash3(c.x + 41, c.y + 19, c.z + 3);\n\t\t\t\tvec3 star_col = (tint_h < 0.35) ? vec3(0.78, 0.88, 1.0)\n\t\t\t\t\t: ((tint_h < 0.72) ? vec3(0.96, 0.97, 1.0) : vec3(1.0, 0.90, 0.74));\n\t\t\t\tcol += star_col * (star * 1.45);\n\t\t\t}\n\t\t}\n\t\t{\n\t\t\tvec3 q = d * 210.0;\n\t\t\tivec3 c = ivec3(floor(q));\n\t\t\tfloat h = SkyHash3(c.x + 101, c.y + 211, c.z + 307);\n\t\t\tif (h > 0.986) {\n\t\t\t\tvec3 j = vec3(c) + 0.5 + (vec3(\n\t\t\t\t\tSkyHash3(c.x + 17, c.y, c.z),\n\t\t\t\t\tSkyHash3(c.x, c.y + 23, c.z),\n\t\t\t\t\tSkyHash3(c.x, c.y, c.z + 37)) - 0.5) * 0.6;\n\t\t\t\tfloat dist = length(q - j);\n\t\t\t\tfloat mag = (h - 0.986) / 0.014;\n\t\t\t\tfloat star = smoothstep(0.30, 0.04, dist) * mag * night * elev_fade;\n\t\t\t\tcol += vec3(0.80, 0.87, 1.0) * (star * 0.85);\n\t\t\t}\n\t\t}\n\t\tfloat md = max(dot(d, u_sky_moon_dir), 0.0);\n\t\tfloat moon_vis = smoothstep(-0.04, 0.04, u_sky_moon_dir.y) * night;\n\t\tfloat mottle = 0.68 + 0.32 * SkyFbm2(d.x * 260.0 + 2.0, d.y * 260.0 + 5.0, 3);\n\t\tfloat disk = smoothstep(0.99942, 0.99962, md);\n\t\tcol = mix(col, vec3(0.96, 0.94, 0.86) * (0.98 * mottle), disk * moon_vis);\n\t\tcol += vec3(0.50, 0.64, 0.92) * (moon_vis * (0.14 * pow(md, 260.0) + 0.06 * pow(md, 20.0)));\n\t}\n\tif (d.y > 0.015) {\n\t\tfloat inv_h = 1.0 / (d.y + 0.16);\n\t\tfloat cu = d.x * inv_h * 0.72 + u_sky_params.y * 0.008 + u_sky_params.z * 0.37;\n\t\tfloat cv = d.z * inv_h * 0.72 + u_sky_params.z * 0.21;\n\t\tfloat n = SkyFbm2(cu, cv, 5);\n\t\tfloat n_sun = SkyFbm2(cu + u_sky_sun_dir.x * 0.09, cv + u_sky_sun_dir.z * 0.09, 4);\n\t\tfloat density = smoothstep(0.49, 0.72, n);\n\t\tfloat horizon_fade = smoothstep(0.015, 0.16, d.y);\n\t\tfloat cov = density * horizon_fade * 0.92 * mix(1.0, 0.32, cute_sun_mask);\n\t\tif (cov > 0.001) {\n\t\t\tfloat lit = clamp(0.55 + (n - n_sun) * 3.4, 0.0, 1.0);\n\t\t\tfloat silver_dot = sd;\n\t\t\tif (u_sky_sun_sphere.w > 1.0) {\n\t\t\t\tfloat tl = length(u_sky_sun_sphere.xyz);\n\t\t\t\tif (tl > 1e-6) silver_dot = max(dot(d, u_sky_sun_sphere.xyz / tl), 0.0);\n\t\t\t}\n\t\t\tfloat silver = pow(silver_dot, 10.0) * sun_vis * (1.0 - density * 0.55);\n\t\t\tvec3 shadow_tint = mix(u_sky_zenith * 0.70 + u_sky_horizon * 0.30, u_sky_cloud_color * 0.58, 0.55);\n\t\t\tvec3 ccol = mix(shadow_tint, u_sky_cloud_color * 1.06, lit);\n\t\t\tccol += u_sky_sun_tint * (silver * 0.55);\n\t\t\tccol = mix(u_sky_horizon, ccol, smoothstep(0.02, 0.24, d.y));\n\t\t\tcol = mix(col, ccol, cov);\n\t\t}\n\t}\n\treturn col;\n}\nvec3 SkyBackdrop(in vec3 o, in vec3 d) {\n\tfloat ocean_t = MISS_T;\n\tbool ocean_curved = false;\n\tif (SkyIntersectCurvedOcean(o, d, MISS_T, ocean_t, ocean_curved)) {\n\t\treturn SkyShadeCurvedOcean(d, o + d * ocean_t, ocean_t, ocean_curved);\n\t}\n\treturn SkyDomeColor(o, d);\n}";
+const PI = CPP_CONST.kPi;
+const TWO_PI = CPP_CONST.kTwoPi;
+const HALF_PI = CPP_CONST.kHalfPi;
+const DEG_TO_RAD = CPP_CONST.kDegToRad;
 const FLT_MAX = 3.402823466e+38;
 const CONST = {
-  gravity: 9.8,
-  block_width: 6.0,
-  block_height: 6.0,
-  block_depth: 5.0,
-  block_gap: 0.2,
-  world_width: 100,
-  world_height: 300,
-  world_min_x: -50,
-  world_max_x: 49,
-  surface_cell_y: -5,
-  cave_probability: 0.20,
-  station_xs: [-30, -15, 0, 15, 30]
+  gravity: CPP_CONST.kGravity,
+  block_width: CPP_CONST.kBlockWidth,
+  block_height: CPP_CONST.kBlockHeight,
+  block_depth: CPP_CONST.kBlockDepth,
+  block_gap: CPP_CONST.kBlockGap,
+  world_width: CPP_CONST.kWorldWidth,
+  world_height: CPP_CONST.kWorldHeight,
+  world_min_x: CPP_CONST.kWorldMinX,
+  world_max_x: CPP_CONST.kWorldMaxX,
+  surface_cell_y: CPP_CONST.kSurfaceCellY,
+  cave_probability: CPP_CONST.kCaveProbability,
+  station_xs: CPP_CONST.kStationCellXs
 };
-const BLOCK_DEFS = [
-  { id: 0,  name: "Empty",    file: "",             hardness: 0,     value: 0,        solid: false, drillable: false, color: [0, 0, 0] },
-  { id: 1,  name: "Soil",     file: "Soil.png",     hardness: 0,     value: 0,        solid: true,  drillable: true,  color: [148, 86, 36] },
-  { id: 2,  name: "Coal",     file: "Coal.png",     hardness: 1,     value: 10,       solid: true,  drillable: true,  color: [56, 58, 62] },
-  { id: 3,  name: "Sulfur",   file: "Sulfur.png",   hardness: 16,    value: 30,       solid: true,  drillable: true,  color: [222, 208, 48] },
-  { id: 4,  name: "Copper",   file: "Copper.png",   hardness: 81,    value: 100,      solid: true,  drillable: true,  color: [204, 118, 56] },
-  { id: 5,  name: "Iron",     file: "Iron.png",     hardness: 256,   value: 300,      solid: true,  drillable: true,  color: [146, 150, 156] },
-  { id: 6,  name: "Crystal",  file: "Crystal.png",  hardness: 625,   value: 1000,     solid: true,  drillable: true,  color: [215, 228, 245] },
-  { id: 7,  name: "Jadeite",  file: "Jadeite.png",  hardness: 1296,  value: 3000,     solid: true,  drillable: true,  color: [76, 186, 116] },
-  { id: 8,  name: "Silver",   file: "Silver.png",   hardness: 2401,  value: 10000,    solid: true,  drillable: true,  color: [208, 214, 224] },
-  { id: 9,  name: "Gold",     file: "Gold.png",     hardness: 4096,  value: 30000,    solid: true,  drillable: true,  color: [242, 198, 46] },
-  { id: 10, name: "Emerald",  file: "Emerald.png",  hardness: 6561,  value: 100000,   solid: true,  drillable: true,  color: [40, 204, 92] },
-  { id: 11, name: "Ruby",     file: "Ruby.png",     hardness: 10000, value: 300000,   solid: true,  drillable: true,  color: [218, 38, 62] },
-  { id: 12, name: "Sapphire", file: "Sapphire.png", hardness: 14641, value: 1000000,  solid: true,  drillable: true,  color: [38, 76, 220] },
-  { id: 13, name: "Diamond",  file: "Diamond.png",  hardness: 20736, value: 10000000, solid: true,  drillable: true,  color: [210, 232, 248] },
-  { id: 14, name: "Lava",     file: "Lava.png",     hardness: 28561, value: 0,        solid: true,  drillable: true,  color: [232, 92, 24] },
-  { id: 15, name: "Rock",     file: "Rock.png",     hardness: 50000, value: 0,        solid: true,  drillable: true,  color: [96, 98, 104] },
-  { id: 16, name: "Ground",   file: "Ground.png",   hardness: -1,    value: 0,        solid: true,  drillable: false, color: [88, 134, 52] }
+const BLOCK_FALLBACK_COLORS = [
+  [0, 0, 0], [148, 86, 36], [56, 58, 62], [222, 208, 48], [204, 118, 56],
+  [146, 150, 156], [215, 228, 245], [76, 186, 116], [208, 214, 224], [242, 198, 46],
+  [40, 204, 92], [218, 38, 62], [38, 76, 220], [210, 232, 248], [232, 92, 24],
+  [96, 98, 104], [88, 134, 52]
 ];
+const BLOCK_DEFS = CPP_BLOCK_CATALOG.map(d => ({
+  id: d.id, name: d.name, file: d.file, hardness: d.hardness,
+  value: d.value, solid: d.solid, drillable: d.drillable,
+  color: BLOCK_FALLBACK_COLORS[d.id] || [128, 128, 128]
+}));
 function v3(x = 0, y = 0, z = 0) { return [x, y, z]; }
 function v3Add(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
 function v3Sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
@@ -591,41 +846,7 @@ function parseObjModel(objText, mtlText, prefix, xform, materialMgr, useMtl = tr
   }
   return { tris, minX, maxX, minY, maxY };
 }
-const POD_LIVERIES = [
-  {
-    name: "Deep-Earth Rig",
-    hull_primary: [0.90, 0.58, 0.09], hull_shade: [0.72, 0.42, 0.05],
-    stripe_main: [0.94, 0.95, 0.96],  stripe_accent: [0.84, 0.18, 0.14],
-    chassis_dark: [0.18, 0.21, 0.25], hazard_bright: [0.96, 0.72, 0.10],
-    hazard_dark: [0.11, 0.12, 0.14],  glass_top: [0.28, 0.76, 0.92],
-    glass_bot: [0.06, 0.16, 0.28],    glass_glint: [0.84, 0.96, 1.00],
-    stencil_color: [0.12, 0.14, 0.17], propeller_blade: [0.95, 0.76, 0.14],
-    drill_blade: [0.36, 0.40, 0.46],  drill_support: [0.62, 0.65, 0.70],
-    track_gear: [0.74, 0.54, 0.20],   track_tooth: [0.22, 0.24, 0.28]
-  },
-  {
-    name: "Cobalt Vanguard",
-    hull_primary: [0.15, 0.36, 0.76], hull_shade: [0.09, 0.22, 0.54],
-    stripe_main: [0.95, 0.96, 0.98],  stripe_accent: [0.96, 0.42, 0.10],
-    chassis_dark: [0.17, 0.20, 0.26], hazard_bright: [0.92, 0.94, 0.97],
-    hazard_dark: [0.14, 0.26, 0.52],  glass_top: [0.98, 0.76, 0.26],
-    glass_bot: [0.36, 0.18, 0.05],    glass_glint: [1.00, 0.95, 0.78],
-    stencil_color: [0.10, 0.16, 0.30], propeller_blade: [0.96, 0.46, 0.14],
-    drill_blade: [0.42, 0.46, 0.52],  drill_support: [0.70, 0.74, 0.80],
-    track_gear: [0.26, 0.62, 0.86],   track_tooth: [0.22, 0.25, 0.30]
-  },
-  {
-    name: "Crimson Rescue",
-    hull_primary: [0.80, 0.16, 0.17], hull_shade: [0.56, 0.09, 0.11],
-    stripe_main: [0.96, 0.95, 0.90],  stripe_accent: [0.96, 0.76, 0.12],
-    chassis_dark: [0.16, 0.17, 0.20], hazard_bright: [0.96, 0.78, 0.12],
-    hazard_dark: [0.11, 0.12, 0.14],  glass_top: [0.30, 0.80, 0.88],
-    glass_bot: [0.06, 0.18, 0.24],    glass_glint: [0.88, 0.98, 1.00],
-    stencil_color: [0.16, 0.12, 0.14], propeller_blade: [0.96, 0.82, 0.18],
-    drill_blade: [0.38, 0.40, 0.44],  drill_support: [0.64, 0.66, 0.70],
-    track_gear: [0.82, 0.26, 0.24],   track_tooth: [0.20, 0.21, 0.24]
-  }
-];
+const POD_LIVERIES = CPP_POD_LIVERIES;
 function sdfRoundedBox(x, y, cx, cy, hx, hy, rad) {
   const dx = Math.abs(x - cx) - (hx - rad);
   const dy = Math.abs(y - cy) - (hy - rad);
@@ -1281,19 +1502,7 @@ class BVHBuilder {
     }
   }
 }
-const SKY_KEYS = [
-  { h: 0.0,  zenith: [0.014, 0.026, 0.072], horizon: [0.048, 0.076, 0.148], sun: [0.0,  0.0,  0.0],  tint: [0.0,  0.0,  0.0],  amb: [0.20, 0.24, 0.38], cloud: [0.09, 0.12, 0.20] },
-  { h: 4.6,  zenith: [0.014, 0.026, 0.072], horizon: [0.048, 0.076, 0.148], sun: [0.0,  0.0,  0.0],  tint: [0.0,  0.0,  0.0],  amb: [0.20, 0.24, 0.38], cloud: [0.09, 0.12, 0.20] },
-  { h: 5.5,  zenith: [0.08,  0.10,  0.26],  horizon: [0.55,  0.36,  0.44],  sun: [0.0,  0.0,  0.0],  tint: [0.65, 0.35, 0.32], amb: [0.32, 0.30, 0.42], cloud: [0.58, 0.42, 0.48] },
-  { h: 6.4,  zenith: [0.20,  0.36,  0.68],  horizon: [0.98,  0.72,  0.62],  sun: [0.80, 0.56, 0.38], tint: [1.0,  0.72, 0.50], amb: [0.50, 0.48, 0.56], cloud: [1.0,  0.84, 0.78] },
-  { h: 8.5,  zenith: [0.20,  0.47,  0.86],  horizon: [0.70,  0.85,  0.97],  sun: [0.94, 0.89, 0.78], tint: [1.0,  0.92, 0.76], amb: [0.64, 0.68, 0.78], cloud: [0.98, 0.98, 1.0] },
-  { h: 12.0, zenith: [0.15,  0.42,  0.88],  horizon: [0.64,  0.82,  0.98],  sun: [1.0,  0.97, 0.92], tint: [1.0,  0.96, 0.86], amb: [0.68, 0.72, 0.82], cloud: [1.0,  1.0,  1.0] },
-  { h: 15.5, zenith: [0.18,  0.41,  0.82],  horizon: [0.78,  0.82,  0.88],  sun: [0.96, 0.86, 0.68], tint: [1.0,  0.86, 0.60], amb: [0.64, 0.64, 0.70], cloud: [1.0,  0.96, 0.89] },
-  { h: 17.6, zenith: [0.20,  0.20,  0.48],  horizon: [1.0,   0.48,  0.20],  sun: [0.82, 0.40, 0.16], tint: [1.0,  0.50, 0.18], amb: [0.48, 0.38, 0.42], cloud: [1.0,  0.60, 0.36] },
-  { h: 18.5, zenith: [0.08,  0.08,  0.25],  horizon: [0.52,  0.22,  0.28],  sun: [0.0,  0.0,  0.0],  tint: [0.45, 0.16, 0.12], amb: [0.30, 0.26, 0.38], cloud: [0.42, 0.22, 0.28] },
-  { h: 19.6, zenith: [0.014, 0.026, 0.072], horizon: [0.048, 0.076, 0.148], sun: [0.0,  0.0,  0.0],  tint: [0.0,  0.0,  0.0],  amb: [0.20, 0.24, 0.38], cloud: [0.09, 0.12, 0.20] },
-  { h: 24.0, zenith: [0.014, 0.026, 0.072], horizon: [0.048, 0.076, 0.148], sun: [0.0,  0.0,  0.0],  tint: [0.0,  0.0,  0.0],  amb: [0.20, 0.24, 0.38], cloud: [0.09, 0.12, 0.20] }
-];
+const SKY_KEYS = CPP_SKY_KEYS;
 function createSkyState() {
   const s = {
     enabled: true,
@@ -1323,36 +1532,18 @@ function createSkyState() {
   updateTimeOfDay(s, 15.0);
   return s;
 }
-const SKY_SEA_LEVEL_OFFSET   = -4.0;
-const SKY_OCEAN_CYL_RADIUS   = 6371000.0;
-const SKY_SUN_ALTITUDE_M     = 149600000000.0;
-const SKY_SUN_ORBIT_RADIUS_M = SKY_OCEAN_CYL_RADIUS + SKY_SUN_ALTITUDE_M;
-const SKY_SUN_ORBIT_HALF_DEG = 14.5;
-const SKY_SUN_RADIUS_M       = 7177528027.0;
-const SKY_SUN_GPU_RADIUS     = 100.0;
-const SKY_SUN_ORBIT_GPU      = 2084.372;
+const SKY_SEA_LEVEL_OFFSET   = CPP_SKY_CONSTANTS.kSeaLevelOffset;
+const SKY_OCEAN_CYL_RADIUS   = CPP_SKY_CONSTANTS.kOceanCylinderRadius;
+const SKY_SUN_ALTITUDE_M     = CPP_SKY_CONSTANTS.kSunAltitudeMeters;
+const SKY_SUN_ORBIT_RADIUS_M = CPP_SKY_CONSTANTS.kSunOrbitRadiusMeters;
+const SKY_SUN_ORBIT_HALF_DEG = CPP_SKY_CONSTANTS.kSunOrbitHalfAngleDeg;
+const SKY_SUN_RADIUS_M       = CPP_SKY_CONSTANTS.kSunRadiusMeters;
+const SKY_SUN_GPU_RADIUS     = CPP_SKY_CONSTANTS.kSunGpuRadius;
+const SKY_SUN_ORBIT_GPU      = CPP_SKY_CONSTANTS.kSunOrbitInGpuUnits;
 const SKY_EARTH_GPU          = (SKY_OCEAN_CYL_RADIUS / SKY_SUN_RADIUS_M) * SKY_SUN_GPU_RADIUS;
-function evalSunCylinderUnit(hours) {
-  hours = hours % 24.0;
-  if (hours < 0.0) hours += 24.0;
-  const halfAngle = SKY_SUN_ORBIT_HALF_DEG * (PI / 180.0);
-  const th = (hours - 6.0) / 12.0 * PI;
-  const phi = halfAngle * Math.sin(th);
-  const xOverR = -halfAngle * Math.cos(th);
-  return [xOverR, Math.sin(phi), -Math.cos(phi)];
-}
-function computeSunDirection(hours) {
-  return v3SafeNorm(evalSunCylinderUnit(hours), [0.0, 0.0, -1.0]);
-}
-function computeSunPosition(surfaceY, hours) {
-  const cyl = evalSunCylinderUnit(hours);
-  const seaY = surfaceY + SKY_SEA_LEVEL_OFFSET;
-  return [
-    cyl[0] * SKY_SUN_ORBIT_RADIUS_M,
-    (seaY - SKY_OCEAN_CYL_RADIUS) + cyl[1] * SKY_SUN_ORBIT_RADIUS_M,
-    cyl[2] * SKY_SUN_ORBIT_RADIUS_M
-  ];
-}
+const evalSunCylinderUnit = cppEvalSunCylinderUnit;
+const computeSunDirection = cppComputeSunDirection;
+const computeSunPosition  = cppComputeSunPositionD;
 function updateTimeOfDay(s, hours) {
   hours = hours % 24.0;
   if (hours < 0.0) hours += 24.0;
@@ -1911,28 +2102,12 @@ class RigidBody {
 class DiggingGame2WorldGenerator {
   constructor(seed = 0x20261223CAFEBABEn) {
     this.seed = BigInt(seed) & MASK64;
-    const specs = [
-      [16, 0.50, 0.00, 0.0],
-      [15, 1.00, 0.20, 500.0],
-      [1,  0.50, 1000000.0, 2000.0],
-      [2,  0.20, 0.20, 500.0],
-      [3,  0.30, 0.18, 400.0],
-      [4,  0.40, 0.16, 350.0],
-      [5,  0.50, 0.14, 300.0],
-      [6,  0.60, 0.12, 250.0],
-      [7,  0.70, 0.10, 200.0],
-      [8,  0.75, 0.09, 150.0],
-      [9,  0.80, 0.08, 100.0],
-      [10, 0.85, 0.07, 70.0],
-      [11, 0.90, 0.06, 50.0],
-      [12, 0.95, 0.05, 35.0],
-      [13, 1.00, 0.04, 20.0],
-      [14, 1.00, 0.15, 500.0]
-    ];
+    const specs = CPP_WORLD_GEN_SPECS;
     const H = CONST.world_height;
     const dists = new Array(17).fill(null);
     for (let i = 0; i < specs.length; i++) {
-      const [id, avgNorm, stdNorm, targetRatio] = specs[i];
+      const sp = specs[i];
+      const id = sp.type, avgNorm = sp.avg, stdNorm = sp.std_dev, targetRatio = sp.ratio;
       const avg = avgNorm * H;
       const sd = stdNorm * H;
       let ratio = targetRatio;
@@ -2000,18 +2175,24 @@ class WorldGrid {
     this.soilFrontMtl = 0;
   }
   registerMaterials(mtlMgr) {
-    this.soilFrontMtl = mtlMgr.register("block_soil_front", {
-      ambient: [0.30, 0.30, 0.30], diffuse: [1, 1, 1], specular: [0.08, 0.08, 0.08], specular_exp: 8.0, tex_id: 0, alpha: 1.0
-    });
     for (let id = 1; id < BLOCK_DEFS.length; id++) {
       const def = BLOCK_DEFS[id];
       const tileId = id - 1;
-      const frontId = mtlMgr.register("block_" + def.name + "_front", {
-        ambient: [0.30, 0.30, 0.30], diffuse: [1, 1, 1], specular: [0.16, 0.16, 0.16], specular_exp: 18.0, tex_id: tileId, alpha: 1.0
+      let spec = [0.15, 0.15, 0.15], specExp = 12.0;
+      if (id === 14) { // Lava
+        spec = [0.45, 0.25, 0.15]; specExp = 16.0;
+      } else if (id === 6 || id === 10 || id === 11 || id === 12 || id === 13) { // Gems
+        spec = [0.65, 0.65, 0.65]; specExp = 64.0;
+      } else if (id === 4 || id === 5 || id === 8 || id === 9) { // Metals
+        spec = [0.48, 0.48, 0.48]; specExp = 36.0;
+      }
+      const frontId = mtlMgr.register("block_" + def.name, {
+        ambient: [0.5, 0.5, 0.5], diffuse: [1, 1, 1], specular: spec, specular_exp: specExp, tex_id: tileId, alpha: 1.0
       });
       this.frontMtlIds[id] = frontId;
-      this.sideMtlIds[id] = (id === 1) ? frontId : this.soilFrontMtl;
+      this.sideMtlIds[id] = frontId;
     }
+    this.soilFrontMtl = this.frontMtlIds[1];
   }
   clear(seed) {
     this.cells.clear();
@@ -2156,48 +2337,56 @@ class GravelSystem {
   constructor() {
     this.items = [];
     this.mtlId = 0;
+    this.unitCube = makeCubeTriangles([1.0, 1.0, 1.0], 0);
   }
   registerMaterials(mtlMgr) {
     this.mtlId = mtlMgr.register("gravel_3d", {
-      ambient: [0.35, 0.20, 0.10], diffuse: [0.58, 0.34, 0.18], specular: [0.10, 0.10, 0.10], specular_exp: 8.0, tex_id: -1, alpha: 1.0
+      ambient: [0.3, 0.3, 0.2], diffuse: [0.6, 0.6, 0.4], specular: [0.0, 0.0, 0.0], specular_exp: 1.0, tex_id: -1, alpha: 1.0
     });
   }
   clear() { this.items.length = 0; }
   spawn(pos, vel, rng) {
     if (this.items.length >= 260) return;
-    const axis = v3SafeNorm([rng.nextDouble() - 0.5, rng.nextDouble() - 0.5, rng.nextDouble() - 0.5], [0, 1, 0]);
-    const r = rng.range(0.16, 0.34);
+    const s = 0.1 + 0.2 * rng.nextDouble();
     this.items.push({
       pos: [pos[0], pos[1], pos[2]],
       vel: [vel[0], vel[1], vel[2]],
-      axis,
-      theta: rng.range(0, TWO_PI),
-      omega: rng.range(3.0, 12.0),
-      half: [r, r * rng.range(0.6, 1.1), r * rng.range(0.6, 1.1)],
-      age: 0,
-      life: rng.range(1.5, 2.8)
+      tx: rng.nextDouble() * TWO_PI,
+      ty: rng.nextDouble() * TWO_PI,
+      tz: rng.nextDouble() * TWO_PI,
+      ox: (rng.nextDouble() * 2.0 - 1.0) * TWO_PI,
+      oy: (rng.nextDouble() * 2.0 - 1.0) * TWO_PI,
+      oz: (rng.nextDouble() * 2.0 - 1.0) * TWO_PI,
+      half: [1.0 * s, 0.5 * s, 0.7 * s]
     });
   }
   update(dt, bounds) {
     for (let i = this.items.length - 1; i >= 0; i--) {
       const g = this.items[i];
-      g.age += dt;
       g.vel[1] -= CONST.gravity * dt;
       g.pos[0] += g.vel[0] * dt;
       g.pos[1] += g.vel[1] * dt;
       g.pos[2] += g.vel[2] * dt;
-      g.theta += g.omega * dt;
-      if (g.age >= g.life || g.pos[1] < bounds.yMin - 20) {
+      if (g.pos[0] < bounds.xMin || g.pos[0] > bounds.xMax || g.pos[1] < bounds.yMin || g.pos[1] > bounds.yMax) {
         this.items[i] = this.items[this.items.length - 1];
         this.items.pop();
+        continue;
       }
+      g.tx = (g.tx + g.ox * dt) % TWO_PI;
+      g.ty = (g.ty + g.oy * dt) % TWO_PI;
+      g.tz = (g.tz + g.oz * dt) % TWO_PI;
     }
   }
   emitTriangles(dst) {
     for (let i = 0; i < this.items.length; i++) {
       const g = this.items[i];
-      const m = mat4Mul(mat4Translate(g.pos), mat4Rotate(g.axis, g.theta));
-      emitTransformedTriangles(dst, makeCubeTriangles(g.half, this.mtlId), m);
+      const m = mat4Mul(
+        mat4Translate(g.pos),
+        mat4Mul(mat4Rotate([1, 0, 0], g.tx),
+          mat4Mul(mat4Rotate([0, 1, 0], g.ty),
+            mat4Mul(mat4Rotate([0, 0, 1], g.tz), mat4Scale(g.half))))
+      );
+      emitTransformedTriangles(dst, this.unitCube, m, this.mtlId, 1.0);
     }
   }
 }
@@ -2205,32 +2394,31 @@ class FumeSystem {
   constructor() {
     this.items = [];
     this.mtlId = 0;
-    const tet = [
-      [ 1,  1,  1], [ 1, -1, -1], [-1,  1, -1], [-1, -1,  1]
-    ].map(p => v3Scale(v3Norm(p), 1.0));
+    const k = 1.0 / Math.sqrt(3.0);
+    const v0 = [ k,  k,  k], v1 = [ k, -k, -k], v2 = [-k,  k, -k], v3 = [-k, -k,  k];
     this.tetTris = [
-      new Triangle(tet[0], tet[2], tet[1], 0),
-      new Triangle(tet[0], tet[1], tet[3], 0),
-      new Triangle(tet[0], tet[3], tet[2], 0),
-      new Triangle(tet[1], tet[2], tet[3], 0)
+      new Triangle(v0, v1, v2, 0),
+      new Triangle(v0, v3, v1, 0),
+      new Triangle(v0, v2, v3, 0),
+      new Triangle(v1, v3, v2, 0)
     ];
   }
   registerMaterials(mtlMgr) {
     this.mtlId = mtlMgr.register("fume_3d", {
-      ambient: [0.35, 0.36, 0.38], diffuse: [0.80, 0.82, 0.86], specular: [0.05, 0.05, 0.05], specular_exp: 4.0, tex_id: -1, alpha: 1.0
+      ambient: [0.5, 0.5, 0.5], diffuse: [1.0, 1.0, 1.0], specular: [0.0, 0.0, 0.0], specular_exp: 1.0, tex_id: -1, alpha: 1.0
     });
   }
   clear() { this.items.length = 0; }
   spawn(pos, vel, sizeStart, sizeEnd, alphaStart, life, rng) {
-    if (this.items.length >= 160) return;
-    const axis = v3SafeNorm([rng.nextDouble() - 0.5, rng.nextDouble() - 0.5, rng.nextDouble() - 0.5], [0, 1, 0]);
+    if (this.items.length >= 300) return;
     this.items.push({
       pos: [pos[0], pos[1], pos[2]],
       vel: [vel[0], vel[1], vel[2]],
-      axis,
-      theta: rng.range(0, TWO_PI),
-      omega: rng.range(1.0, 4.0),
-      sizeStart, sizeEnd, alphaStart, life, age: 0
+      tz: rng.nextDouble() * TWO_PI,
+      tx: rng.nextDouble() * TWO_PI,
+      oz: (rng.nextDouble() - 0.5) * TWO_PI,
+      ox: (rng.nextDouble() - 0.5) * TWO_PI,
+      sizeStart, sizeEnd, alphaStart, life: Math.max(life, 1e-3), age: 0
     });
   }
   update(dt) {
@@ -2245,7 +2433,8 @@ class FumeSystem {
       f.pos[0] += f.vel[0] * dt;
       f.pos[1] += f.vel[1] * dt;
       f.pos[2] += f.vel[2] * dt;
-      f.theta += f.omega * dt;
+      f.tz = (f.tz + f.oz * dt) % TWO_PI;
+      f.tx = (f.tx + f.ox * dt) % TWO_PI;
     }
   }
   emitTriangles(dst) {
@@ -2255,14 +2444,18 @@ class FumeSystem {
       const sz = f.sizeStart + (f.sizeEnd - f.sizeStart) * t;
       const alpha = f.alphaStart * (1.0 - t);
       if (alpha <= 0.01) continue;
-      const m = mat4Mul(mat4Translate(f.pos), mat4Mul(mat4Rotate(f.axis, f.theta), mat4Scale([sz, sz, sz])));
+      const m = mat4Mul(
+        mat4Translate(f.pos),
+        mat4Mul(mat4Rotate([0, 0, 1], f.tz),
+          mat4Mul(mat4Rotate([1, 0, 0], f.tx), mat4Scale([sz, sz, sz])))
+      );
       emitTransformedTriangles(dst, this.tetTris, m, this.mtlId, alpha);
     }
   }
 }
 const K_HL_X = 0.65, K_HL_Y = 0.73, K_HL_Z = 1.16, K_HL_BULB = 0.14;
 function buildSpotlightConeLocal() {
-  const segs = 16, R = 0.20, L = 0.42;
+  const segs = 20, R = 0.20, L = 0.42;
   const edges = [], outN = [];
   for (let i = 0; i < segs; i++) {
     const a = TWO_PI * i / segs;
@@ -2691,11 +2884,7 @@ class PodTracks {
 }
 class Pod {
   constructor() {
-    this.stats = {
-      body_mass: 0.8, body_radius: 1.5,
-      propeller_friction: 1.0, propeller_max_power: 50.0, propeller_max_torque: 20.0, propeller_folding_time: 0.5,
-      dig_speed: 1.0, track_drive_accel: 25.0, track_brake_decel: 50.0, track_coast_decel: 10.0
-    };
+    this.stats = { ...CPP_POD_STATS };
     this.rb = new RigidBody();
     this.rb.mass = this.stats.body_mass;
     this.rotationY = 0;
@@ -3096,7 +3285,7 @@ const STATION_SPECS = [
 ];
 class CameraController {
   constructor() {
-    this.position = [6.0, -14.0, 42.0];
+    this.position = [0.0, 0.0, 30.0];
     this.direction = [0, 0, -1];
     this.up = [0, 1, 0];
     this.fov = 60.0 * DEG_TO_RAD;
@@ -3106,34 +3295,54 @@ class CameraController {
     this.manualOffset = [0, 0, 0];
     this.fov = 60.0 * DEG_TO_RAD;
   }
+  snapToPod(podPos) {
+    const z = 30.0 / Math.sqrt(0.4);
+    this.position = [podPos[0] + this.manualOffset[0], podPos[1] + this.manualOffset[1], z + this.manualOffset[2]];
+    this.direction = [0, 0, -1];
+  }
   applyManualInput(keys, dt) {
-    const panSpeed = 24.0 * dt;
-    if (keys.has("KeyF")) this.manualOffset[0] -= panSpeed;
-    if (keys.has("KeyH")) this.manualOffset[0] += panSpeed;
-    if (keys.has("KeyR")) this.manualOffset[1] += panSpeed;
-    if (keys.has("KeyY")) this.manualOffset[1] -= panSpeed;
-    if (keys.has("KeyT")) this.manualOffset[2] -= panSpeed;
-    if (keys.has("KeyG")) this.manualOffset[2] += panSpeed;
+    if (dt <= 0.0) return;
+    const moveSpeed = 12.0 * dt;
+    const forward = v3SafeNorm(this.direction, [0, 0, -1]);
+    const right = v3SafeNorm(v3Cross(forward, this.up), [1, 0, 0]);
+    const up = v3SafeNorm(v3Cross(right, forward), [0, 1, 0]);
+    if (keys.has("KeyT")) { this.manualOffset[0] += forward[0] * moveSpeed; this.manualOffset[1] += forward[1] * moveSpeed; this.manualOffset[2] += forward[2] * moveSpeed; }
+    if (keys.has("KeyG")) { this.manualOffset[0] -= forward[0] * moveSpeed; this.manualOffset[1] -= forward[1] * moveSpeed; this.manualOffset[2] -= forward[2] * moveSpeed; }
+    if (keys.has("KeyH")) { this.manualOffset[0] += right[0] * moveSpeed;   this.manualOffset[1] += right[1] * moveSpeed;   this.manualOffset[2] += right[2] * moveSpeed; }
+    if (keys.has("KeyF")) { this.manualOffset[0] -= right[0] * moveSpeed;   this.manualOffset[1] -= right[1] * moveSpeed;   this.manualOffset[2] -= right[2] * moveSpeed; }
+    if (keys.has("KeyY")) { this.manualOffset[0] += up[0] * moveSpeed;      this.manualOffset[1] += up[1] * moveSpeed;      this.manualOffset[2] += up[2] * moveSpeed; }
+    if (keys.has("KeyR")) { this.manualOffset[0] -= up[0] * moveSpeed;      this.manualOffset[1] -= up[1] * moveSpeed;      this.manualOffset[2] -= up[2] * moveSpeed; }
     if (keys.has("KeyZ")) this.fov = clamp(this.fov - 0.5 * dt, 30 * DEG_TO_RAD, 110 * DEG_TO_RAD);
     if (keys.has("KeyX")) this.fov = clamp(this.fov + 0.5 * dt, 30 * DEG_TO_RAD, 110 * DEG_TO_RAD);
   }
   updateFollow(podPos, podVel, dt) {
+    if (dt <= 0.0) return;
+    const lookOffset = 1.3;
     const base = [
       this.position[0] - this.manualOffset[0],
       this.position[1] - this.manualOffset[1],
       this.position[2] - this.manualOffset[2]
     ];
-    const targetZ = clamp(32.0 + v3Len(podVel) * 0.45, 28.0, 52.0);
-    const target = [podPos[0] + podVel[0] * 0.12, podPos[1] + 5.0 + podVel[1] * 0.08, targetZ];
-    smoothToVec(base, target, dt, 0.22);
+    const diffXY = Math.hypot(podPos[0] - base[0], podPos[1] - base[1]);
+    const targetZ = 30.0 / Math.sqrt(0.4 + diffXY * 0.1);
+    smoothToVec(base, [podPos[0], podPos[1], targetZ], dt, 0.2);
     this.position = [
       base[0] + this.manualOffset[0],
       base[1] + this.manualOffset[1],
       base[2] + this.manualOffset[2]
     ];
-    const look = [podPos[0] + podVel[0] * 0.08 - this.position[0], podPos[1] + 2.0 - this.position[1], -this.position[2]];
-    smoothToVec(this.direction, v3SafeNorm(look, [0, 0, -1]), dt, 0.20);
-    this.direction = v3SafeNorm(this.direction, [0, 0, -1]);
+    const tx = podPos[0] + podVel[0] * 0.1 - this.position[0];
+    const ty = podPos[1] + podVel[1] * 0.1 - this.position[1];
+    const tz = podPos[2] - this.position[2];
+    if (Math.abs(tz) > 1e-6) {
+      const az = Math.abs(tz);
+      let dx = tx / az, dy = ty / az, dz = tz / az;
+      const len = Math.hypot(dx, dy);
+      const clamped = Math.min(len, lookOffset);
+      if (clamped === 0.0) { dx = 0.0; dy = 0.0; }
+      else { dx *= clamped / len; dy *= clamped / len; }
+      smoothToVec(this.direction, [dx, dy, dz], dt, 0.2);
+    }
   }
 }
 class FarLandscapeMesh {
@@ -3141,187 +3350,82 @@ class FarLandscapeMesh {
     this.surfaceY = surfaceY;
     this.slabBackZ = slabBackZ;
     this.groundFarZ = groundFarZ;
-    this.terrainFarZ = -1550.0;
-    this.seaY0 = surfaceY - 4.0;
-    this.earthR = 6371000.0;
-    this.chunkWidth = 230.0;
-    this.maxCachedChunks = 28;
-    this.maxViewHalfX = 1600.0;
+    this.terrainFarZ = CPP_SKY_CONSTANTS.kTerrainFarZ;
+    this.seaY0 = surfaceY + CPP_SKY_CONSTANTS.kSeaLevelOffset;
+    this.earthR = CPP_SKY_CONSTANTS.kOceanCylinderRadius;
+    this.chunkWidth = CPP_FAR_LANDSCAPE_CONST.kChunkWidth;
+    this.maxSlots = CPP_FAR_LANDSCAPE_CONST.kMaxChunkSlots;
+    this.maxCachedChunks = this.maxSlots;
+    this.colsPerChunk = CPP_FAR_LANDSCAPE_CONST.kColsPerChunk;
+    this.shelfRows = CPP_FAR_LANDSCAPE_CONST.kShelfRows;
+    this.terrainRows = CPP_FAR_LANDSCAPE_CONST.kTerrainRows;
+    this.texW = CPP_FAR_LANDSCAPE_CONST.kChunkTexW;
+    this.texH = CPP_FAR_LANDSCAPE_CONST.kChunkTexH;
+    this.hGridW = CPP_FAR_LANDSCAPE_CONST.kHGridW;
+    this.hGridH = CPP_FAR_LANDSCAPE_CONST.kHGridH;
+    this.hPadW = CPP_FAR_LANDSCAPE_CONST.kHPadW;
+    this.hPadH = CPP_FAR_LANDSCAPE_CONST.kHPadH;
+    this.wallTileSize = CPP_FAR_LANDSCAPE_CONST.kWallTileSize;
+    this.maxViewHalfX = CPP_FAR_LANDSCAPE_CONST.kMaxViewHalfX;
     this.frameCounter = 1;
-    this.chunkCache = new Map();
-    this.setSeed(worldSeed);
-    const solid = (name, diff, spec = 0.04, exp = 8.0) => mtlMgr.register(name, {
-      ambient: v3Scale(diff, 0.52), diffuse: diff, specular: [spec, spec, spec], specular_exp: exp, tex_id: -1, alpha: 1.0
-    });
-    this.mFoam      = solid("far_foam",      [0.90, 0.95, 0.99], 0.08, 12);
-    this.mBeach     = solid("far_beach",     [0.74, 0.66, 0.48], 0.03, 6);
-    this.mShore     = solid("far_shore",     [0.32, 0.30, 0.31], 0.03, 6);
-    this.mCliff     = solid("far_cliff",     [0.46, 0.39, 0.32], 0.04, 8);
-    this.mSteppe    = solid("far_steppe",    [0.30, 0.42, 0.18], 0.03, 6);
-    this.mSoilEdge  = solid("far_soil_edge", [0.38, 0.27, 0.16], 0.02, 6);
-    this.mMeadow    = solid("far_meadow",    [0.24, 0.40, 0.14], 0.03, 6);
-    this.mMeadowAlt = solid("far_meadow_a",  [0.33, 0.44, 0.17], 0.03, 6);
-    this.mForest    = solid("far_forest",    [0.14, 0.29, 0.15], 0.03, 6);
-    this.mGranite   = solid("far_granite",   [0.35, 0.35, 0.40], 0.05, 10);
-    this.mGraniteHi = solid("far_granite_h", [0.51, 0.48, 0.47], 0.05, 10);
-    this.mSnow      = solid("far_snow",      [0.95, 0.97, 1.00], 0.08, 16);
-    this.mSoilWall  = mtlMgr.register("far_soil_wall", {
+    this.chunkCache = new Map(); // chunkIx -> slotIdx
+    this._hpadBuf = new Float32Array(this.hPadW * this.hPadH);
+    this._hnormBuf = new Float32Array(this.hGridW * this.hGridH * 3);
+    this._rgbTmp = [0, 0, 0];
+    this.slots = new Array(this.maxSlots);
+    for (let i = 0; i < this.maxSlots; i++) {
+      const mtlId = mtlMgr.register("far_landscape_slot_" + String(i).padStart(2, "0"), {
+        ambient: [0.5, 0.5, 0.5], diffuse: [1.0, 1.0, 1.0], specular: [0.04, 0.04, 0.04], specular_exp: 8.0, tex_id: 19 + i, alpha: 1.0
+      });
+      this.slots[i] = {
+        occupied: false,
+        chunkIx: 0,
+        lastUsed: 0,
+        version: 0,
+        materialId: mtlId,
+        pixels: new Uint8Array(this.texW * this.texH * 4),
+        tris: []
+      };
+    }
+    this.mSoilWall = mtlMgr.register("far_soil_wall", {
       ambient: [0.5, 0.5, 0.5], diffuse: [0.52, 0.52, 0.52], specular: [0.02, 0.02, 0.02], specular_exp: 6.0, tex_id: 0, alpha: 1.0
     });
-    this.zs = [this.slabBackZ, this.slabBackZ - 2.0, -14.0, this.groundFarZ];
-    const tRows = 28;
-    for (let r = 1; r <= tRows; r++) {
-      const tv = r / tRows;
+    this.zs = [
+      this.slabBackZ,
+      this.slabBackZ - 2.0,
+      mixNum(this.slabBackZ - 2.0, this.groundFarZ, 0.36),
+      this.groundFarZ
+    ];
+    for (let r = 1; r <= this.terrainRows; r++) {
+      const tv = r / this.terrainRows;
       this.zs.push(this.groundFarZ + (this.terrainFarZ - this.groundFarZ) * (0.35 * tv + 0.65 * tv * tv));
     }
-    for (let ix = -4; ix <= 3; ix++) this.ensureChunk(ix);
+    this.setSeed(worldSeed);
+  }
+  prewarm(ix0 = -5, ix1 = 4) {
+    for (let ix = ix0; ix <= ix1; ix++) this.ensureChunk(ix);
   }
   setSeed(worldSeed) {
-    const s = BigInt(worldSeed) ^ 0x81F33556F40E429Dn;
-    this.worldSeed = BigInt(worldSeed);
-    this.seedLo = Number(s & 0xFFFFFFFFn) >>> 0;
-    this.seedHi = Number((s >> 32n) & 0xFFFFFFFFn) >>> 0;
+    const ws = BigInt(worldSeed);
+    this.worldSeed = ws;
+    this.rawSeedLo = Number(ws & 0xFFFFFFFFn) >>> 0;
+    this.rawSeedHi = Number((ws >> 32n) & 0xFFFFFFFFn) >>> 0;
+    const eff = ws ^ 0x81F33556F40E429Dn;
+    this.seedLo = Number(eff & 0xFFFFFFFFn) >>> 0;
+    this.seedHi = Number((eff >> 32n) & 0xFFFFFFFFn) >>> 0;
     this.chunkCache.clear();
-  }
-  static hash2D(ix, iy, sLo, sHi, salt) {
-    const ixLo = (ix | 0) >>> 0;
-    const ixHi = (Math.floor(ix / 4294967296.0) | 0) >>> 0;
-    const iyLo = (iy | 0) >>> 0;
-    const iyHi = (Math.floor(iy / 4294967296.0) | 0) >>> 0;
-    let h = skyPcg32((ixLo ^ (salt >>> 0)) >>> 0);
-    h = skyPcg32((h ^ ixHi) >>> 0);
-    h = skyPcg32((h ^ ((iyLo + 0x9E3779B9) >>> 0)) >>> 0);
-    h = skyPcg32((h ^ iyHi) >>> 0);
-    h = skyPcg32((h ^ sLo) >>> 0);
-    h = skyPcg32((h ^ sHi) >>> 0);
-    return h / 4294967296.0;
-  }
-  static noise2D(x, y, sLo, sHi, salt) {
-    const ix = Math.floor(x), iy = Math.floor(y);
-    const fx = x - ix, fy = y - iy;
-    const ux = fx * fx * (3.0 - 2.0 * fx), uy = fy * fy * (3.0 - 2.0 * fy);
-    const a = FarLandscapeMesh.hash2D(ix, iy, sLo, sHi, salt);
-    const b = FarLandscapeMesh.hash2D(ix + 1, iy, sLo, sHi, salt);
-    const c = FarLandscapeMesh.hash2D(ix, iy + 1, sLo, sHi, salt);
-    const d = FarLandscapeMesh.hash2D(ix + 1, iy + 1, sLo, sHi, salt);
-    const ab = a + (b - a) * ux;
-    const cd = c + (d - c) * ux;
-    return ab + (cd - ab) * uy;
-  }
-  static fbm2D(x, y, sLo, sHi, salt, oct) {
-    let s = 0, a = 0.5, norm = 0;
-    for (let o = 0; o < oct; o++) {
-      s += a * FarLandscapeMesh.noise2D(x, y, sLo, sHi, (salt + o * 0x1003) >>> 0); norm += a;
-      x = x * 2.02 + 13.7; y = y * 2.02 + 7.3; a *= 0.5;
+    if (this.slots) {
+      for (let i = 0; i < this.slots.length; i++) {
+        this.slots[i].occupied = false;
+        this.slots[i].lastUsed = 0;
+        this.slots[i].tris = [];
+      }
     }
-    return s / norm;
-  }
-  static ridge2D(x, y, sLo, sHi, salt, oct) {
-    let s = 0, a = 0.5, norm = 0;
-    for (let o = 0; o < oct; o++) {
-      const r = 1.0 - Math.abs(FarLandscapeMesh.noise2D(x, y, sLo, sHi, (salt + o * 0x2017) >>> 0) * 2.0 - 1.0);
-      s += a * r * r; norm += a;
-      const nx = x * 1.95 - y * 0.45 + 11.3, ny = x * 0.45 + y * 1.95 + 5.7;
-      x = nx; y = ny; a *= 0.5;
-    }
-    return s / norm;
-  }
-  static gauss(dx, dz, rx, rz) {
-    const u = dx / rx, v = dz / rz;
-    const q = u * u + v * v;
-    if (q > 14.0) return 0.0;
-    return Math.exp(-q);
   }
   evalHeight(x, z) {
-    const sy = this.surfaceY, seaY = this.seaY0, sLo = this.seedLo, sHi = this.seedHi;
-    const dt = Math.max(this.groundFarZ - z, 0.0);
-    const ls = smoothStep(0.0, 55.0, dt);
-    if (ls <= 0.0) return sy;
-    const wx = x + 78.0 * (FarLandscapeMesh.fbm2D(x * 0.0024 + 3.1, z * 0.0024 + 7.4, sLo, sHi, 0x11, 2) - 0.5);
-    const wz = z + 78.0 * (FarLandscapeMesh.fbm2D(x * 0.0024 + 19.7, z * 0.0024 + 2.3, sLo, sHi, 0x29, 2) - 0.5);
-    const bayMacro = FarLandscapeMesh.fbm2D(wx * 0.0014 + 5.2, wz * 0.0012 + 1.7, sLo, sHi, 0x35, 2);
-    const coveRaw = FarLandscapeMesh.fbm2D(wx * 0.00095 + 91.3, wz * 0.00075 + 14.2, sLo, sHi, 0x3D, 2);
-    const coveInlet = smoothStep(0.68, 0.85, coveRaw);
-    const coastDet = FarLandscapeMesh.fbm2D(wx * 0.0038 + 13.0, wz * 0.0038 + 9.0, sLo, sHi, 0x43, 3);
-    const coastDist = 960.0 + (bayMacro - 0.5) * 420.0 - coveInlet * 540.0 + (coastDet - 0.5) * 180.0;
-    const cf = 1.0 - smoothStep(coastDist - 180.0, coastDist + 200.0, dt);
-    const bayOpen = Math.max(smoothStep(0.54, 0.26, bayMacro), coveInlet);
-    const plainSlope = smoothStep(Math.max(110.0, coastDist * 0.26), coastDist + 40.0, dt);
-    let baseH = sy + (seaY - 12.0 - sy) * plainSlope;
-    const beachBand = (1.0 - Math.abs(smoothStep(seaY - 2.0, seaY + 6.0, baseH) * 2.0 - 1.0)) * (0.4 + 0.6 * bayOpen);
-    baseH += beachBand * 1.8;
-    const regHill = FarLandscapeMesh.fbm2D(wx * 0.0019 + 41.0, wz * 0.0022 + 12.0, sLo, sHi, 0x51, 2);
-    const regPlat = FarLandscapeMesh.fbm2D(wx * 0.0021 + 73.0, wz * 0.0021 + 29.0, sLo, sHi, 0x57, 3);
-    const regMtn = FarLandscapeMesh.fbm2D(wx * 0.0015 + 17.0, wz * 0.0016 + 61.0, sLo, sHi, 0x5D, 2);
-    const hillN = FarLandscapeMesh.fbm2D(wx * 0.0068 + 11.0, wz * 0.0068 + 23.0, sLo, sHi, 0x61, 3);
-    const hillEnv = smoothStep(50.0, 220.0, dt) * cf * (1.0 - 0.55 * bayOpen);
-    const hills = (10.0 + 30.0 * smoothStep(0.28, 0.72, regHill)) * (hillN * hillN * 1.35) * hillEnv;
-    const pRaw = smoothStep(0.52, 0.74, regPlat) * smoothStep(110.0, 290.0, dt) * cf * (1.0 - 0.75 * bayOpen);
-    const pWall = smoothStep(0.14, 0.38, pRaw);
-    const pBench = smoothStep(0.66, 0.84, pRaw);
-    const plateau = (36.0 * pWall + 16.0 * pBench) * (0.90 + 0.10 * FarLandscapeMesh.fbm2D(wx * 0.014, wz * 0.014, sLo, sHi, 0x6B, 2));
-    const evalBelt = (cellW, presentP, zMin, zSpan, rx0, rxS, rz0, rzS, amp0, ampS, saltBase, spurP) => {
-      const bci = Math.floor(wx / cellW);
-      let acc = 0.0;
-      for (let dc = -2; dc <= 2; dc++) {
-        const ci = bci + dc;
-        if (FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 1) >= presentP) continue;
-        const hx = FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 2);
-        const hz = FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 3);
-        const hrx = FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 4);
-        const hrz = FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 5);
-        const hamp = FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 6);
-        const cx = (ci + 0.14 + 0.72 * hx) * cellW;
-        const cz = -(zMin + zSpan * hz);
-        const rx = rx0 + rxS * hrx;
-        const rz = rz0 + rzS * hrz;
-        const amp = amp0 + ampS * hamp;
-        acc += amp * FarLandscapeMesh.gauss(wx - cx, wz - cz, rx, rz);
-        if (FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 7) < spurP) {
-          const ang = FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 8) * 6.283185307179586;
-          const distS = 55.0 + 55.0 * FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 9);
-          const sdx = Math.cos(ang) * distS, sdz = Math.sin(ang) * distS * 0.75;
-          acc += (0.68 * amp) * FarLandscapeMesh.gauss(wx - (cx + sdx), wz - (cz + sdz), rx * 0.74, rz * 0.76);
-          if (FarLandscapeMesh.hash2D(ci, 0, sLo, sHi, saltBase + 10) < 0.55) {
-            acc += (0.50 * amp) * FarLandscapeMesh.gauss(wx - (cx - sdx * 0.9), wz - (cz - sdz * 0.8), rx * 0.68, rz * 0.72);
-          }
-        }
-      }
-      return acc;
-    };
-    const beltMid = evalBelt(250.0, 0.74, 340.0, 260.0, 46.0, 32.0, 105.0, 50.0, 0.36, 0.44, 0xA00, 0.55);
-    const beltFar = evalBelt(230.0, 0.84, 620.0, 380.0, 56.0, 40.0, 145.0, 70.0, 0.62, 0.48, 0xB00, 0.72);
-    const ridgeChain = FarLandscapeMesh.ridge2D(wx * 0.0028 + 5.0, wz * 0.0028 + 17.0, sLo, sHi, 0x83, 4);
-    const ridgeFine = FarLandscapeMesh.ridge2D(wx * 0.0115 + 31.0, wz * 0.0115 + 13.0, sLo, sHi, 0x97, 2);
-    const baySuppress = 1.0 - 0.76 * bayOpen;
-    const chainMask = smoothStep(0.46, 0.82, regMtn) * smoothStep(200.0, 540.0, dt) * baySuppress;
-    const pm = Math.min(1.25, (beltMid + beltFar) * (0.40 + 0.60 * baySuppress) + 0.55 * chainMask);
-    const alpine = 128.0 * (0.34 + 0.66 * ridgeChain) * Math.pow(pm, 1.10) * cf;
-    const detail = 11.0 * (ridgeFine - 0.42) * Math.min(1.0, pm) * cf;
-    const straitLow = (1.0 - Math.min(1.0, pm)) * bayOpen * smoothStep(160.0, 480.0, dt) * 10.0;
-    const rawH = baseH + hills + plateau + alpine + detail - straitLow;
-    const h = (seaY - 12.0) + (rawH - (seaY - 12.0)) * cf;
-    return sy + (h - sy) * ls;
+    return cppTerrainHeight(this.surfaceY, this.groundFarZ, this.seedLo, this.seedHi, x, z);
   }
-  pickBiomeMtl(cx, cy, cz, ny) {
-    const seaY = this.seaY0 - (cz * cz) / (2.0 * this.earthR);
-    if (cz > this.groundFarZ) {
-      if (cz > this.slabBackZ - 1.6) return this.mSoilEdge;
-      return FarLandscapeMesh.fbm2D(cx * 0.055, cz * 0.055, this.seedLo, this.seedHi, 0x301, 2) > 0.54 ? this.mMeadowAlt : this.mMeadow;
-    }
-    const rel = cy - this.surfaceY, altSea = cy - seaY, slope = 1.0 - clamp(ny, 0.0, 1.0);
-    if (altSea < 1.6) return this.mFoam;
-    if (altSea < 6.5) return slope < 0.24 ? this.mBeach : this.mShore;
-    const tn = FarLandscapeMesh.fbm2D(cx * 0.045, cz * 0.045 + 3.0, this.seedLo, this.seedHi, 0x401, 2);
-    const snowElev = rel + (tn - 0.5) * 18.0 + ny * 16.0 - slope * 38.0;
-    if (snowElev > 66.0 && rel > 46.0 && slope < 0.52) return this.mSnow;
-    if (rel > 18.0 && rel < 62.0 && slope < 0.16) return this.mSteppe;
-    if (rel > 10.0 && rel < 58.0 && slope > 0.34) return this.mCliff;
-    if (rel + (tn - 0.5) * 16.0 > 46.0 || slope > 0.46) return tn > 0.52 ? this.mGraniteHi : this.mGranite;
-    if (rel > 8.0 && slope < 0.52) return this.mForest;
-    return tn > 0.52 ? this.mMeadowAlt : this.mMeadow;
-  }
-  emitClipped(dst, a, b, c) {
+  emitClipped(dst, a, b, c, mtlId) {
     const src = [a, b, c];
     let cnt = 0;
     for (let i = 0; i < 3; i++) if (src[i].hs >= 0) cnt++;
@@ -3331,13 +3435,9 @@ class FarLandscapeMesh {
       const e2 = [p2.p[0] - p0.p[0], p2.p[1] - p0.p[1], p2.p[2] - p0.p[2]];
       const cr = v3Cross(e1, e2);
       if (Math.hypot(cr[0], cr[1], cr[2]) < 1e-6) return;
-      const v1 = cr[1] < 0 ? p2 : p1, v2 = cr[1] < 0 ? p1 : p2;
-      const cx = (p0.p[0] + v1.p[0] + v2.p[0]) / 3.0;
-      const cy = (p0.p[1] + v1.p[1] + v2.p[1]) / 3.0;
-      const cz = (p0.p[2] + v1.p[2] + v2.p[2]) / 3.0;
-      const ny = (p0.n[1] + v1.n[1] + v2.n[1]) / 3.0;
-      const mtl = this.pickBiomeMtl(cx, cy, cz, ny);
-      dst.push(new Triangle(p0.p, v1.p, v2.p, mtl).setNormals(p0.n, v1.n, v2.n));
+      const flip = cr[1] < 0;
+      const v1 = flip ? p2 : p1, v2 = flip ? p1 : p2;
+      dst.push(new Triangle(p0.p, v1.p, v2.p, mtlId, p0.uv, v1.uv, v2.uv).setNormals(p0.n, v1.n, v2.n));
     };
     if (cnt === 3) { emitTri(a, b, c); return; }
     const poly = [];
@@ -3351,6 +3451,7 @@ class FarLandscapeMesh {
         poly.push({
           p: [cur.p[0] + (nxt.p[0] - cur.p[0]) * t, cur.p[1] + (nxt.p[1] - cur.p[1]) * t, cur.p[2] + (nxt.p[2] - cur.p[2]) * t],
           n: v3SafeNorm([cur.n[0] + (nxt.n[0] - cur.n[0]) * t, cur.n[1] + (nxt.n[1] - cur.n[1]) * t, cur.n[2] + (nxt.n[2] - cur.n[2]) * t], [0, 1, 0]),
+          uv: [cur.uv[0] + (nxt.uv[0] - cur.uv[0]) * t, cur.uv[1] + (nxt.uv[1] - cur.uv[1]) * t],
           hs: 0.0
         });
       }
@@ -3358,39 +3459,118 @@ class FarLandscapeMesh {
     if (poly.length >= 3) emitTri(poly[0], poly[1], poly[2]);
     if (poly.length === 4) emitTri(poly[0], poly[2], poly[3]);
   }
-  ensureChunk(chunkIx) {
-    const cached = this.chunkCache.get(chunkIx);
-    if (cached) {
-      cached.lastUsed = this.frameCounter;
-      return cached;
-    }
-    if (this.chunkCache.size >= this.maxCachedChunks) {
-      let oldestKey = null, oldestUse = Infinity;
-      for (const [k, v] of this.chunkCache.entries()) {
-        if (v.lastUsed < oldestUse) { oldestUse = v.lastUsed; oldestKey = k; }
-      }
-      if (oldestKey !== null) this.chunkCache.delete(oldestKey);
-    }
-    const colsPerChunk = 10, cols = colsPerChunk + 1, rows = this.zs.length;
+  bakeChunk(chunkIx, slot) {
+    const sLo = this.seedLo, sHi = this.seedHi;
+    const rawLo = this.rawSeedLo, rawHi = this.rawSeedHi;
     const x0 = chunkIx * this.chunkWidth, x1 = (chunkIx + 1) * this.chunkWidth;
+    const zNear = this.slabBackZ, zFar = this.terrainFarZ;
+    const surfaceY = this.surfaceY, seaY0 = this.seaY0, groundFarZ = this.groundFarZ;
+    const hGridW = this.hGridW, hGridH = this.hGridH, hPadW = this.hPadW, hPadH = this.hPadH;
+    const hpad = this._hpadBuf;
+    const hnorm = this._hnormBuf;
+    const hxStep = this.chunkWidth / (hGridW - 1);
+    const hzStep = (zFar - zNear) / (hGridH - 1);
+    const inv2dx = 1.0 / (2.0 * hxStep);
+    const inv2dz = 1.0 / (2.0 * Math.abs(hzStep));
+    for (let gy = 0; gy < hPadH; gy++) {
+      const pz = zNear + (gy - 1) * hzStep;
+      const rowOff = gy * hPadW;
+      if (pz >= groundFarZ) {
+        for (let gx = 0; gx < hPadW; gx++) hpad[rowOff + gx] = surfaceY;
+      } else {
+        for (let gx = 0; gx < hPadW; gx++) {
+          hpad[rowOff + gx] = cppTerrainHeight(surfaceY, groundFarZ, sLo, sHi, x0 + (gx - 1) * hxStep, pz);
+        }
+      }
+    }
+    for (let j = 0; j < hGridH; j++) {
+      const gy = j + 1;
+      for (let i = 0; i < hGridW; i++) {
+        const gx = i + 1;
+        const hl = hpad[gy * hPadW + (gx - 1)];
+        const hr = hpad[gy * hPadW + (gx + 1)];
+        const hd = hpad[(gy + 1) * hPadW + gx];
+        const hu = hpad[(gy - 1) * hPadW + gx];
+        const nx = (hl - hr) * inv2dx, ny = 1.0, nz = (hd - hu) * inv2dz;
+        const invL = 1.0 / Math.max(Math.hypot(nx, ny, nz), 1e-12);
+        const o = (j * hGridW + i) * 3;
+        hnorm[o] = nx * invL; hnorm[o + 1] = ny * invL; hnorm[o + 2] = nz * invL;
+      }
+    }
+    const texW = this.texW, texH = this.texH;
+    const px = slot.pixels;
+    const rgb = this._rgbTmp;
+    for (let iy = 0; iy < texH; iy++) {
+      const v = iy / (texH - 1);
+      const z = zNear + (zFar - zNear) * v;
+      const seaY = cppCurvedSeaY(seaY0, z);
+      const fy = v * (hGridH - 1);
+      const j0 = Math.min(Math.floor(fy), hGridH - 2);
+      const ty = fy - j0;
+      const isShelfTex = z > groundFarZ;
+      for (let ix = 0; ix < texW; ix++) {
+        const u = ix / (texW - 1);
+        const x = x0 + (x1 - x0) * u;
+        if (isShelfTex) {
+          cppEvalShelfAlbedo(x, z, zNear, groundFarZ, rawLo, rawHi, rgb);
+        } else {
+          const fx = u * (hGridW - 1);
+          const i0 = Math.min(Math.floor(fx), hGridW - 2);
+          const tx = fx - i0;
+          const h00 = hpad[(j0 + 1) * hPadW + (i0 + 1)];
+          const h10 = hpad[(j0 + 1) * hPadW + (i0 + 2)];
+          const h01 = hpad[(j0 + 2) * hPadW + (i0 + 1)];
+          const h11 = hpad[(j0 + 2) * hPadW + (i0 + 2)];
+          const hc = (h00 + (h10 - h00) * tx) + ((h01 + (h11 - h01) * tx) - (h00 + (h10 - h00) * tx)) * ty;
+          const o00 = (j0 * hGridW + i0) * 3;
+          const o10 = o00 + 3;
+          const o01 = ((j0 + 1) * hGridW + i0) * 3;
+          const o11 = o01 + 3;
+          const nx0 = hnorm[o00] + (hnorm[o10] - hnorm[o00]) * tx;
+          const nx1 = hnorm[o01] + (hnorm[o11] - hnorm[o01]) * tx;
+          const ny0 = hnorm[o00 + 1] + (hnorm[o10 + 1] - hnorm[o00 + 1]) * tx;
+          const ny1 = hnorm[o01 + 1] + (hnorm[o11 + 1] - hnorm[o01 + 1]) * tx;
+          const nz0 = hnorm[o00 + 2] + (hnorm[o10 + 2] - hnorm[o00 + 2]) * tx;
+          const nz1 = hnorm[o01 + 2] + (hnorm[o11 + 2] - hnorm[o01 + 2]) * tx;
+          const rnx = nx0 + (nx1 - nx0) * ty;
+          const rny = ny0 + (ny1 - ny0) * ty;
+          const rnz = nz0 + (nz1 - nz0) * ty;
+          const invL = 1.0 / Math.max(Math.hypot(rnx, rny, rnz), 1e-12);
+          cppEvalTerrainBiomeAlbedo(x, z, hc, rnx * invL, rny * invL, rnz * invL, surfaceY, seaY, groundFarZ, rawLo, rawHi, rgb);
+        }
+        const dst = (iy * texW + ix) * 4;
+        px[dst]     = Math.round(clamp(rgb[0], 0.0, 1.0) * 255.0);
+        px[dst + 1] = Math.round(clamp(rgb[1], 0.0, 1.0) * 255.0);
+        px[dst + 2] = Math.round(clamp(rgb[2], 0.0, 1.0) * 255.0);
+        px[dst + 3] = 255;
+      }
+    }
+    const cols = this.colsPerChunk + 1, rows = this.zs.length;
     const grid = new Array(cols * rows);
     for (let rz = 0; rz < rows; rz++) {
-      const z = this.zs[rz], seaY = this.seaY0 - (z * z) / (2.0 * this.earthR), isShelf = rz <= 3;
+      const z = this.zs[rz];
+      const uvV = clamp((z - zNear) / (zFar - zNear), 0.0, 1.0);
+      const seaY = cppCurvedSeaY(seaY0, z);
+      const isShelf = rz <= this.shelfRows;
       for (let cx = 0; cx < cols; cx++) {
-        const x = (cx === colsPerChunk) ? x1 : (x0 + (x1 - x0) * (cx / colsPerChunk));
+        const uvU = cx / this.colsPerChunk;
+        const x = (cx === this.colsPerChunk) ? x1 : (x0 + (x1 - x0) * uvU);
         if (isShelf) {
-          grid[rz * cols + cx] = { p: [x, this.surfaceY, z], n: [0, 1, 0], hs: this.surfaceY - seaY };
+          grid[rz * cols + cx] = { p: [x, surfaceY, z], n: [0, 1, 0], uv: [uvU, uvV], hs: surfaceY - seaY };
         } else {
-          const h = this.evalHeight(x, z);
-          const epsX = 0.5 * (this.chunkWidth / colsPerChunk);
+          const epsX = 0.5 * (this.chunkWidth / this.colsPerChunk);
           const zPrev = this.zs[rz - 1];
           const zNext = (rz + 1 < rows) ? this.zs[rz + 1] : (z + (z - zPrev));
           const epsZ = Math.max(3.0, 0.25 * Math.abs(zPrev - zNext));
-          const hl = this.evalHeight(x - epsX, z), hr = this.evalHeight(x + epsX, z);
-          const hd = this.evalHeight(x, z - epsZ), hu = this.evalHeight(x, z + epsZ);
+          const h  = cppTerrainHeight(surfaceY, groundFarZ, sLo, sHi, x, z);
+          const hl = cppTerrainHeight(surfaceY, groundFarZ, sLo, sHi, x - epsX, z);
+          const hr = cppTerrainHeight(surfaceY, groundFarZ, sLo, sHi, x + epsX, z);
+          const hd = cppTerrainHeight(surfaceY, groundFarZ, sLo, sHi, x, z - epsZ);
+          const hu = cppTerrainHeight(surfaceY, groundFarZ, sLo, sHi, x, z + epsZ);
           grid[rz * cols + cx] = {
             p: [x, h, z],
             n: v3SafeNorm([(hl - hr) / (2.0 * epsX), 1.0, (hd - hu) / (2.0 * epsZ)], [0, 1, 0]),
+            uv: [uvU, uvV],
             hs: h - seaY
           };
         }
@@ -3398,16 +3578,42 @@ class FarLandscapeMesh {
     }
     const tris = [];
     for (let rz = 0; rz < rows - 1; rz++) {
-      for (let cx = 0; cx < colsPerChunk; cx++) {
+      for (let cx = 0; cx < this.colsPerChunk; cx++) {
         const v00 = grid[rz * cols + cx], v10 = grid[rz * cols + cx + 1];
         const v01 = grid[(rz + 1) * cols + cx], v11 = grid[(rz + 1) * cols + cx + 1];
-        this.emitClipped(tris, v00, v01, v11);
-        this.emitClipped(tris, v00, v11, v10);
+        this.emitClipped(tris, v00, v01, v11, slot.materialId);
+        this.emitClipped(tris, v00, v11, v10, slot.materialId);
       }
     }
-    const entry = { lastUsed: this.frameCounter, tris };
-    this.chunkCache.set(chunkIx, entry);
-    return entry;
+    slot.occupied = true;
+    slot.chunkIx = chunkIx;
+    slot.lastUsed = this.frameCounter;
+    slot.version++;
+    slot.tris = tris;
+  }
+  ensureChunk(chunkIx) {
+    const existingSlotIdx = this.chunkCache.get(chunkIx);
+    if (existingSlotIdx !== undefined) {
+      const slot = this.slots[existingSlotIdx];
+      slot.lastUsed = this.frameCounter;
+      return slot;
+    }
+    let target = -1;
+    for (let i = 0; i < this.slots.length; i++) {
+      if (!this.slots[i].occupied) { target = i; break; }
+    }
+    if (target < 0) {
+      target = 0;
+      let oldest = this.slots[0].lastUsed;
+      for (let i = 1; i < this.slots.length; i++) {
+        if (this.slots[i].lastUsed < oldest) { oldest = this.slots[i].lastUsed; target = i; }
+      }
+      this.chunkCache.delete(this.slots[target].chunkIx);
+    }
+    const slot = this.slots[target];
+    this.bakeChunk(chunkIx, slot);
+    this.chunkCache.set(chunkIx, target);
+    return slot;
   }
   emitVisible(dst, bounds, cam) {
     this.frameCounter++;
@@ -3416,22 +3622,29 @@ class FarLandscapeMesh {
     const ix0 = Math.floor((cam.position[0] - halfX) / this.chunkWidth);
     const ix1 = Math.floor((cam.position[0] + halfX) / this.chunkWidth);
     for (let ix = ix0; ix <= ix1; ix++) {
+      const si = this.chunkCache.get(ix);
+      if (si !== undefined) this.slots[si].lastUsed = this.frameCounter;
+    }
+    for (let ix = ix0; ix <= ix1; ix++) {
       const ts = this.ensureChunk(ix).tris;
       for (let k = 0; k < ts.length; k++) dst.push(ts[k]);
     }
     if (bounds.yMin < this.surfaceY) {
-      const wz = this.slabBackZ - 0.02, tile = 6.0;
+      const wz = this.slabBackZ - 0.02, tile = this.wallTileSize;
       const x0s = Math.floor((bounds.xMin - tile) / tile) * tile;
       const x1e = Math.ceil((bounds.xMax + tile) / tile) * tile;
       const y0s = Math.floor((bounds.yMin - tile) / tile) * tile;
       const yTop = this.surfaceY;
       for (let y0 = y0s; y0 < yTop - 1e-4; y0 += tile) {
         const y1 = Math.min(y0 + tile, yTop);
-        const vt = 1.0 - (y1 - y0) / tile;
+        const v0 = ((y0 / tile) - Math.floor(y0 / tile));
+        const vSpan = (y1 - y0) / tile;
+        const vBot = (1.0 - v0) * 3.0;
+        const vTop = (1.0 - (v0 + vSpan)) * 3.0;
         for (let x0 = x0s; x0 < x1e - 1e-4; x0 += tile) {
           const x1 = x0 + tile;
-          dst.push(new Triangle([x0, y0, wz], [x1, y0, wz], [x1, y1, wz], this.mSoilWall, [0, 1], [1, 1], [1, vt]).setNormals([0, 0, 1], [0, 0, 1], [0, 0, 1]));
-          dst.push(new Triangle([x0, y0, wz], [x1, y1, wz], [x0, y1, wz], this.mSoilWall, [0, 1], [1, vt], [0, vt]).setNormals([0, 0, 1], [0, 0, 1], [0, 0, 1]));
+          dst.push(new Triangle([x0, y0, wz], [x1, y0, wz], [x1, y1, wz], this.mSoilWall, [0, vBot], [3, vBot], [3, vTop]).setNormals([0, 0, 1], [0, 0, 1], [0, 0, 1]));
+          dst.push(new Triangle([x0, y0, wz], [x1, y1, wz], [x0, y1, wz], this.mSoilWall, [0, vBot], [3, vTop], [0, vTop]).setNormals([0, 0, 1], [0, 0, 1], [0, 0, 1]));
         }
       }
     }
@@ -3451,21 +3664,20 @@ class World {
     this.camera = new CameraController();
     this.sky = createSkyState();
     this.bvh = new BVHBuilder();
-    const sLo = Number(seed & 0xFFFFFFFFn) >>> 0;
-    const sHi = Number((seed >> 32n) & 0xFFFFFFFFn) >>> 0;
-    this.sky.seed = (skyPcg32((sLo ^ skyPcg32((sHi + 0x9E3779B9) >>> 0)) >>> 0) & 0x00FFFFFF) * (1024.0 / 16777216.0);
+    this.sky.seed = cppCloudSeedFromWorldSeed(seed);
     this.grid.registerMaterials(this.materials);
     this.pod.registerMaterials(this.materials);
     this.gravels.registerMaterials(this.materials);
     this.fumes.registerMaterials(this.materials);
     this.farLandscape = new FarLandscapeMesh(this.materials, -24.0, -2.5, -36.0, seed);
+    this.camera.snapToPod(this.pod.rb.position);
     this.props = [];
     this.chimneys = [];
     this.chimneyAccum = 0;
     this.triangles = [];
     this.lights = [];
-    this.width = 480;
-    this.height = 270;
+    this.width = 960;
+    this.height = 540;
     this.timeOfDay = 15.0;
     this.dayCyclePaused = false;
     this.dayCycleSpeed = 24.0 / 240.0;
@@ -3484,7 +3696,7 @@ class World {
     this.skyEvent = createSkyEventController();
     this.pod.resetPose([9.0, -21.0, 0.0]); // drillable Soil right beside MaintenancePlant
     this.camera.reset();
-    this.camera.position = [6.0, -14.0, 42.0];
+    this.camera.snapToPod(this.pod.rb.position);
   }
   setTimeOfDay(hours) {
     this.timeOfDay = ((hours % 24) + 24) % 24;
@@ -3555,7 +3767,7 @@ class World {
       remaining -= dt;
     }
     if (this.chimneys.length > 0) {
-      this.chimneyAccum += clampedDt * 5.0;
+      this.chimneyAccum += clampedDt * 6.0;
       while (this.chimneyAccum >= 1.0) {
         this.chimneyAccum -= 1.0;
         const m = this.chimneys[this.rng.nextU32() % this.chimneys.length];
@@ -3623,9 +3835,10 @@ uniform sampler2D u_tri_geom;
 uniform sampler2D u_tri_attr;
 uniform sampler2D u_materials;
 uniform sampler2D u_tex_blocks;   // 200x200 (4x4 grid of 50x50 block PNGs)
-uniform sampler2D u_tex_pod_pos;  // 256x256 pod side (+Z) livery
-uniform sampler2D u_tex_pod_neg;  // 256x256 pod side (-Z) livery
-uniform sampler2D u_tex_pod_roof; // 256x256 pod arch roof livery
+uniform sampler2D u_tex_pod_pos;  // 256x256 pod side (+Z) livery (bilinear)
+uniform sampler2D u_tex_pod_neg;  // 256x256 pod side (-Z) livery (bilinear)
+uniform sampler2D u_tex_pod_roof; // 256x256 pod arch roof livery (bilinear)
+uniform sampler2D u_tex_terrain;  // 576x768 (6x3 atlas of 96x256 terrain biome textures, bilinear)
 uniform vec2  u_dims;
 uniform vec3  u_eye;
 uniform vec3  u_view;
@@ -3664,431 +3877,7 @@ vec3 SafeInvDir(vec3 d) {
     abs(d.z) < 1e-8 ? (d.z >= 0.0 ? 1e8 : -1e8) : 1.0 / d.z
   );
 }
-uint SkyPcg(uint v) {
-  uint state = v * 747796405u + 2891336453u;
-  uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-  return (word >> 22u) ^ word;
-}
-float SkyHash1(int i) { return float(SkyPcg(uint(i))) * (1.0 / 4294967296.0); }
-float SkyHash2(int x, int y) { return float(SkyPcg(uint(x) ^ SkyPcg(uint(y) + 0x9E3779B9u))) * (1.0 / 4294967296.0); }
-float SkyHash3(int x, int y, int z) { return float(SkyPcg(uint(x) ^ SkyPcg(uint(y) ^ SkyPcg(uint(z))))) * (1.0 / 4294967296.0); }
-float SkyNoise1(float x) {
-  float i = floor(x), f = x - i;
-  float u = f * f * (3.0 - 2.0 * f);
-  int ii = int(i);
-  return mix(SkyHash1(ii), SkyHash1(ii + 1), u);
-}
-float SkyNoise2(float x, float y) {
-  float ix = floor(x), iy = floor(y), fx = x - ix, fy = y - iy;
-  float ux = fx * fx * (3.0 - 2.0 * fx);
-  float uy = fy * fy * (3.0 - 2.0 * fy);
-  int xi = int(ix), yi = int(iy);
-  return mix(mix(SkyHash2(xi, yi), SkyHash2(xi + 1, yi), ux),
-             mix(SkyHash2(xi, yi + 1), SkyHash2(xi + 1, yi + 1), ux), uy);
-}
-float SkyFbm1(float x, int oct) {
-  float s = 0.0, a = 0.5, norm = 0.0;
-  for (int o = 0; o < 5; o++) {
-    if (o >= oct) break;
-    s += a * SkyNoise1(x); norm += a; x = x * 2.03 + 17.1; a *= 0.5;
-  }
-  return s / norm;
-}
-float SkyRidge1(float x, int oct) {
-  float s = 0.0, a = 0.5, norm = 0.0;
-  for (int o = 0; o < 5; o++) {
-    if (o >= oct) break;
-    float r = 1.0 - abs(SkyNoise1(x) * 2.0 - 1.0);
-    s += a * r * r; norm += a; x = x * 2.07 + 31.7; a *= 0.5;
-  }
-  return s / norm;
-}
-float SkyFbm2(float x, float y, int oct) {
-  float s = 0.0, a = 0.5, norm = 0.0;
-  for (int o = 0; o < 5; o++) {
-    if (o >= oct) break;
-    s += a * SkyNoise2(x, y); norm += a;
-    x = x * 2.02 + 13.7; y = y * 2.02 + 7.3; a *= 0.5;
-  }
-  return s / norm;
-}
-float SkyRidge2(float x, float y, int oct) {
-  float s = 0.0, a = 0.5, norm = 0.0;
-  for (int o = 0; o < 4; o++) {
-    if (o >= oct) break;
-    float r = 1.0 - abs(SkyNoise2(x, y) * 2.0 - 1.0);
-    s += a * r * r; norm += a;
-    float nx = x * 1.95 - y * 0.45 + 11.3;
-    float ny = x * 0.45 + y * 1.95 + 5.7;
-    x = nx; y = ny; a *= 0.5;
-  }
-  return s / norm;
-}
-float SkySurfaceFactor(vec3 p) {
-  if (p.z < u_sky_geom.y - 0.5) return 1.0;
-  return smoothstep(u_sky_geom.x - 9.0, u_sky_geom.x + 0.5, p.y);
-}
-vec3 SkyAmbientScale(vec3 p) {
-  if (u_sky_enabled == 0) return vec3(1.0);
-  return mix(vec3(1.0), u_sky_ambient, SkySurfaceFactor(p));
-}
-bool SkySunReaches(vec3 p) {
-  if (u_sky_enabled == 0) return false;
-  if (p.z < u_sky_geom.y - 0.5) return true;
-  return p.y >= u_sky_geom.x - 0.35;
-}
-vec3 SampleBlockTile(int tileId, vec2 uv) {
-  int tx = tileId & 3;
-  int ty = tileId >> 2;
-  vec2 inner = clamp(uv, vec2(0.01), vec2(0.99));
-  return texture(u_tex_blocks, (vec2(float(tx), float(ty)) + inner) * 0.25).rgb;
-}
-vec3 SkyApplyAerialHaze(vec3 col, float dist) {
-  return mix(col, u_sky_horizon, 1.0 - exp(-dist * 0.00072));
-}
-const float SKY_SEA_LEVEL_OFFSET = -4.0;
-const float SKY_TERRAIN_FAR_Z    = -1550.0;
-const float SKY_OCEAN_CYL_RADIUS = 6371000.0;
-const float SKY_SUN_SCALE_TO_GPU = 100.0 / 7177528027.0;
-bool SkyIntersectCurvedOcean(vec3 o, vec3 d, float maxT, out float outT, out bool outCurved) {
-  outT = maxT; outCurved = false;
-  float seaY = u_sky_geom.x + SKY_SEA_LEVEL_OFFSET, R = SKY_OCEAN_CYL_RADIUS, h = o.y - seaY;
-  float a = d.y * d.y + d.z * d.z;
-  if (a <= 1e-10) return false;
-  float b = R * d.y + (h * d.y + o.z * d.z);
-  float c = o.z * o.z + 2.0 * R * h + h * h;
-  float disc = b * b - a * c;
-  if (disc < 0.0) return false;
-  float sq = sqrt(disc), t0 = (-b - sq) / a, t1 = (-b + sq) / a;
-  if (t0 > 1e-3 && t0 < maxT && (o.z + d.z * t0) <= u_sky_geom.z) { outT = t0; outCurved = true; return true; }
-  if (t1 > 1e-3 && t1 < maxT && (o.z + d.z * t1) <= u_sky_geom.z) { outT = t1; outCurved = true; return true; }
-  return false;
-}
-vec3 SkyShadeCurvedOcean(vec3 d, vec3 p, float dist, bool curved) {
-  float seaY = u_sky_geom.x + SKY_SEA_LEVEL_OFFSET, R = SKY_OCEAN_CYL_RADIUS, invR = 1.0 / R;
-  float nyR = 1.0 + (p.y - seaY) * invR, nzR = p.z * invR;
-  vec3 raw = vec3(0.0, nyR, nzR);
-  vec3 n = length(raw) > 1e-6 ? normalize(raw) : vec3(0.0, 1.0, 0.0);
-  float arcS = -R * atan(-nzR, nyR);
-  vec3 tArc = vec3(0.0, n.z, -n.y);
-  float wf = exp(-dist * 0.00022) * smoothstep(0.012, 0.14, abs(dot(d, n))), dr = u_sky_params.y * 1.15;
-  float w0 = SkyNoise2(p.x * 0.042 + dr * 0.18, arcS * 0.062 - dr * 0.34);
-  float wx = SkyNoise2((p.x + 2.5) * 0.042 + dr * 0.18, arcS * 0.062 - dr * 0.34);
-  float wz = SkyNoise2(p.x * 0.042 + dr * 0.18, (arcS + 2.5) * 0.062 - dr * 0.34);
-  vec3 nw = normalize(n - vec3((wx - w0) * 0.42 * wf, 0.0, 0.0) - tArc * ((wz - w0) * 0.56 * wf));
-  vec3 v = -d;
-  float fr = 0.04 + 0.96 * pow(1.0 - max(dot(nw, v), 0.0), 4.2);
-  vec3 body = mix(vec3(0.03, 0.14, 0.29), vec3(0.06, 0.26, 0.44), 0.35 + 0.65 * w0);
-  vec3 refl = d - nw * (2.0 * dot(d, nw));
-  vec3 skyRefl = mix(u_sky_horizon, u_sky_zenith, smoothstep(0.0, 1.0, pow(max(refl.y, 0.0), 0.55)));
-  vec3 lSun = length(u_sky_sun_sphere.xyz) > 1e-6 ? normalize(u_sky_sun_sphere.xyz) : u_sky_sun_dir;
-  float sv = smoothstep(-0.14, 0.03, lSun.y + 0.05) * (1.0 - u_sky_params.x * 0.92);
-  float sh = max(dot(nw, normalize(lSun + v)), 0.0);
-  vec3 sGlint = u_sky_sun_tint * (sv * (pow(sh, 110.0) * 2.15 + pow(sh, 16.0) * 0.34));
-  float ms = pow(max(dot(nw, normalize(u_sky_moon_dir + v)), 0.0), 64.0) * u_sky_params.x * smoothstep(-0.04, 0.05, u_sky_moon_dir.y);
-  vec3 litBody = body * (u_sky_ambient * 0.85 + u_sky_sun_color * (0.45 * max(dot(nw, u_sky_sun_dir), 0.0)) + u_sky_moon_color * 0.8);
-  vec3 col = mix(litBody, skyRefl, clamp(fr * 0.88 + 0.14, 0.0, 1.0)) + sGlint + vec3(0.55, 0.68, 0.96) * (ms * 0.55);
-  return mix(col, u_sky_horizon, (1.0 - exp(-min(dist, 45000.0) * 0.000095)) * 0.65);
-}
-float SkyCuteSdEllipse(float px, float py, float rx, float ry) {
-  float nx = px / rx, ny = py / ry;
-  return (sqrt(nx * nx + ny * ny) - 1.0) * min(rx, ry);
-}
-float SkyCuteSdSegment(float px, float py, float ax, float ay, float bx, float by) {
-  float pax = px - ax, pay = py - ay, bax = bx - ax, bay = by - ay;
-  float h = clamp((pax * bax + pay * bay) / max(bax * bax + bay * bay, 1e-8), 0.0, 1.0);
-  return sqrt((pax - bax * h) * (pax - bax * h) + (pay - bay * h) * (pay - bay * h));
-}
-float SkyCuteSdParabolaArc(float px, float py, float hw, float k) {
-  float cx = clamp(px, -hw, hw), cy = k * cx * cx, dx = px - cx, dy = py - cy;
-  if (abs(px) <= hw) { float sl = 2.0 * k * cx; return abs(dy) / sqrt(1.0 + sl * sl); }
-  return sqrt(dx * dx + dy * dy);
-}
-void SkyEvalCuteSun(vec3 o, vec3 d, inout vec3 col, out float sunMask) {
-  sunMask = 0.0;
-  float R = u_sky_sun_sphere.w;
-  if (R <= 1.0) return;
-  vec3 oGpu = (o - vec3(0.0, u_sky_geom.x + SKY_SEA_LEVEL_OFFSET, 0.0)) * SKY_SUN_SCALE_TO_GPU;
-  vec3 C = u_sky_sun_sphere.xyz;
-  vec3 oc = oGpu - C;
-  float b = dot(oc, d);
-  if (-b <= 0.0) return;
-  vec3 ocCrossD = cross(oc, d);
-  float rho = length(ocCrossD) / R;
-  if (rho > 3.6) return;
-  vec3 q = cross(d, ocCrossD);
-  float yaw = u_sky_sun_pose.x, pitch = u_sky_sun_pose.y, roll = u_sky_sun_pose.z, animT = u_sky_sun_pose.w;
-  float gazeX = u_sky_sun_eyes.x, gazeY = u_sky_sun_eyes.y, blinkL = u_sky_sun_eyes.z, blinkR = u_sky_sun_eyes.w;
-  float mSmile = u_sky_sun_face.x, mO = u_sky_sun_face.y, browA = u_sky_sun_face.z, blushP = u_sky_sun_face.w;
-  vec3 haloTint = mix(vec3(1.0, 0.86, 0.42), u_sky_sun_tint, 0.5);
-  float haloFade = smoothstep(3.6, 1.25, rho);
-  col += haloTint * ((exp(-max(rho - 0.85, 0.0) * 1.75) * 0.46 + exp(-max(rho - 0.95, 0.0) * 0.80) * 0.15) * haloFade);
-  float cyw = cos(yaw), syw = sin(yaw), cpt = cos(pitch), spt = sin(pitch), crl = cos(roll), srl = sin(roll);
-  vec3 r1 = vec3(cyw, 0.0, -syw);
-  vec3 fFwd = vec3(syw * cpt, spt, cyw * cpt);
-  vec3 u1 = vec3(-syw * spt, cpt, -cyw * spt);
-  vec3 fRight = r1 * crl + u1 * srl, fUp = u1 * crl - r1 * srl;
-  if (rho < 1.55) {
-    float ph = atan(dot(q, fUp), dot(q, fRight)) + animT * 0.16;
-    float pet = pow(0.5 + 0.5 * cos(ph * 12.0), 1.6);
-    float breath = 1.0 + 0.045 * sin(animT * 2.4 + ph * 3.0) + 0.08 * blushP;
-    float rOut = 1.02 + (0.28 * pet + 0.04) * breath;
-    float pm = smoothstep(rOut + 0.045, rOut - 0.025, rho) * smoothstep(0.88, 1.01, rho);
-    if (pm > 0.001) {
-      float tt = clamp((rho - 0.96) / max(rOut - 0.96, 0.05), 0.0, 1.0);
-      vec3 pc = mix(mix(vec3(1.0, 0.72, 0.24), u_sky_sun_tint, 0.35),
-                    mix(vec3(1.0, 0.95, 0.55), u_sky_sun_tint, 0.25), tt) * (1.02 + 0.12 * pet);
-      col = mix(col, pc, pm * 0.92);
-      sunMask = max(sunMask, pm * 0.62);
-    }
-  }
-  if (rho < 1.0) {
-    float dzN = sqrt(max(1.0 - rho * rho, 0.0));
-    vec3 N = q / R - d * dzN;
-    {
-      float ndv = max(dot(N, -d), 0.0);
-      vec3 kr = fFwd * 0.75 + fUp * 0.48 - fRight * 0.42;
-      float kl = length(kr);
-      float ndl = max(dot(N, kl > 1e-6 ? kr / kl : fFwd), 0.0);
-      float gran = 0.97 + 0.03 * SkyFbm2(N.x * 7.5 + animT * 0.08, N.y * 7.5 - animT * 0.06, 2);
-      vec3 sc = mix(mix(vec3(1.0, 0.62, 0.20), u_sky_sun_tint, 0.25),
-                    mix(vec3(1.0, 0.85, 0.32), u_sky_sun_tint, 0.25), smoothstep(0.05, 0.58, ndv));
-      sc = mix(sc, mix(vec3(1.0, 0.97, 0.68), u_sky_sun_tint, 0.18), smoothstep(0.42, 0.96, ndl) * 0.72) * gran;
-      sc += vec3(1.0, 0.93, 0.65) * (pow(1.0 - ndv, 3.0) * 0.42);
-      if (dot(N, fFwd) > 0.0) {
-        float fx = dot(N, fRight), fy = dot(N, fUp);
-        const float aa = 0.020;
-        vec3 ink = vec3(0.24, 0.11, 0.05), cheekC = vec3(1.0, 0.44, 0.36);
-        vec3 mouthIn = vec3(0.56, 0.17, 0.12), tongueC = vec3(1.0, 0.52, 0.52), shineC = vec3(1.0, 1.0, 0.96);
-        float chM = smoothstep(0.065, -0.04, min(SkyCuteSdEllipse(fx + 0.42, fy + 0.07, 0.155, 0.095),
-                                                 SkyCuteSdEllipse(fx - 0.42, fy + 0.07, 0.155, 0.095)));
-        sc = mix(sc, cheekC, chM * (0.48 + 0.34 * blushP));
-        float gx = gazeX * 0.055, gy = gazeY * 0.045;
-        for (int side = 0; side < 2; side++) {
-          float ex = side == 0 ? -0.25 : 0.25;
-          float bv = side == 0 ? blinkL : blinkR;
-          float hw = clamp(-bv, 0.0, 1.0), ww = clamp(bv - 1.0, 0.0, 1.0), sq = clamp(bv, 0.0, 1.0);
-          if (hw > 0.01) {
-            float ad = SkyCuteSdParabolaArc(fx - ex, fy - 0.145, 0.105, -6.5) - 0.026;
-            sc = mix(sc, ink, smoothstep(aa, -aa, ad) * hw);
-          }
-          if (ww > 0.01) {
-            float sg = side == 0 ? 1.0 : -1.0;
-            float wd = min(SkyCuteSdSegment(fx, fy, ex - sg * 0.075, 0.155, ex + sg * 0.055, 0.10),
-                           SkyCuteSdSegment(fx, fy, ex + sg * 0.055, 0.10, ex - sg * 0.075, 0.045)) - 0.022;
-            sc = mix(sc, ink, smoothstep(aa, -aa, wd) * ww);
-          }
-          float ow = (1.0 - hw) * (1.0 - ww);
-          if (ow > 0.01) {
-            float ox = fx - (ex + gx), oy = fy - (0.10 + gy);
-            float em = smoothstep(aa, -aa, SkyCuteSdEllipse(ox, oy, 0.095, mix(0.112, 0.018, sq)));
-            sc = mix(sc, ink, em * ow);
-            if (sq < 0.55) {
-              float sm = max(smoothstep(0.012, -0.008, SkyCuteSdEllipse(ox + 0.032, oy - 0.042, 0.033, 0.036)),
-                             smoothstep(0.010, -0.006, SkyCuteSdEllipse(ox - 0.034, oy + 0.038, 0.016, 0.016)));
-              sc = mix(sc, shineC, sm * em * (1.0 - smoothstep(0.15, 0.55, sq)) * ow);
-            }
-          }
-        }
-        for (int side = 0; side < 2; side++) {
-          float bxC = side == 0 ? -0.25 : 0.25;
-          float byC = side == 0 ? (0.265 + max(-browA, 0.0) * 0.055 - max(browA, 0.0) * 0.015) : (0.265 + abs(browA) * 0.065);
-          float tl = side == 0 ? (0.14 * max(browA, 0.0)) : (-0.10 * browA);
-          float lbx = fx - bxC;
-          float bd = SkyCuteSdParabolaArc(lbx, fy - (byC + 0.018) - tl * lbx, 0.082, -2.6) - 0.015;
-          sc = mix(sc, ink, smoothstep(0.016, -0.014, bd) * 0.78);
-        }
-        float sw = 1.0 - smoothstep(0.06, 0.36, mO);
-        if (sw > 0.01) {
-          if (mSmile <= 0.06) {
-            sc = mix(sc, ink, smoothstep(aa, -aa, SkyCuteSdParabolaArc(fx, fy + 0.195, 0.155, 2.8) - 0.023) * sw);
-          } else {
-            float hmw = 0.165 + 0.025 * mSmile, u = fx / hmw;
-            float yt = -0.115 + 0.024 * u * u, yb = yt - mix(0.015, 0.170, mSmile) * max(0.0, 1.0 - u * u);
-            float ix = abs(u) <= 1.0 ? 1.0 : 0.0;
-            float isd = max(max(fy - yt, yb - fy), abs(fx) - hmw);
-            float ga = SkyCuteSdParabolaArc(fx, fy + 0.195, 0.155, 2.8) - 0.023;
-            float bo = smoothstep(0.06, 0.25, mSmile);
-            float om = smoothstep(0.020, -0.008, isd) * ix;
-            float fm = smoothstep(-0.004, -0.022, isd) * ix;
-            float tm = smoothstep(0.014, -0.012, SkyCuteSdEllipse(fx, fy + 0.255, 0.090, 0.056)) * fm;
-            sc = mix(sc, ink, smoothstep(aa, -aa, ga) * (1.0 - bo) * sw);
-            sc = mix(sc, ink, om * bo * sw);
-            sc = mix(sc, mouthIn, fm * bo * sw);
-            sc = mix(sc, tongueC, tm * bo * sw);
-          }
-        }
-        float ow = smoothstep(0.18, 0.52, mO);
-        if (ow > 0.01) {
-          float os = mix(0.74, 1.0, clamp((mO - 0.35) / 0.65, 0.0, 1.0));
-          float od = SkyCuteSdEllipse(fx, fy + 0.175, 0.068 * os, 0.082 * os);
-          float fm = smoothstep(0.002, -0.016, od);
-          float tm = smoothstep(0.012, -0.010, SkyCuteSdEllipse(fx, fy + 0.175 + 0.045 * os, 0.044 * os, 0.032 * os)) * fm;
-          sc = mix(sc, ink, smoothstep(0.022, 0.002, od) * ow);
-          sc = mix(sc, mouthIn, fm * ow);
-          sc = mix(sc, tongueC, tm * ow);
-        }
-      }
-      float eaa = smoothstep(1.006, 0.992, rho);
-      col = mix(col, sc, eaa);
-      sunMask = max(sunMask, eaa);
-    }
-  }
-}
-void SkyEvalEvent(vec3 o, vec3 d, inout vec3 col) {
-  float u = u_sky_event_a.w;
-  int kind = int(u_sky_event_b.z + 0.5);
-  if (u <= 0.0 || kind <= 0 || d.z >= -1e-4) return;
-  float t = (u_sky_event_a.z - o.z) / d.z;
-  if (t <= 0.0) return;
-  float px = o.x + d.x * t, py = o.y + d.y * t;
-  float hx = u_sky_event_a.x, hy = u_sky_event_a.y;
-  float auxX = u_sky_event_b.x, auxY = u_sky_event_b.y, seed = u_sky_event_b.w;
-  float rx = px - hx, ry = py - hy;
-  if (kind == 1) {
-    float al = max(sqrt(auxX * auxX + auxY * auxY), 1e-6), ax = auxX / al, ay = auxY / al;
-    float along = rx * ax + ry * ay, across = -rx * ay + ry * ax;
-    if (along > 110.0 || along < -460.0 || abs(across) > 115.0) return;
-    float vis = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.88, 1.0, u));
-    if (along < -6.0) {
-      float back = -along - 6.0;
-      float pn = SkyNoise1(back * 0.045 + seed * 3.1) * 2.0 - 1.0, pw = SkyNoise1(back * 0.085 + seed * 7.3);
-      float hw = 5.5 + back * 0.055 + pw * 4.5;
-      float smoke = smoothstep(hw + 4.0, hw * 0.25, abs(across - pn * (1.8 + back * 0.015))) * exp(-back * 0.0045) * smoothstep(440.0, 240.0, back);
-      col = mix(col, mix(u_sky_cloud_color * 1.08, vec3(1.0, 0.80, 0.48), exp(-back * 0.032)), clamp(smoke * 0.90, 0.0, 1.0) * vis);
-    }
-    if (along >= -58.0 && along <= -4.0) {
-      float fl = smoothstep(-58.0, -16.0, along) * smoothstep(-4.0, -10.0, along);
-      float fw = exp(-abs(across) / (5.5 * (0.85 + 0.15 * sin(u * 140.0 + along * 0.5))));
-      float cr = exp(-abs(across) / 2.6) * smoothstep(-32.0, -10.0, along);
-      col += (vec3(1.0, 0.52, 0.12) * (fw * fl * 1.55) + vec3(1.0, 0.96, 0.72) * (cr * fl * 1.45)) * vis;
-    }
-    float hr = sqrt(along * along + across * across);
-    col += vec3(1.0, 0.78, 0.42) * (exp(-hr * 0.035) * smoothstep(100.0, 30.0, hr) * 0.35 * vis);
-    if (along >= -12.0 && along <= 22.0 && abs(across) <= 13.0) {
-      float bhw = along > 6.0 ? 5.2 * (1.0 - clamp((along - 6.0) / 15.0, 0.0, 1.0)) : 5.2;
-      float bm = smoothstep(bhw + 1.2, bhw - 0.8, abs(across)) * smoothstep(-12.0, -9.5, along) * smoothstep(22.0, 19.5, along);
-      float fhw = 5.0 + 7.5 * clamp((-along - 3.0) / 8.0, 0.0, 1.0);
-      float fm = (along >= -12.0 && along <= -2.0) ? smoothstep(fhw + 1.2, fhw - 0.8, abs(across)) * smoothstep(-12.0, -10.5, along) : 0.0;
-      col = mix(col, vec3(0.88, 0.22, 0.18), fm * vis);
-      col = mix(col, along > 6.0 ? vec3(0.92, 0.24, 0.20) : vec3(0.94, 0.95, 0.98) * (0.85 + 0.15 * (1.0 - abs(across) / 5.5)), bm * vis);
-    }
-    return;
-  }
-  if (kind == 2) {
-    if (u < 0.35) {
-      float au = u / 0.35, srx = px - (hx - auxX * (1.0 - au)), sry = py - (hy - auxY * (1.0 - au));
-      float al = max(sqrt(auxX * auxX + auxY * auxY), 1e-6), ax = auxX / al, ay = auxY / al;
-      float along = srx * ax + sry * ay, across = -srx * ay + sry * ax;
-      col += vec3(1.0, 0.90, 0.56) * (exp(-sqrt(srx * srx + sry * sry) * 0.11) * 1.6);
-      if (along < 0.0 && along > -130.0 && abs(across) < 10.0) col += vec3(1.0, 0.72, 0.32) * (exp(along * 0.022) * exp(-abs(across) / 2.8) * 0.95);
-      return;
-    }
-    float bu = clamp((u - 0.35) / 0.65, 0.0, 1.0), rdist = sqrt(rx * rx + ry * ry);
-    if (rdist > 205.0) return;
-    float fade = 1.0 - smoothstep(0.60, 1.0, bu);
-    col += vec3(1.0, 0.96, 0.80) * (exp(-bu * 8.5) * exp(-rdist * 0.032) * 1.85);
-    int pal = int(seed * 3.0) % 3;
-    vec3 ca = pal == 0 ? vec3(1.0, 0.86, 0.25) : (pal == 1 ? vec3(0.28, 0.92, 1.0) : vec3(1.0, 0.38, 0.56));
-    vec3 cb = pal == 0 ? vec3(1.0, 0.34, 0.26) : (pal == 1 ? vec3(1.0, 0.36, 0.88) : vec3(0.45, 1.0, 0.68));
-    float rad = 148.0 * pow(bu, 0.58), droop = 48.0 * bu * bu;
-    int sb = int(seed * 53.0);
-    vec3 acc = vec3(0.0);
-    for (int k = 0; k < 16; k++) {
-      float ang = (float(k) / 16.0) * 6.2831853 + (SkyHash1(sb + k * 7) - 0.5) * 0.16;
-      float spd = 0.72 + 0.42 * SkyHash1(sb + k * 13 + 3);
-      float dk = cos(ang), dyk = sin(ang);
-      float ex = dk * rad * spd, ey = dyk * rad * spd - droop * spd;
-      float tx = dk * rad * spd * 0.58, ty = dyk * rad * spd * 0.58 - droop * spd * 0.45;
-      float tw = 0.78 + 0.22 * sin(bu * 36.0 + float(k) * 2.3);
-      acc += (k % 2 == 0 ? ca : cb) * (exp(-sqrt((rx - ex) * (rx - ex) + (ry - ey) * (ry - ey)) * 0.14) * 1.35 * tw + exp(-SkyCuteSdSegment(rx, ry, tx, ty, ex, ey) * 0.22) * 0.52);
-    }
-    col += acc * fade;
-    return;
-  }
-  if (kind == 3) {
-    float al = max(sqrt(auxX * auxX + auxY * auxY), 1e-6), ax = auxX / al, ay = auxY / al;
-    float along = rx * ax + ry * ay, across = -rx * ay + ry * ax;
-    if (along > 120.0 || along < -380.0 || abs(across) > 120.0) return;
-    float vis = smoothstep(0.0, 0.10, u) * (1.0 - smoothstep(0.78, 1.0, u));
-    float hdist = sqrt(along * along + across * across);
-    float hfade = smoothstep(115.0, 28.0, hdist);
-    col += (vec3(0.88, 0.98, 1.0) * (exp(-hdist * 0.10) * 2.4) + vec3(1.0, 0.68, 0.25) * (exp(-hdist * 0.042) * 0.95)) * hfade * vis;
-    if (along < 4.0) {
-      float back = max(-along, 0.0), tap = max(1.0 - back / 360.0, 0.12);
-      float tfade = smoothstep(375.0, 240.0, back) * smoothstep(115.0, 40.0, abs(across));
-      float cr = exp(-abs(across) / (3.8 * tap)) * exp(-back * 0.0085);
-      float hl = exp(-abs(across) / (11.5 * tap)) * exp(-back * 0.011);
-      float em = smoothstep(0.65, 0.95, SkyNoise2(back * 0.09 + seed * 5.0, across * 0.18)) * exp(-abs(across) / (15.0 * tap)) * exp(-back * 0.009);
-      col += (mix(vec3(0.70, 0.94, 1.0), vec3(1.0, 0.54, 0.18), clamp(back / 190.0, 0.0, 1.0)) * (cr * 1.45 + hl * 0.55) + vec3(1.0, 0.85, 0.42) * (em * 0.75)) * tfade * vis;
-    }
-  }
-}
-vec3 SkyDomeColor(vec3 o, vec3 d) {
-  float upY = max(d.y, 0.0);
-  vec3 col = mix(u_sky_horizon, u_sky_zenith, smoothstep(0.0, 1.0, pow(upY, 0.46)));
-  col = mix(col, u_sky_horizon * 1.08, exp(-upY * 9.0) * 0.25);
-  float sd = max(dot(d, u_sky_sun_dir), 0.0);
-  float sv = smoothstep(-0.12, 0.05, u_sky_sun_dir.y);
-  col += u_sky_sun_tint * (sv * (0.20 * pow(sd, 3.5) + 0.30 * pow(sd, 32.0)));
-  float cuteSunMask = 0.0;
-  if (u_sky_sun_sphere.w > 1.0) SkyEvalCuteSun(o, d, col, cuteSunMask);
-  else col += u_sky_sun_tint * (sv * 5.5 * smoothstep(0.99945, 0.99972, sd));
-  SkyEvalEvent(o, d, col);
-  float night = u_sky_params.x;
-  if (night > 0.01 && d.y > 0.0) {
-    float ef = smoothstep(0.01, 0.14, d.y);
-    {
-      vec3 q = d * 115.0; ivec3 c = ivec3(floor(q));
-      float h = SkyHash3(c.x, c.y, c.z);
-      if (h > 0.978) {
-        vec3 j = vec3(c) + 0.5 + (vec3(SkyHash3(c.x + 7, c.y, c.z), SkyHash3(c.x, c.y + 13, c.z), SkyHash3(c.x, c.y, c.z + 29)) - 0.5) * 0.65;
-        float st = smoothstep(0.28, 0.03, length(q - j)) * (0.45 + 0.95 * (h - 0.978) / 0.022) * night * ef;
-        float th = SkyHash3(c.x + 41, c.y + 19, c.z + 3);
-        vec3 sc = th < 0.35 ? vec3(0.78, 0.88, 1.0) : (th < 0.72 ? vec3(0.96, 0.97, 1.0) : vec3(1.0, 0.90, 0.74));
-        col += sc * (st * 1.45);
-      }
-    }
-    {
-      vec3 q = d * 210.0; ivec3 c = ivec3(floor(q));
-      float h = SkyHash3(c.x + 101, c.y + 211, c.z + 307);
-      if (h > 0.986) {
-        vec3 j = vec3(c) + 0.5 + (vec3(SkyHash3(c.x + 17, c.y, c.z), SkyHash3(c.x, c.y + 23, c.z), SkyHash3(c.x, c.y, c.z + 37)) - 0.5) * 0.6;
-        float st = smoothstep(0.30, 0.04, length(q - j)) * ((h - 0.986) / 0.014) * night * ef;
-        col += vec3(0.80, 0.87, 1.0) * (st * 0.85);
-      }
-    }
-    float md = max(dot(d, u_sky_moon_dir), 0.0);
-    float mv = smoothstep(-0.04, 0.04, u_sky_moon_dir.y) * night;
-    float mot = 0.68 + 0.32 * SkyFbm2(d.x * 260.0 + 2.0, d.y * 260.0 + 5.0, 3);
-    col = mix(col, vec3(0.96, 0.94, 0.86) * (0.98 * mot), smoothstep(0.99942, 0.99962, md) * mv);
-    col += vec3(0.50, 0.64, 0.92) * (mv * (0.14 * pow(md, 260.0) + 0.06 * pow(md, 20.0)));
-  }
-  if (d.y > 0.015) {
-    float ih = 1.0 / (d.y + 0.16);
-    float cu = d.x * ih * 0.72 + u_sky_params.y * 0.008 + u_sky_params.z * 0.37;
-    float cv = d.z * ih * 0.72 + u_sky_params.z * 0.21;
-    float n = SkyFbm2(cu, cv, 5);
-    float ns = SkyFbm2(cu + u_sky_sun_dir.x * 0.09, cv + u_sky_sun_dir.z * 0.09, 4);
-    float dens = smoothstep(0.49, 0.72, n);
-    float cov = dens * smoothstep(0.015, 0.16, d.y) * 0.92 * mix(1.0, 0.32, cuteSunMask);
-    if (cov > 0.001) {
-      float lit = clamp(0.55 + (n - ns) * 3.4, 0.0, 1.0);
-      float sDot = sd;
-      if (u_sky_sun_sphere.w > 1.0) { float tl = length(u_sky_sun_sphere.xyz); if (tl > 1e-6) sDot = max(dot(d, u_sky_sun_sphere.xyz / tl), 0.0); }
-      float silver = pow(sDot, 10.0) * sv * (1.0 - dens * 0.55);
-      vec3 sh = mix(u_sky_zenith * 0.70 + u_sky_horizon * 0.30, u_sky_cloud_color * 0.58, 0.55);
-      vec3 cc = mix(sh, u_sky_cloud_color * 1.06, lit) + u_sky_sun_tint * (silver * 0.55);
-      col = mix(col, mix(u_sky_horizon, cc, smoothstep(0.02, 0.24, d.y)), cov);
-    }
-  }
-  return col;
-}
-vec3 SkyBackdrop(vec3 o, vec3 d) {
-  float oceanT = MISS_T; bool oceanCurved = false;
-  if (SkyIntersectCurvedOcean(o, d, MISS_T, oceanT, oceanCurved)) {
-    return SkyShadeCurvedOcean(d, o + d * oceanT, oceanT, oceanCurved);
-  }
+${CPP_GLSL_ES3_SKY_SRC}
   return SkyDomeColor(o, d);
 }
 float AABBIntersect(vec3 ro, vec3 invD, vec3 bmin, vec3 bmax, float curT) {
@@ -4251,11 +4040,28 @@ vec3 ShadeDirectional(vec3 pos, vec3 dir, vec3 n, vec3 gn, int skipObj, vec3 dif
   }
   return ret;
 }
+vec3 SampleBlockTile(int tileId, vec2 uv) {
+  int tx = tileId & 3;
+  int ty = tileId >> 2;
+  bool wrap = (uv.x < 0.0 || uv.x > 1.001 || uv.y < 0.0 || uv.y > 1.001);
+  vec2 wuv = wrap ? fract(uv) : uv;
+  vec2 inner = clamp(wuv, vec2(0.01), vec2(0.99));
+  return texture(u_tex_blocks, (vec2(float(tx), float(ty)) + inner) * 0.25).rgb;
+}
+vec3 SampleTerrainTile(int slot, vec2 uv) {
+  int col = slot % 6;
+  int row = slot / 6;
+  vec2 cuv = clamp(uv, 0.0, 1.0);
+  vec2 local = (vec2(0.5) + cuv * vec2(95.0, 255.0)) / vec2(96.0, 256.0);
+  vec2 auv = (vec2(float(col), float(row)) + local) / vec2(6.0, 3.0);
+  return texture(u_tex_terrain, auv).rgb;
+}
 vec3 SampleMaterialTex(int texId, vec2 uv) {
   if (texId < 16) return SampleBlockTile(texId, uv);
   if (texId == 16) return texture(u_tex_pod_pos, clamp(uv, 0.0, 1.0)).rgb;
   if (texId == 17) return texture(u_tex_pod_neg, clamp(uv, 0.0, 1.0)).rgb;
-  return texture(u_tex_pod_roof, clamp(uv, 0.0, 1.0)).rgb;
+  if (texId == 18) return texture(u_tex_pod_roof, clamp(uv, 0.0, 1.0)).rgb;
+  return SampleTerrainTile(texId - 19, uv);
 }
 vec3 ShadePhong(vec3 pos, vec3 dir, vec3 n, vec3 gn, int objId, vec2 bary, bool shadows, out float outAlpha) {
   int ab = objId * 5;
@@ -4271,7 +4077,7 @@ vec3 ShadePhong(vec3 pos, vec3 dir, vec3 n, vec3 gn, int objId, vec2 bary, bool 
   int texId = int(floor(m1.w + 0.5));
   if (texId >= 0) {
     vec2 tuv = a0.zw * bary.x + a1.xy * bary.y + a0.xy * (1.0 - bary.x - bary.y);
-    diff = SampleMaterialTex(texId, tuv);
+    diff = SampleMaterialTex(texId, tuv) * m1.xyz;
     amb = diff * 0.5;
   }
   float hemi = mix(0.76, 1.12, n.y * 0.5 + 0.5);
@@ -4363,10 +4169,12 @@ class WebGL2Renderer {
     this.texGeom = this.createDataTex();
     this.texAttr = this.createDataTex();
     this.texMtl = this.createDataTex();
-    this.texBlocks = this.createColorTex();
-    this.texPodPos = this.createColorTex();
-    this.texPodNeg = this.createColorTex();
-    this.texPodRoof = this.createColorTex();
+    this.texBlocks = this.createColorTex(false);
+    this.texPodPos = this.createColorTex(true);
+    this.texPodNeg = this.createColorTex(true);
+    this.texPodRoof = this.createColorTex(true);
+    this.texTerrain = this.createTerrainAtlasTex();
+    this.uploadedSlotVersion = new Int32Array(18);
     this.uploadedAtlasVer = -1;
     this.uploadedLiveryVer = -1;
     this.frameIndex = 0;
@@ -4377,6 +4185,7 @@ class WebGL2Renderer {
     this.u = {
       bvh: loc("u_bvh"), geom: loc("u_tri_geom"), attr: loc("u_tri_attr"), mtl: loc("u_materials"),
       blocks: loc("u_tex_blocks"), podPos: loc("u_tex_pod_pos"), podNeg: loc("u_tex_pod_neg"), podRoof: loc("u_tex_pod_roof"),
+      terrain: loc("u_tex_terrain"),
       dims: loc("u_dims"), eye: loc("u_eye"), view: loc("u_view"), up: loc("u_up"), fov: loc("u_fov"),
       lightCount: loc("u_light_count"), lights: loc("u_lights"),
       skyEnabled: loc("u_sky_enabled"), sunDir: loc("u_sky_sun_dir"), sunColor: loc("u_sky_sun_color"),
@@ -4418,14 +4227,25 @@ class WebGL2Renderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return t;
   }
-  createColorTex() {
+  createColorTex(linear = false) {
     const gl = this.gl, t = gl.createTexture();
+    const filter = linear ? gl.LINEAR : gl.NEAREST;
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128,128,128,255]));
+    return t;
+  }
+  createTerrainAtlasTex() {
+    const gl = this.gl, t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 96 * 6, 256 * 3, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     return t;
   }
   uploadRGBA32F(tex, arr, texelCount) {
@@ -4456,6 +4276,24 @@ class WebGL2Renderer {
       up(this.texPodNeg, liv.sideNeg);
       up(this.texPodRoof, liv.roof);
       this.uploadedLiveryVer = world.pod.liveryVersion;
+    }
+    const slots = world.farLandscape && world.farLandscape.slots;
+    if (slots) {
+      let boundTerrain = false;
+      for (let s = 0; s < slots.length; s++) {
+        const slot = slots[s];
+        if (slot.occupied && slot.version !== this.uploadedSlotVersion[s]) {
+          if (!boundTerrain) {
+            gl.bindTexture(gl.TEXTURE_2D, this.texTerrain);
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+            boundTerrain = true;
+          }
+          const ox = (s % 6) * 96;
+          const oy = Math.floor(s / 6) * 256;
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, ox, oy, 96, 256, gl.RGBA, gl.UNSIGNED_BYTE, slot.pixels);
+          this.uploadedSlotVersion[s] = slot.version;
+        }
+      }
     }
   }
   render(world) {
@@ -4490,6 +4328,7 @@ class WebGL2Renderer {
     bind(5, this.texPodPos,  this.u.podPos);
     bind(6, this.texPodNeg,  this.u.podNeg);
     bind(7, this.texPodRoof, this.u.podRoof);
+    bind(8, this.texTerrain, this.u.terrain);
     const cam = world.camera;
     gl.uniform2f(this.u.dims, world.width, world.height);
     gl.uniform3f(this.u.eye,  cam.position[0],  cam.position[1],  cam.position[2]);
@@ -4609,6 +4448,8 @@ struct Ray {
 @group(0) @binding(8) var u_tex_pod_roof: texture_2d<f32>;
 @group(0) @binding(9) var u_sampler: sampler;
 @group(0) @binding(10) var img_output: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(11) var u_linear_sampler: sampler;
+@group(0) @binding(12) var u_tex_terrain: texture_2d<f32>;
 const MISS_T: f32 = 1e30;
 fn safe_inv_dir(dir: vec3<f32>) -> vec3<f32> {
   return vec3<f32>(
@@ -4695,8 +4536,18 @@ fn sky_sun_reaches(p: vec3<f32>) -> bool {
 fn sample_block_tile(tile_id: i32, uv: vec2<f32>) -> vec3<f32> {
   let tx = f32(tile_id & 3);
   let ty = f32(tile_id >> 2);
-  let inner = clamp(uv, vec2<f32>(0.01), vec2<f32>(0.99));
+  let wrap = (uv.x < 0.0 || uv.x > 1.001 || uv.y < 0.0 || uv.y > 1.001);
+  let wuv = select(uv, fract(uv), wrap);
+  let inner = clamp(wuv, vec2<f32>(0.01), vec2<f32>(0.99));
   return textureSampleLevel(u_tex_blocks, u_sampler, (vec2<f32>(tx, ty) + inner) * 0.25, 0.0).rgb;
+}
+fn sample_terrain_tile(slot: i32, uv: vec2<f32>) -> vec3<f32> {
+  let col = f32(slot % 6);
+  let row = f32(slot / 6);
+  let cuv = clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0));
+  let local = (vec2<f32>(0.5) + cuv * vec2<f32>(95.0, 255.0)) / vec2<f32>(96.0, 256.0);
+  let auv = (vec2<f32>(col, row) + local) / vec2<f32>(6.0, 3.0);
+  return textureSampleLevel(u_tex_terrain, u_linear_sampler, auv, 0.0).rgb;
 }
 fn sky_apply_haze(col: vec3<f32>, dist: f32) -> vec3<f32> {
   return mix(col, u.horizon.xyz, 1.0 - exp(-dist * 0.00072));
@@ -5240,9 +5091,10 @@ fn shade_dir(pos: vec3<f32>, dir: vec3<f32>, n: vec3<f32>, gn: vec3<f32>, skip_o
 }
 fn sample_mtl_tex(tex_id: i32, uv: vec2<f32>) -> vec3<f32> {
   if (tex_id < 16) { return sample_block_tile(tex_id, uv); }
-  if (tex_id == 16) { return textureSampleLevel(u_tex_pod_pos, u_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb; }
-  if (tex_id == 17) { return textureSampleLevel(u_tex_pod_neg, u_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb; }
-  return textureSampleLevel(u_tex_pod_roof, u_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+  if (tex_id == 16) { return textureSampleLevel(u_tex_pod_pos, u_linear_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb; }
+  if (tex_id == 17) { return textureSampleLevel(u_tex_pod_neg, u_linear_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb; }
+  if (tex_id == 18) { return textureSampleLevel(u_tex_pod_roof, u_linear_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb; }
+  return sample_terrain_tile(tex_id - 19, uv);
 }
 fn shade_phong(r: Ray, attr: TriangleAttr, shadows: bool) -> vec3<f32> {
   let mtl = buf_mtl[u32(max(attr.material_id, 0))];
@@ -5250,7 +5102,7 @@ fn shade_phong(r: Ray, attr: TriangleAttr, shadows: bool) -> vec3<f32> {
   let tex_id = i32(floor(mtl.m1.w + 0.5));
   if (tex_id >= 0) {
     let tuv = attr.uv1 * r.uv.x + attr.uv2 * r.uv.y + attr.uv0 * (1.0 - r.uv.x - r.uv.y);
-    diff = sample_mtl_tex(tex_id, tuv);
+    diff = sample_mtl_tex(tex_id, tuv) * mtl.m1.xyz;
     amb = diff * 0.5;
   }
   let hemi = mix(0.76, 1.12, r.n.y * 0.5 + 0.5);
@@ -5362,10 +5214,13 @@ class WebGPURenderer {
     this.bufBVH = null; this.bufGeom = null; this.bufAttr = null; this.bufMtl = null;
     this.mtlBuf = new Float32Array(0);
     this.sampler = device.createSampler({ magFilter: "nearest", minFilter: "nearest", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
+    this.linearSampler = device.createSampler({ magFilter: "linear", minFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
     this.texBlocks = this.makeTex(world.atlas.size, world.atlas.size);
     this.texPodPos = this.makeTex(256, 256);
     this.texPodNeg = this.makeTex(256, 256);
     this.texPodRoof = this.makeTex(256, 256);
+    this.texTerrain = this.makeTex(96 * 6, 256 * 3);
+    this.uploadedSlotVersion = new Int32Array(18);
     this.uploadedAtlasVer = -1;
     this.uploadedLiveryVer = -1;
     this.frameIndex = 0;
@@ -5429,6 +5284,23 @@ class WebGPURenderer {
       this.device.queue.writeTexture({ texture: this.texPodRoof }, liv.roof,    { bytesPerRow: bpr }, [liv.size, liv.size]);
       this.uploadedLiveryVer = world.pod.liveryVersion;
     }
+    const slots = world.farLandscape && world.farLandscape.slots;
+    if (slots) {
+      for (let s = 0; s < slots.length; s++) {
+        const slot = slots[s];
+        if (slot.occupied && slot.version !== this.uploadedSlotVersion[s]) {
+          const ox = (s % 6) * 96;
+          const oy = Math.floor(s / 6) * 256;
+          this.device.queue.writeTexture(
+            { texture: this.texTerrain, origin: [ox, oy, 0] },
+            slot.pixels,
+            { bytesPerRow: 96 * 4, rowsPerImage: 256 },
+            [96, 256, 1]
+          );
+          this.uploadedSlotVersion[s] = slot.version;
+        }
+      }
+    }
   }
   ensureStorageBuf(prop, needed) {
     const cur = this[prop];
@@ -5470,7 +5342,9 @@ class WebGPURenderer {
         { binding: 7,  resource: this.texPodNeg.createView() },
         { binding: 8,  resource: this.texPodRoof.createView() },
         { binding: 9,  resource: this.sampler },
-        { binding: 10, resource: this.outTex.createView() }
+        { binding: 10, resource: this.outTex.createView() },
+        { binding: 11, resource: this.linearSampler },
+        { binding: 12, resource: this.texTerrain.createView() }
       ]
     });
     this.bindGroupDirty = false;
@@ -5553,6 +5427,7 @@ class WebGPURenderer {
       this.bufUniform?.destroy(); this.bufBVH?.destroy(); this.bufGeom?.destroy();
       this.bufAttr?.destroy(); this.bufMtl?.destroy();
       this.texBlocks?.destroy(); this.texPodPos?.destroy(); this.texPodNeg?.destroy(); this.texPodRoof?.destroy();
+      this.texTerrain?.destroy();
       this.outTex?.destroy(); this.device?.destroy();
     } catch (_) {}
   }
@@ -5766,18 +5641,24 @@ async function bootDiggingGame4(defaultAssetBases) {
     else document.exitFullscreen?.();
     stage.focus();
   });
-  let resScale = parseFloat(scaleSel.value) || 0.5;
+  let resScale = parseFloat(scaleSel.value) || 1.0;
   function updateResolution() {
     const rect = stage.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(160, Math.round(rect.width * dpr * resScale));
-    const h = Math.max(90,  Math.round(rect.height * dpr * resScale));
+    const isFs = !!document.fullscreenElement;
+    const dpr = Math.min(window.devicePixelRatio || 1, isFs ? 1.5 : 1.25);
+    let w = Math.max(160, Math.round(rect.width * dpr * resScale));
+    let h = Math.max(90,  Math.round(rect.height * dpr * resScale));
+    const maxW = isFs ? 1920 : 1280;
+    if (w > maxW) {
+      h = Math.max(90, Math.round(h * (maxW / w)));
+      w = maxW;
+    }
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w; canvas.height = h;
       world.width = w; world.height = h;
     }
   }
-  scaleSel.addEventListener("change", () => { resScale = parseFloat(scaleSel.value) || 0.5; updateResolution(); stage.focus(); });
+  scaleSel.addEventListener("change", () => { resScale = parseFloat(scaleSel.value) || 1.0; updateResolution(); stage.focus(); });
   window.addEventListener("resize", updateResolution);
   document.addEventListener("fullscreenchange", updateResolution);
   updateResolution();

@@ -79,6 +79,8 @@ struct Ray {
 @group(0) @binding(8) var u_tex_pod_roof: texture_2d<f32>;
 @group(0) @binding(9) var u_sampler: sampler;
 @group(0) @binding(10) var img_output: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(11) var u_linear_sampler: sampler;
+@group(0) @binding(12) var u_tex_terrain: texture_2d<f32>;
 
 const MISS_T: f32 = 1e30;
 
@@ -174,8 +176,19 @@ fn sky_sun_reaches(p: vec3<f32>) -> bool {
 fn sample_block_tile(tile_id: i32, uv: vec2<f32>) -> vec3<f32> {
   let tx = f32(tile_id & 3);
   let ty = f32(tile_id >> 2);
-  let inner = clamp(uv, vec2<f32>(0.01), vec2<f32>(0.99));
+  let wrap = (uv.x < 0.0 || uv.x > 1.001 || uv.y < 0.0 || uv.y > 1.001);
+  let wuv = select(uv, fract(uv), wrap);
+  let inner = clamp(wuv, vec2<f32>(0.01), vec2<f32>(0.99));
   return textureSampleLevel(u_tex_blocks, u_sampler, (vec2<f32>(tx, ty) + inner) * 0.25, 0.0).rgb;
+}
+
+fn sample_terrain_tile(slot: i32, uv: vec2<f32>) -> vec3<f32> {
+  let col = f32(slot % 6);
+  let row = f32(slot / 6);
+  let cuv = clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0));
+  let local = (vec2<f32>(0.5) + cuv * vec2<f32>(95.0, 255.0)) / vec2<f32>(96.0, 256.0);
+  let auv = (vec2<f32>(col, row) + local) / vec2<f32>(6.0, 3.0);
+  return textureSampleLevel(u_tex_terrain, u_linear_sampler, auv, 0.0).rgb;
 }
 
 fn sky_apply_haze(col: vec3<f32>, dist: f32) -> vec3<f32> {
@@ -745,9 +758,10 @@ fn shade_dir(pos: vec3<f32>, dir: vec3<f32>, n: vec3<f32>, gn: vec3<f32>, skip_o
 
 fn sample_mtl_tex(tex_id: i32, uv: vec2<f32>) -> vec3<f32> {
   if (tex_id < 16) { return sample_block_tile(tex_id, uv); }
-  if (tex_id == 16) { return textureSampleLevel(u_tex_pod_pos, u_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb; }
-  if (tex_id == 17) { return textureSampleLevel(u_tex_pod_neg, u_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb; }
-  return textureSampleLevel(u_tex_pod_roof, u_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+  if (tex_id == 16) { return textureSampleLevel(u_tex_pod_pos, u_linear_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb; }
+  if (tex_id == 17) { return textureSampleLevel(u_tex_pod_neg, u_linear_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb; }
+  if (tex_id == 18) { return textureSampleLevel(u_tex_pod_roof, u_linear_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb; }
+  return sample_terrain_tile(tex_id - 19, uv);
 }
 
 fn shade_phong(r: Ray, attr: TriangleAttr, shadows: bool) -> vec3<f32> {
@@ -756,7 +770,7 @@ fn shade_phong(r: Ray, attr: TriangleAttr, shadows: bool) -> vec3<f32> {
   let tex_id = i32(floor(mtl.m1.w + 0.5));
   if (tex_id >= 0) {
     let tuv = attr.uv1 * r.uv.x + attr.uv2 * r.uv.y + attr.uv0 * (1.0 - r.uv.x - r.uv.y);
-    diff = sample_mtl_tex(tex_id, tuv);
+    diff = sample_mtl_tex(tex_id, tuv) * mtl.m1.xyz;
     amb = diff * 0.5;
   }
   let hemi = mix(0.76, 1.12, r.n.y * 0.5 + 0.5);
@@ -880,10 +894,13 @@ class WebGPURenderer {
     this.bufBVH = null; this.bufGeom = null; this.bufAttr = null; this.bufMtl = null;
     this.mtlBuf = new Float32Array(0);
     this.sampler = device.createSampler({ magFilter: "nearest", minFilter: "nearest", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
+    this.linearSampler = device.createSampler({ magFilter: "linear", minFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
     this.texBlocks = this.makeTex(world.atlas.size, world.atlas.size);
     this.texPodPos = this.makeTex(256, 256);
     this.texPodNeg = this.makeTex(256, 256);
     this.texPodRoof = this.makeTex(256, 256);
+    this.texTerrain = this.makeTex(96 * 6, 256 * 3);
+    this.uploadedSlotVersion = new Int32Array(18);
     this.uploadedAtlasVer = -1;
     this.uploadedLiveryVer = -1;
     this.frameIndex = 0;
@@ -952,6 +969,23 @@ class WebGPURenderer {
       this.device.queue.writeTexture({ texture: this.texPodRoof }, liv.roof,    { bytesPerRow: bpr }, [liv.size, liv.size]);
       this.uploadedLiveryVer = world.pod.liveryVersion;
     }
+    const slots = world.farLandscape && world.farLandscape.slots;
+    if (slots) {
+      for (let s = 0; s < slots.length; s++) {
+        const slot = slots[s];
+        if (slot.occupied && slot.version !== this.uploadedSlotVersion[s]) {
+          const ox = (s % 6) * 96;
+          const oy = Math.floor(s / 6) * 256;
+          this.device.queue.writeTexture(
+            { texture: this.texTerrain, origin: [ox, oy, 0] },
+            slot.pixels,
+            { bytesPerRow: 96 * 4, rowsPerImage: 256 },
+            [96, 256, 1]
+          );
+          this.uploadedSlotVersion[s] = slot.version;
+        }
+      }
+    }
   }
 
   ensureStorageBuf(prop, needed) {
@@ -996,7 +1030,9 @@ class WebGPURenderer {
         { binding: 7,  resource: this.texPodNeg.createView() },
         { binding: 8,  resource: this.texPodRoof.createView() },
         { binding: 9,  resource: this.sampler },
-        { binding: 10, resource: this.outTex.createView() }
+        { binding: 10, resource: this.outTex.createView() },
+        { binding: 11, resource: this.linearSampler },
+        { binding: 12, resource: this.texTerrain.createView() }
       ]
     });
     this.bindGroupDirty = false;
@@ -1088,6 +1124,7 @@ class WebGPURenderer {
       this.bufUniform?.destroy(); this.bufBVH?.destroy(); this.bufGeom?.destroy();
       this.bufAttr?.destroy(); this.bufMtl?.destroy();
       this.texBlocks?.destroy(); this.texPodPos?.destroy(); this.texPodNeg?.destroy(); this.texPodRoof?.destroy();
+      this.texTerrain?.destroy();
       this.outTex?.destroy(); this.device?.destroy();
     } catch (_) {}
   }

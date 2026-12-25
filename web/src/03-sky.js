@@ -1,19 +1,7 @@
 // ============================================================================
-// Day / Night Cycle & Sky State (exact port of src/render/sky_model.cpp)
+// Day / Night Cycle & Sky State (constants, keys & orbit compiled from sky_model.{hpp,cpp})
 // ============================================================================
-const SKY_KEYS = [
-  { h: 0.0,  zenith: [0.014, 0.026, 0.072], horizon: [0.048, 0.076, 0.148], sun: [0.0,  0.0,  0.0],  tint: [0.0,  0.0,  0.0],  amb: [0.20, 0.24, 0.38], cloud: [0.09, 0.12, 0.20] },
-  { h: 4.6,  zenith: [0.014, 0.026, 0.072], horizon: [0.048, 0.076, 0.148], sun: [0.0,  0.0,  0.0],  tint: [0.0,  0.0,  0.0],  amb: [0.20, 0.24, 0.38], cloud: [0.09, 0.12, 0.20] },
-  { h: 5.5,  zenith: [0.08,  0.10,  0.26],  horizon: [0.55,  0.36,  0.44],  sun: [0.0,  0.0,  0.0],  tint: [0.65, 0.35, 0.32], amb: [0.32, 0.30, 0.42], cloud: [0.58, 0.42, 0.48] },
-  { h: 6.4,  zenith: [0.20,  0.36,  0.68],  horizon: [0.98,  0.72,  0.62],  sun: [0.80, 0.56, 0.38], tint: [1.0,  0.72, 0.50], amb: [0.50, 0.48, 0.56], cloud: [1.0,  0.84, 0.78] },
-  { h: 8.5,  zenith: [0.20,  0.47,  0.86],  horizon: [0.70,  0.85,  0.97],  sun: [0.94, 0.89, 0.78], tint: [1.0,  0.92, 0.76], amb: [0.64, 0.68, 0.78], cloud: [0.98, 0.98, 1.0] },
-  { h: 12.0, zenith: [0.15,  0.42,  0.88],  horizon: [0.64,  0.82,  0.98],  sun: [1.0,  0.97, 0.92], tint: [1.0,  0.96, 0.86], amb: [0.68, 0.72, 0.82], cloud: [1.0,  1.0,  1.0] },
-  { h: 15.5, zenith: [0.18,  0.41,  0.82],  horizon: [0.78,  0.82,  0.88],  sun: [0.96, 0.86, 0.68], tint: [1.0,  0.86, 0.60], amb: [0.64, 0.64, 0.70], cloud: [1.0,  0.96, 0.89] },
-  { h: 17.6, zenith: [0.20,  0.20,  0.48],  horizon: [1.0,   0.48,  0.20],  sun: [0.82, 0.40, 0.16], tint: [1.0,  0.50, 0.18], amb: [0.48, 0.38, 0.42], cloud: [1.0,  0.60, 0.36] },
-  { h: 18.5, zenith: [0.08,  0.08,  0.25],  horizon: [0.52,  0.22,  0.28],  sun: [0.0,  0.0,  0.0],  tint: [0.45, 0.16, 0.12], amb: [0.30, 0.26, 0.38], cloud: [0.42, 0.22, 0.28] },
-  { h: 19.6, zenith: [0.014, 0.026, 0.072], horizon: [0.048, 0.076, 0.148], sun: [0.0,  0.0,  0.0],  tint: [0.0,  0.0,  0.0],  amb: [0.20, 0.24, 0.38], cloud: [0.09, 0.12, 0.20] },
-  { h: 24.0, zenith: [0.014, 0.026, 0.072], horizon: [0.048, 0.076, 0.148], sun: [0.0,  0.0,  0.0],  tint: [0.0,  0.0,  0.0],  amb: [0.20, 0.24, 0.38], cloud: [0.09, 0.12, 0.20] }
-];
+const SKY_KEYS = CPP_SKY_KEYS;
 
 function createSkyState() {
   const s = {
@@ -45,39 +33,19 @@ function createSkyState() {
   return s;
 }
 
-const SKY_SEA_LEVEL_OFFSET   = -4.0;
-const SKY_OCEAN_CYL_RADIUS   = 6371000.0;
-const SKY_SUN_ALTITUDE_M     = 149600000000.0;
-const SKY_SUN_ORBIT_RADIUS_M = SKY_OCEAN_CYL_RADIUS + SKY_SUN_ALTITUDE_M;
-const SKY_SUN_ORBIT_HALF_DEG = 14.5;
-const SKY_SUN_RADIUS_M       = 7177528027.0;
-const SKY_SUN_GPU_RADIUS     = 100.0;
-const SKY_SUN_ORBIT_GPU      = 2084.372;
+const SKY_SEA_LEVEL_OFFSET   = CPP_SKY_CONSTANTS.kSeaLevelOffset;
+const SKY_OCEAN_CYL_RADIUS   = CPP_SKY_CONSTANTS.kOceanCylinderRadius;
+const SKY_SUN_ALTITUDE_M     = CPP_SKY_CONSTANTS.kSunAltitudeMeters;
+const SKY_SUN_ORBIT_RADIUS_M = CPP_SKY_CONSTANTS.kSunOrbitRadiusMeters;
+const SKY_SUN_ORBIT_HALF_DEG = CPP_SKY_CONSTANTS.kSunOrbitHalfAngleDeg;
+const SKY_SUN_RADIUS_M       = CPP_SKY_CONSTANTS.kSunRadiusMeters;
+const SKY_SUN_GPU_RADIUS     = CPP_SKY_CONSTANTS.kSunGpuRadius;
+const SKY_SUN_ORBIT_GPU      = CPP_SKY_CONSTANTS.kSunOrbitInGpuUnits;
 const SKY_EARTH_GPU          = (SKY_OCEAN_CYL_RADIUS / SKY_SUN_RADIUS_M) * SKY_SUN_GPU_RADIUS;
 
-function evalSunCylinderUnit(hours) {
-  hours = hours % 24.0;
-  if (hours < 0.0) hours += 24.0;
-  const halfAngle = SKY_SUN_ORBIT_HALF_DEG * (PI / 180.0);
-  const th = (hours - 6.0) / 12.0 * PI;
-  const phi = halfAngle * Math.sin(th);
-  const xOverR = -halfAngle * Math.cos(th);
-  return [xOverR, Math.sin(phi), -Math.cos(phi)];
-}
-
-function computeSunDirection(hours) {
-  return v3SafeNorm(evalSunCylinderUnit(hours), [0.0, 0.0, -1.0]);
-}
-
-function computeSunPosition(surfaceY, hours) {
-  const cyl = evalSunCylinderUnit(hours);
-  const seaY = surfaceY + SKY_SEA_LEVEL_OFFSET;
-  return [
-    cyl[0] * SKY_SUN_ORBIT_RADIUS_M,
-    (seaY - SKY_OCEAN_CYL_RADIUS) + cyl[1] * SKY_SUN_ORBIT_RADIUS_M,
-    cyl[2] * SKY_SUN_ORBIT_RADIUS_M
-  ];
-}
+const evalSunCylinderUnit = cppEvalSunCylinderUnit;
+const computeSunDirection = cppComputeSunDirection;
+const computeSunPosition  = cppComputeSunPositionD;
 
 function updateTimeOfDay(s, hours) {
   hours = hours % 24.0;

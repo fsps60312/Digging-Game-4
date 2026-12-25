@@ -72,8 +72,16 @@ for (const [name, obj, mtl] of stationPaths) {
 console.log("[PASS] All 16 block PNGs + 5 station OBJ/MTL assets exist on disk");
 
 // 4. Execute web/src modules headlessly in a Node vm sandbox
+const cpp2js = require("./tools/cpp2js");
+const genRun1 = fs.readFileSync(cpp2js.generate().outFile, "utf8");
+const genRun2 = fs.readFileSync(cpp2js.generate().outFile, "utf8");
+assert.strictEqual(genRun1, genRun2, "cpp2js output must be byte-identical across runs");
+assert.ok(!/[^\x00-\x7F]/.test(genRun1), "00-generated-from-cpp.js must be pure 7-bit ASCII");
+console.log("[PASS] cpp2js deterministic & pure 7-bit ASCII output OK (" + (Buffer.byteLength(genRun1) / 1024).toFixed(1) + " KB)");
+
 const srcDir = path.join(__dirname, "src");
 const srcFiles = [
+  "00-generated-from-cpp.js",
   "01-math-and-assets.js",
   "02-bvh.js",
   "03-sky.js",
@@ -85,10 +93,12 @@ const srcFiles = [
 const bundle = srcFiles.map(f => fs.readFileSync(path.join(srcDir, f), "utf8")).join("\n") +
   "\nmodule.exports = { World, WorldGrid, MaterialManager, parseObjModel, generatePodLiveryTextures, " +
   "DiggingGame2WorldGenerator, createSkyState, updateTimeOfDay, computeSunDirection, computeSunPosition, createCuteSunController, updateCuteSun, " +
-  "createSkyEventController, triggerSkyEvent, updateSkyEvent, syncSkyEventToSky, mat4Identity, CONST, POD_LIVERIES };";
-const sandbox = { module: { exports: {} }, console, Math, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, Map, Set, BigInt, Promise, URLSearchParams, setTimeout };
-vm.runInNewContext(bundle, sandbox);
-const api = sandbox.module.exports;
+  "createSkyEventController, triggerSkyEvent, updateSkyEvent, syncSkyEventToSky, mat4Identity, CONST, POD_LIVERIES, " +
+  "GL_FS_SRC, WGSL_RT_SRC, CPP_GLSL_ES3_SKY_SRC, CPP_CONST, CPP_POD_STATS, CPP_SKY_KEYS, " +
+  "cppTerrainHeight, cppEvalTerrainBiomeAlbedo, cppEvalShelfAlbedo, cppComputeSunDirection };";
+const mod = { exports: {} };
+new Function("module", "console", "URLSearchParams", "setTimeout", bundle)(mod, console, URLSearchParams, setTimeout);
+const api = mod.exports;
 
 // 4a. Parse all 5 real station OBJ + MTL models with the JS parser
 const mm = new api.MaterialManager();
@@ -389,7 +399,88 @@ console.log("[PASS] World physics, dual tracks, 180-deg turn, vert/horiz digging
     seedDiff += Math.abs(world.farLandscape.evalHeight(x, -430.0) - altWorld.farLandscape.evalHeight(x, -430.0));
   }
   assert.ok(seedDiff > 25.0, "Different startup seed must generate distinct far terrain");
-  console.log("[PASS] Arbitrary-X non-repeating far terrain, LRU round-trip & seed uniqueness OK");
+
+  // C++ <-> JS golden numerical parity checks (seed 0x20261223CAFEBABE)
+  const goldenHeights = [
+    [0.0, -400.0, -23.074113846],
+    [150.0, -750.0, -23.967159271],
+    [-320.0, -280.0, 48.869358063],
+    [-85000.0, -520.0, 2.525879860],
+    [120000.0, -610.0, -5.208347321],
+    [0.0, -20.0, -24.000000000]
+  ];
+  for (const [gx, gz, expH] of goldenHeights) {
+    const gotH = world.farLandscape.evalHeight(gx, gz);
+    assert.ok(Math.abs(gotH - expH) < 1e-4, "TerrainHeight parity mismatch at (" + gx + "," + gz + "): got=" + gotH + " exp=" + expH);
+  }
+  const goldenSunDirs = [
+    [0.0, [-0.000000000, -0.250380009, -0.968147635]],
+    [6.0, [-0.245338216, 0.000000000, -0.969437540]],
+    [12.0, [-0.000000000, 0.250380009, -0.968147635]],
+    [15.0, [0.176151246, 0.175212607, -0.968644083]],
+    [18.0, [0.245338216, 0.000000000, -0.969437540]]
+  ];
+  for (const [hr, expD] of goldenSunDirs) {
+    const gotD = api.cppComputeSunDirection(hr);
+    for (let c = 0; c < 3; c++) {
+      assert.ok(Math.abs(gotD[c] - expD[c]) < 1e-5, "ComputeSunDirection parity mismatch at h=" + hr + " c=" + c + ": got=" + gotD[c] + " exp=" + expD[c]);
+    }
+  }
+  // Benchmark 10-chunk prewarm & verify baked RGBA8 biome texels against C++ golden RGB
+  const prewarmWorld = new api.World(0x20261223CAFEBABEn);
+  const tPre = Date.now();
+  prewarmWorld.farLandscape.prewarm(-5, 4);
+  const preMs = Date.now() - tPre;
+  const c0SlotIdx = prewarmWorld.farLandscape.chunkCache.get(0);
+  const c0Px = prewarmWorld.farLandscape.slots[c0SlotIdx].pixels;
+  const chkTexel = (label, iy, ix, expRgb) => {
+    const o = (iy * 96 + ix) * 4;
+    for (let c = 0; c < 3; c++) {
+      const got = c0Px[o + c] / 255.0;
+      assert.ok(Math.abs(got - expRgb[c]) <= 1.01 / 255.0, label + " texel mismatch c=" + c + ": got=" + got.toFixed(4) + " exp=" + expRgb[c].toFixed(4));
+    }
+  };
+  chkTexel("shelf(chunk=0,iy=1,ix=48)", 1, 48, [0.286561161, 0.406717747, 0.146029219]);
+  chkTexel("terr(chunk=0,iy=82,ix=48)", 82, 48, [0.466380626, 0.464185715, 0.259592265]);
+  console.log("[PASS] C++ <-> JS golden parity OK (6 heights, 5 sun dirs, 2 biome texels, 10-chunk prewarm=" + preMs + " ms)");
+
+  // Baked 96x256 RGBA8 biome textures across 18 reusable LRU slots (tex_id >= 19)
+  assert.strictEqual(prewarmWorld.farLandscape.maxSlots, 18, "FarLandscapeMesh must have 18 reusable LRU slots");
+  assert.strictEqual(prewarmWorld.farLandscape.slots.length, 18, "FarLandscapeMesh slots array must have length 18");
+  let occupiedCount = 0, texturedDiff = 0;
+  for (let s = 0; s < prewarmWorld.farLandscape.slots.length; s++) {
+    const slot = prewarmWorld.farLandscape.slots[s];
+    const mtl = prewarmWorld.materials.materials[slot.materialId];
+    assert.strictEqual(mtl.tex_id, 19 + s, "Terrain slot " + s + " must bind tex_id " + (19 + s));
+    if (slot.occupied) {
+      occupiedCount++;
+      assert.strictEqual(slot.pixels.length, 96 * 256 * 4, "Terrain slot texture must be 96x256 RGBA8");
+      assert.ok(slot.version >= 1, "Occupied slot must have monotonic version >= 1");
+      const p0 = slot.pixels[0], p1 = slot.pixels[1], p2 = slot.pixels[2];
+      for (let k = 4; k < slot.pixels.length; k += 64) {
+        if (slot.pixels[k] !== p0 || slot.pixels[k + 1] !== p1 || slot.pixels[k + 2] !== p2) texturedDiff++;
+      }
+    }
+  }
+  assert.ok(occupiedCount >= 10 && occupiedCount <= 18, "Expected 10..18 occupied terrain slots, got " + occupiedCount);
+  assert.ok(texturedDiff > 500, "Baked biome textures must be non-uniform");
+
+  // Block material specular/side parity, particle color parity & camera controller parity
+  const soilMtl = world.materials.materials[world.grid.frontMtlIds[1]];
+  const diamondMtl = world.materials.materials[world.grid.frontMtlIds[13]];
+  const goldMtl = world.materials.materials[world.grid.frontMtlIds[9]];
+  const lavaMtl = world.materials.materials[world.grid.frontMtlIds[14]];
+  assert.strictEqual(world.grid.sideMtlIds[13], world.grid.frontMtlIds[13], "Diamond side faces must use Diamond material");
+  assert.ok(Math.abs(diamondMtl.specular_exp - 64.0) < 1e-6 && Math.abs(diamondMtl.specular[0] - 0.65) < 1e-6, "Diamond specular parity");
+  assert.ok(Math.abs(goldMtl.specular_exp - 36.0) < 1e-6 && Math.abs(goldMtl.specular[0] - 0.48) < 1e-6, "Gold specular parity");
+  assert.ok(Math.abs(lavaMtl.specular_exp - 16.0) < 1e-6 && Math.abs(lavaMtl.specular[0] - 0.45) < 1e-6, "Lava specular parity");
+  assert.ok(Math.abs(soilMtl.specular_exp - 12.0) < 1e-6 && Math.abs(soilMtl.specular[0] - 0.15) < 1e-6, "Soil specular parity");
+  const gravelMtl = world.materials.materials[world.gravels.mtlId];
+  assert.ok(Math.abs(gravelMtl.diffuse[0] - 0.6) < 1e-6 && Math.abs(gravelMtl.diffuse[2] - 0.4) < 1e-6 && gravelMtl.specular[0] === 0, "Gravel C++ color parity");
+  const fumeMtl = world.materials.materials[world.fumes.mtlId];
+  assert.ok(Math.abs(fumeMtl.diffuse[0] - 1.0) < 1e-6 && Math.abs(fumeMtl.ambient[0] - 0.5) < 1e-6 && fumeMtl.specular[0] === 0, "Fume C++ color parity");
+  assert.ok(Number.isFinite(world.camera.position[2]) && world.camera.position[2] > 30.0, "CameraController C++ follow Z finite");
+  console.log("[PASS] Arbitrary-X terrain, 96x256 biome textures, materials, particles & camera parity OK");
 }
 
 // 5. Device-agnostic performance & shader complexity budgets
@@ -411,8 +502,8 @@ function extractBraceBody(src, sig) {
   }
   assert.fail("Unclosed brace in: " + sig);
 }
-function checkWebSkyBudgets(label, filePath, startTok, endTok, oceanSig, noiseTok, fbmTok, ridgeTok, traceSig) {
-  const raw = stripShaderComments(fs.readFileSync(filePath, "utf8"));
+function checkWebSkyBudgets(label, srcText, startTok, endTok, oceanSig, noiseTok, fbmTok, ridgeTok, traceSig) {
+  const raw = stripShaderComments(srcText);
   const s0 = raw.indexOf(startTok);
   const s1 = raw.indexOf(endTok, s0);
   assert.ok(s0 >= 0 && s1 > s0, label + " sky section bounds missing");
@@ -441,13 +532,17 @@ function checkWebSkyBudgets(label, filePath, startTok, endTok, oceanSig, noiseTo
             label + " raytracer must keep 8-layer translucency cap");
   return { maxForBound, oceanNoiseCount };
 }
+assert.ok(!/\b\d+\.\d+[fF]\b/.test(api.CPP_GLSL_ES3_SKY_SRC), "Compiled GLSL ES3 sky must not contain float 'f' suffixes");
+assert.ok(!api.CPP_GLSL_ES3_SKY_SRC.includes("FLT_MAX"), "Compiled GLSL ES3 sky must map FLT_MAX -> MISS_T");
+assert.ok(api.GL_FS_SRC.includes("SampleMaterialTex(texId, tuv) * m1.xyz"), "WebGL2 must multiply texture by material diffuse (soil wall 0.52x)");
+assert.ok(api.WGSL_RT_SRC.includes("sample_mtl_tex(tex_id, tuv) * mtl.m1.xyz"), "WebGPU must multiply texture by material diffuse (soil wall 0.52x)");
 const gl2Budget = checkWebSkyBudgets(
-  "WebGL2", path.join(srcDir, "05-renderer-webgl2.js"),
+  "WebGL2", api.GL_FS_SRC,
   "SkyPcg(", "vec3 SkyBackdrop(", "vec3 SkyShadeCurvedOcean(",
   "SkyNoise2", "SkyFbm2", "SkyRidge2", "void main()"
 );
 const gpuBudget = checkWebSkyBudgets(
-  "WebGPU", path.join(srcDir, "06-renderer-webgpu.js"),
+  "WebGPU", api.WGSL_RT_SRC,
   "fn sky_pcg(", "fn sky_backdrop(", "fn sky_shade_curved_ocean(",
   "sky_noise2", "sky_fbm2", "sky_ridge2", "fn cs_main("
 );
