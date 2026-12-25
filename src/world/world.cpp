@@ -44,52 +44,100 @@ void World::InitRenderResources(RenderScene& scene, const std::string& asset_dir
 	props_.clear();
 	chimney_emitters_.clear();
 	const double ground_y = -4.0 * constants::kBlockHeight; // top face of surface row gy = -5
-	auto station_x = [](int32_t gx) { return (static_cast<double>(gx) + 0.5) * constants::kBlockWidth; };
+	if (!asset_dir.empty()) {
+		auto station_x = [](int32_t gx) { return (static_cast<double>(gx) + 0.5) * constants::kBlockWidth; };
 
-	auto load_station = [&](const char* label, const std::string& rel_obj, const Mat4d& xform, bool load_mtl) -> bool {
-		StaticProp prop;
-		std::string err;
-		if (prop.LoadFromObj(asset_dir + "/" + rel_obj, xform, 0, &err, &scene, load_mtl)) {
-			DG4_LOG_INFO("WORLD", "Loaded ", label, " (", prop.TriangleCount(), " triangles)");
-			props_.push_back(std::move(prop));
-			return true;
+		auto load_station = [&](const char* label, const std::string& rel_obj, const Mat4d& xform, bool load_mtl) -> bool {
+			StaticProp prop;
+			std::string err;
+			if (prop.LoadFromObj(asset_dir + "/" + rel_obj, xform, 0, &err, &scene, load_mtl)) {
+				DG4_LOG_INFO("WORLD", "Loaded ", label, " (", prop.TriangleCount(), " triangles)");
+				props_.push_back(std::move(prop));
+				return true;
+			}
+			DG4_LOG_WARN("WORLD", "Failed to load ", label, ": ", err);
+			return false;
+		};
+
+		// 1. Gas Station (gx = -30, x = -177.0)
+		load_station("GasStation", "models/gas_station/GasStation.obj",
+			Translate(Vec3d(station_x(-30), ground_y, -1.5 * constants::kBlockDepth)) *
+				Rotate(Vec3d(0.0, 1.0, 0.0), constants::kHalfPi),
+			true);
+
+		// 2. Ore Processing Zone (gx = -15, x = -87.0) + 3 stepped chimney smoke emitters
+		{
+			const Vec3d ore_origin(station_x(-15), ground_y, -10.5);
+			if (load_station("OreProcessingZone", "models/ore_processing_zone/OreProcessingZone.obj",
+				Translate(ore_origin), true)) {
+				chimney_emitters_.push_back(ore_origin + Vec3d(-2.2, 14.3, -1.8));
+				chimney_emitters_.push_back(ore_origin + Vec3d( 1.6, 16.1, -1.8));
+				chimney_emitters_.push_back(ore_origin + Vec3d( 5.6, 17.9, -1.8));
+			}
 		}
-		DG4_LOG_WARN("WORLD", "Failed to load ", label, ": ", err);
-		return false;
-	};
 
-	// 1. Gas Station (gx = -30, x = -177.0)
-	load_station("GasStation", "models/gas_station/GasStation.obj",
-		Translate(Vec3d(station_x(-30), ground_y, -1.5 * constants::kBlockDepth)) *
-			Rotate(Vec3d(0.0, 1.0, 0.0), constants::kHalfPi),
-		true);
+		// 3. Maintenance Plant (gx = 0, x = +3.0, center of boulevard right behind spawn)
+		load_station("MaintenancePlant", "models/maintenance_plant/MaintenancePlant.obj",
+			Translate(Vec3d(station_x(0), ground_y, -10.5)), true);
 
-	// 2. Ore Processing Zone (gx = -15, x = -87.0) + 3 stepped chimney smoke emitters
-	{
-		const Vec3d ore_origin(station_x(-15), ground_y, -10.5);
-		if (load_station("OreProcessingZone", "models/ore_processing_zone/OreProcessingZone.obj",
-			Translate(ore_origin), true)) {
-			chimney_emitters_.push_back(ore_origin + Vec3d(-2.2, 14.3, -1.8));
-			chimney_emitters_.push_back(ore_origin + Vec3d( 1.6, 16.1, -1.8));
-			chimney_emitters_.push_back(ore_origin + Vec3d( 5.6, 17.9, -1.8));
-		}
+		// 4. Upgrade Plant (gx = +15, x = +93.0)
+		load_station("UpgradePlant", "models/upgrade_plant/UpgradePlant.obj",
+			Translate(Vec3d(station_x(15), ground_y, -10.5)), true);
+
+		// 5. Grocery Store (gx = +30, x = +183.0)
+		load_station("GroceryStore", "models/grocery_store/GroceryStore.obj",
+			Translate(Vec3d(station_x(30), ground_y, -10.5)), true);
 	}
-
-	// 3. Maintenance Plant (gx = 0, x = +3.0, center of boulevard right behind spawn)
-	load_station("MaintenancePlant", "models/maintenance_plant/MaintenancePlant.obj",
-		Translate(Vec3d(station_x(0), ground_y, -10.5)), true);
-
-	// 4. Upgrade Plant (gx = +15, x = +93.0)
-	load_station("UpgradePlant", "models/upgrade_plant/UpgradePlant.obj",
-		Translate(Vec3d(station_x(15), ground_y, -10.5)), true);
-
-	// 5. Grocery Store (gx = +30, x = +183.0)
-	load_station("GroceryStore", "models/grocery_store/GroceryStore.obj",
-		Translate(Vec3d(station_x(30), ground_y, -10.5)), true);
 
 	// Build genuine 3D triangle mesh for rear meadow shelf, arbitrary-X terrain & recessed soil wall.
 	far_landscape_.Init(scene, static_cast<float>(ground_y),
 		static_cast<float>(-constants::kBlockDepth * 0.5), -36.0f, world_seed_, soil_texture_);
+}
+
+bool World::LoadStationFromMemory(int station_index, std::string_view obj_text, std::string_view mtl_text, RenderScene& scene) {
+	const double ground_y = -4.0 * constants::kBlockHeight;
+	auto station_x = [](int32_t gx) { return (static_cast<double>(gx) + 0.5) * constants::kBlockWidth; };
+	const char* label = nullptr;
+	Mat4d xform = Mat4d::Identity();
+	Vec3d ore_origin(0.0);
+	switch (station_index) {
+	case 0:
+		label = "GasStation";
+		xform = Translate(Vec3d(station_x(-30), ground_y, -1.5 * constants::kBlockDepth)) *
+			Rotate(Vec3d(0.0, 1.0, 0.0), constants::kHalfPi);
+		break;
+	case 1:
+		label = "OreProcessingZone";
+		ore_origin = Vec3d(station_x(-15), ground_y, -10.5);
+		xform = Translate(ore_origin);
+		break;
+	case 2:
+		label = "MaintenancePlant";
+		xform = Translate(Vec3d(station_x(0), ground_y, -10.5));
+		break;
+	case 3:
+		label = "UpgradePlant";
+		xform = Translate(Vec3d(station_x(15), ground_y, -10.5));
+		break;
+	case 4:
+		label = "GroceryStore";
+		xform = Translate(Vec3d(station_x(30), ground_y, -10.5));
+		break;
+	default:
+		return false;
+	}
+	StaticProp prop;
+	std::string err;
+	if (!prop.LoadFromMemory(label, obj_text, mtl_text, xform, 0, &scene, true, &err)) {
+		return false;
+	}
+	if (station_index == 1) {
+		chimney_emitters_.push_back(ore_origin + Vec3d(-2.2, 14.3, -1.8));
+		chimney_emitters_.push_back(ore_origin + Vec3d( 1.6, 16.1, -1.8));
+		chimney_emitters_.push_back(ore_origin + Vec3d( 5.6, 17.9, -1.8));
+	}
+	props_.push_back(std::move(prop));
+	return true;
 }
 
 void World::ResetSimulation(uint64_t rng_seed) {

@@ -1,5 +1,30 @@
 #include "core/log.hpp"
 
+#ifdef __wasm__
+
+namespace dg4 {
+namespace log {
+
+namespace {
+std::string g_wasm_log_path;
+} // namespace
+
+bool Init(const std::string& file_path, LogLevel /*min_level*/) {
+	g_wasm_log_path = file_path;
+	return true;
+}
+void Shutdown() {}
+void Flush() {}
+void InstallCrashHandlers() {}
+void SetMinLevel(LogLevel /*level*/) {}
+const std::string& LogFilePath() { return g_wasm_log_path; }
+void Write(LogLevel /*level*/, const char* /*tag*/, const std::string& /*message*/) {}
+
+} // namespace log
+} // namespace dg4
+
+#else
+
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -212,3 +237,5 @@ void Write(LogLevel level, const char* tag, const std::string& message) {
 
 } // namespace log
 } // namespace dg4
+
+#endif // !__wasm__

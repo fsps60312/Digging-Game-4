@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dg4 {
@@ -28,6 +29,8 @@ public:
 	explicit World(uint64_t rng_seed = 0x20261223CAFEBABEULL);
 
 	void InitRenderResources(RenderScene& scene, const std::string& asset_dir = "assets");
+	// Loads station index 0..4 (Gas, OreProcessing, Maintenance, Upgrade, Grocery) from in-memory OBJ/MTL.
+	bool LoadStationFromMemory(int station_index, std::string_view obj_text, std::string_view mtl_text, RenderScene& scene);
 	void ResetSimulation(uint64_t rng_seed = 0x20261223CAFEBABEULL);
 	// Updates the terrain/sky generation seed in-place without resetting pod pose or active particles.
 	void SetWorldSeed(uint64_t rng_seed);

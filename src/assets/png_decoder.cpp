@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#ifndef __wasm__
 #include <fstream>
+#endif
 
 namespace dg4 {
 
@@ -573,6 +575,11 @@ bool DecodePngFromMemory(const uint8_t* data, size_t size, ImageRgba8& out_image
 }
 
 bool LoadPngFile(const std::string& path, ImageRgba8& out_image, std::string* out_error) {
+#ifdef __wasm__
+	(void)out_image;
+	SetError(out_error, "filesystem disabled on wasm: " + path);
+	return false;
+#else
 	std::ifstream file(path, std::ios::binary | std::ios::ate);
 	if (!file) {
 		SetError(out_error, "cannot open file: " + path);
@@ -590,6 +597,7 @@ bool LoadPngFile(const std::string& path, ImageRgba8& out_image, std::string* ou
 		return false;
 	}
 	return DecodePngFromMemory(bytes.data(), bytes.size(), out_image, out_error);
+#endif
 }
 
 } // namespace dg4

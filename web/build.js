@@ -16,10 +16,7 @@ if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-
 }
 const files = [
   "00-generated-from-cpp.js",
-  "01-math-and-assets.js",
-  "02-bvh.js",
-  "03-sky.js",
-  "04-physics-and-world.js",
+  "01-wasm-world.js",
   "05-renderer-webgl2.js",
   "06-renderer-webgpu.js",
   "07-app.js"

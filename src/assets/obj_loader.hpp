@@ -4,6 +4,7 @@
 #include "core/math.hpp"
 
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -28,6 +29,15 @@ struct ObjMesh {
 // If `load_mtl` is false, all triangles get material_id = default_material_id (matching CSRT's GasStation look).
 bool LoadObjFile(
 	const std::string& path,
+	ObjMesh& out_mesh,
+	int32_t default_material_id = 0,
+	bool load_mtl = false,
+	std::string* out_error = nullptr);
+
+// Loads a Wavefront OBJ (and optional MTL text) directly from in-memory buffers (used by WebAssembly).
+bool LoadObjFromMemory(
+	std::string_view obj_text,
+	std::string_view mtl_text,
 	ObjMesh& out_mesh,
 	int32_t default_material_id = 0,
 	bool load_mtl = false,

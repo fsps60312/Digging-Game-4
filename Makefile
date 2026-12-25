@@ -104,7 +104,7 @@ VIS_OBJS        := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(VIS_SRCS))
 VIEWER_OBJS     := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(VIEWER_SRCS))
 TEST_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(TEST_SRCS))
 
-.PHONY: all test changelog clean
+.PHONY: all test wasm changelog clean
 
 all: $(BUILD_DIR)/digging_game $(BUILD_DIR)/physics_visualizer $(BUILD_DIR)/asset_viewer $(BUILD_DIR)/dg4_tests
 
@@ -168,6 +168,28 @@ $(BUILD_DIR)/dg4_tests: $(TEST_OBJS) \
 test: $(BUILD_DIR)/dg4_tests $(BUILD_DIR)/asset_viewer
 	./$(BUILD_DIR)/dg4_tests
 	./$(BUILD_DIR)/asset_viewer --headless
+
+WASI_CXX ?= $(HOME)/.local/wasi-sdk/bin/clang++
+WASM_SRCS := \
+	src/core/log.cpp \
+	src/core/version.cpp \
+	src/assets/obj_loader.cpp \
+	src/assets/mesh_primitives.cpp \
+	src/assets/png_decoder.cpp \
+	src/render/bvh_builder.cpp \
+	src/render/render_scene.cpp \
+	src/render/sky_model.cpp \
+	src/render/camera_controller.cpp \
+	$(SIM_SRCS) \
+	src/apps/web_wasm/wasm_bridge.cpp
+
+wasm: build/wasm/dg4_engine.wasm
+
+build/wasm/dg4_engine.wasm: $(WASM_SRCS)
+	@mkdir -p build/wasm
+	$(WASI_CXX) --target=wasm32-wasi -std=c++23 -Oz -fno-exceptions -fno-rtti -flto \
+		-mexec-model=reactor -Isrc -DDG4_VERSION_STRING=\"$(DG4_VERSION)\" \
+		-Wl,--gc-sections -Wl,--strip-all $(WASM_SRCS) -o $@
 
 clean:
 	rm -rf $(BUILD_DIR)

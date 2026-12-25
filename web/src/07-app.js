@@ -41,7 +41,8 @@ async function bootDiggingGame4(defaultAssetBases) {
   }
   if (startupSeed === 0n) startupSeed = 0x20261223CAFEBABEn;
 
-  const world = new World(startupSeed);
+  hud.textContent = `Digging Game 4 v${typeof DG4_VERSION !== "undefined" ? DG4_VERSION : "dev"} | Initializing WASM...`;
+  const world = await World.create(startupSeed);
   const loader = new AssetLoader(assetBases, 6);
   let renderer = null;
   let webgpuSupported = !!navigator.gpu;
@@ -175,13 +176,13 @@ async function bootDiggingGame4(defaultAssetBases) {
     if (!GAME_KEYS.has(e.code)) return;
     e.preventDefault();
     if (!e.repeat) {
-      if (e.code === "F1") world.camera.reset();
+      if (e.code === "F1") world.resetCamera();
       else if (e.code === "F8") {
-        const next = (world.pod.liveryIndex + 1) % POD_LIVERIES.length;
+        const next = (world.pod.liveryIndex + 1) % world.liveryCount;
         world.setLivery(next);
         if (liverySel) liverySel.value = String(next);
       } else if (e.code === "KeyP") {
-        world.dayCyclePaused = !world.dayCyclePaused;
+        world.setDayCyclePaused(!world.dayCyclePaused);
         syncPauseBtn();
       } else if (e.code === "Slash") {
         toggleHelp();
@@ -215,7 +216,7 @@ async function bootDiggingGame4(defaultAssetBases) {
     });
   }
   pauseBtn.addEventListener("click", () => {
-    world.dayCyclePaused = !world.dayCyclePaused;
+    world.setDayCyclePaused(!world.dayCyclePaused);
     syncPauseBtn();
     stage.focus();
   });
@@ -258,7 +259,7 @@ async function bootDiggingGame4(defaultAssetBases) {
     lastTime = now;
     updateResolution();
 
-    world.camera.applyManualInput(keys, dt);
+    world.applyManualCameraInput(keys, dt);
     if (keys.has("BracketLeft")) world.setTimeOfDay(world.timeOfDay - 3.0 * dt);
     if (keys.has("BracketRight")) world.setTimeOfDay(world.timeOfDay + 3.0 * dt);
 

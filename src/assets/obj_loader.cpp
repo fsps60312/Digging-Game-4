@@ -2,7 +2,9 @@
 
 #include <cstdio>
 #include <cstdlib>
+#ifndef __wasm__
 #include <fstream>
+#endif
 #include <sstream>
 
 namespace dg4 {
@@ -20,11 +22,8 @@ std::string ParentDirectory(const std::string& path) {
 	return (pos == std::string::npos) ? std::string() : path.substr(0, pos + 1);
 }
 
-void ParseMtlFile(const std::string& path, std::vector<ObjMaterialDef>& materials,
+void ParseMtlStream(std::istream& file, std::vector<ObjMaterialDef>& materials,
 	std::unordered_map<std::string, int32_t>& name_to_id) {
-	std::ifstream file(path);
-	if (!file) return;
-
 	int32_t current = -1;
 	std::string line;
 	while (std::getline(file, line)) {
@@ -64,6 +63,15 @@ void ParseMtlFile(const std::string& path, std::vector<ObjMaterialDef>& material
 	}
 }
 
+#ifndef __wasm__
+void ParseMtlFile(const std::string& path, std::vector<ObjMaterialDef>& materials,
+	std::unordered_map<std::string, int32_t>& name_to_id) {
+	std::ifstream file(path);
+	if (!file) return;
+	ParseMtlStream(file, materials, name_to_id);
+}
+#endif
+
 struct FaceCorner {
 	int v = -1;
 	int vt = -1;
@@ -94,20 +102,14 @@ FaceCorner ParseFaceToken(const std::string& tok, int v_count, int vt_count, int
 	return fc;
 }
 
-} // namespace
-
-bool LoadObjFile(
-	const std::string& path,
+bool ParseObjStream(
+	std::istream& file,
+	const std::string& dir,
+	std::string_view mem_mtl_text,
+	bool use_mem_mtl,
 	ObjMesh& out_mesh,
 	int32_t default_material_id,
-	bool load_mtl,
-	std::string* out_error) {
-
-	std::ifstream file(path);
-	if (!file) {
-		if (out_error) *out_error = "cannot open OBJ file: " + path;
-		return false;
-	}
+	bool load_mtl) {
 
 	out_mesh.triangles.clear();
 	out_mesh.materials.clear();
@@ -117,7 +119,11 @@ bool LoadObjFile(
 	std::vector<Vec3d> normals;
 	std::unordered_map<std::string, int32_t> mtl_map;
 	int32_t active_mtl = default_material_id;
-	const std::string dir = ParentDirectory(path);
+
+	if (load_mtl && use_mem_mtl && !mem_mtl_text.empty()) {
+		std::istringstream miss{ std::string(mem_mtl_text) };
+		ParseMtlStream(miss, out_mesh.materials, mtl_map);
+	}
 
 	std::string line;
 	std::vector<FaceCorner> face;
@@ -138,11 +144,15 @@ bool LoadObjFile(
 		} else if (key == "vn") {
 			Vec3d n;
 			if (iss >> n.x >> n.y >> n.z) normals.push_back(n);
-		} else if (key == "mtllib" && load_mtl) {
+		} else if (key == "mtllib" && load_mtl && !use_mem_mtl) {
+#ifndef __wasm__
 			std::string mtl_file;
 			if (iss >> mtl_file) {
 				ParseMtlFile(dir + mtl_file, out_mesh.materials, mtl_map);
 			}
+#else
+			(void)dir;
+#endif
 		} else if (key == "usemtl" && load_mtl) {
 			std::string name;
 			if (iss >> name) {
@@ -189,6 +199,45 @@ bool LoadObjFile(
 	}
 
 	return !out_mesh.triangles.empty();
+}
+
+} // namespace
+
+bool LoadObjFile(
+	const std::string& path,
+	ObjMesh& out_mesh,
+	int32_t default_material_id,
+	bool load_mtl,
+	std::string* out_error) {
+#ifdef __wasm__
+	(void)out_mesh; (void)default_material_id; (void)load_mtl;
+	if (out_error) *out_error = "filesystem disabled on wasm: " + path;
+	return false;
+#else
+	std::ifstream file(path);
+	if (!file) {
+		if (out_error) *out_error = "cannot open OBJ file: " + path;
+		return false;
+	}
+	return ParseObjStream(file, ParentDirectory(path), {}, false, out_mesh, default_material_id, load_mtl);
+#endif
+}
+
+bool LoadObjFromMemory(
+	std::string_view obj_text,
+	std::string_view mtl_text,
+	ObjMesh& out_mesh,
+	int32_t default_material_id,
+	bool load_mtl,
+	std::string* out_error) {
+	if (obj_text.empty()) {
+		if (out_error) *out_error = "empty OBJ buffer";
+		return false;
+	}
+	std::istringstream iss{ std::string(obj_text) };
+	const bool ok = ParseObjStream(iss, {}, mtl_text, true, out_mesh, default_material_id, load_mtl);
+	if (!ok && out_error) *out_error = "OBJ buffer produced zero triangles";
+	return ok;
 }
 
 } // namespace dg4

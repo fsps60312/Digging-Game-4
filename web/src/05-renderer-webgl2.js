@@ -396,7 +396,6 @@ class WebGL2Renderer {
     this.uploadedAtlasVer = -1;
     this.uploadedLiveryVer = -1;
     this.frameIndex = 0;
-    this.mtlBuf = new Float32Array(0);
     this.scratch = new Float32Array(0);
     this.lightFlat = new Float32Array(32);
 
@@ -523,17 +522,7 @@ class WebGL2Renderer {
     this.uploadRGBA32F(this.texBVH,  bvh.bvhData,     Math.max(1, bvh.nodeCount) * 2);
     this.uploadRGBA32F(this.texGeom, bvh.triGeomData, Math.max(1, bvh.triCount) * 3);
     this.uploadRGBA32F(this.texAttr, bvh.triAttrData, Math.max(1, bvh.triCount) * 5);
-
-    const mtls = world.materials.materials;
-    const mTexels = Math.max(1, mtls.length) * 3;
-    if (this.mtlBuf.length < mTexels * 4) this.mtlBuf = new Float32Array(mTexels * 4);
-    for (let i = 0; i < mtls.length; i++) {
-      const m = mtls[i], o = i * 12;
-      this.mtlBuf[o]   = m.ambient[0];  this.mtlBuf[o+1] = m.ambient[1];  this.mtlBuf[o+2] = m.ambient[2];  this.mtlBuf[o+3] = m.alpha;
-      this.mtlBuf[o+4] = m.diffuse[0];  this.mtlBuf[o+5] = m.diffuse[1];  this.mtlBuf[o+6] = m.diffuse[2];  this.mtlBuf[o+7] = m.tex_id;
-      this.mtlBuf[o+8] = m.specular[0]; this.mtlBuf[o+9] = m.specular[1]; this.mtlBuf[o+10]= m.specular[2]; this.mtlBuf[o+11]= m.specular_exp;
-    }
-    this.uploadRGBA32F(this.texMtl, this.mtlBuf, mTexels);
+    this.uploadRGBA32F(this.texMtl,  world.mtlFlat,   Math.max(1, world.mtlCount) * 3);
 
     gl.viewport(0, 0, world.width, world.height);
     gl.useProgram(this.program);

@@ -435,7 +435,6 @@ class WebGPURenderer {
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
     this.bufBVH = null; this.bufGeom = null; this.bufAttr = null; this.bufMtl = null;
-    this.mtlBuf = new Float32Array(0);
     this.sampler = device.createSampler({ magFilter: "nearest", minFilter: "nearest", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
     this.linearSampler = device.createSampler({ magFilter: "linear", minFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
     this.texBlocks = this.makeTex(world.atlas.size, world.atlas.size);
@@ -589,16 +588,7 @@ class WebGPURenderer {
     const bvhBytes  = Math.max(1, bvh.node4Count) * 64;
     const geomBytes = Math.max(1, bvh.triCount) * 36;
     const attrBytes = Math.max(1, bvh.triCount) * 80;
-    const mtls = world.materials.materials;
-    const mtlFloats = Math.max(1, mtls.length) * 12;
-    const mtlBytes = mtlFloats * 4;
-    if (this.mtlBuf.length < mtlFloats) this.mtlBuf = new Float32Array(mtlFloats);
-    for (let i = 0; i < mtls.length; i++) {
-      const m = mtls[i], o = i * 12;
-      this.mtlBuf[o]   = m.ambient[0];  this.mtlBuf[o+1] = m.ambient[1];  this.mtlBuf[o+2] = m.ambient[2];  this.mtlBuf[o+3] = m.alpha;
-      this.mtlBuf[o+4] = m.diffuse[0];  this.mtlBuf[o+5] = m.diffuse[1];  this.mtlBuf[o+6] = m.diffuse[2];  this.mtlBuf[o+7] = m.tex_id;
-      this.mtlBuf[o+8] = m.specular[0]; this.mtlBuf[o+9] = m.specular[1]; this.mtlBuf[o+10]= m.specular[2]; this.mtlBuf[o+11]= m.specular_exp;
-    }
+    const mtlBytes  = Math.max(1, world.mtlCount) * 48;
 
     this.ensureStorageBuf("bufBVH", bvhBytes);
     this.ensureStorageBuf("bufGeom", geomBytes);
@@ -607,10 +597,10 @@ class WebGPURenderer {
     this.ensureOutputTex(world.width, world.height);
     if (this.bindGroupDirty) this.rebuildBindGroup();
 
-    device.queue.writeBuffer(this.bufBVH,  0, bvh.bvh4Raw,      0, bvhBytes);
-    device.queue.writeBuffer(this.bufGeom, 0, bvh.triGeom36.buffer, bvh.triGeom36.byteOffset, geomBytes);
-    device.queue.writeBuffer(this.bufAttr, 0, bvh.triAttr80Raw, 0, attrBytes);
-    device.queue.writeBuffer(this.bufMtl,  0, this.mtlBuf.buffer, this.mtlBuf.byteOffset, mtlBytes);
+    if (bvh.node4Count > 0) device.queue.writeBuffer(this.bufBVH,  0, bvh.bvh4Raw.buffer,      bvh.bvh4Raw.byteOffset,      bvhBytes);
+    if (bvh.triCount > 0)   device.queue.writeBuffer(this.bufGeom, 0, bvh.triGeom36.buffer,    bvh.triGeom36.byteOffset,    geomBytes);
+    if (bvh.triCount > 0)   device.queue.writeBuffer(this.bufAttr, 0, bvh.triAttr80Raw.buffer, bvh.triAttr80Raw.byteOffset, attrBytes);
+    if (world.mtlCount > 0) device.queue.writeBuffer(this.bufMtl,  0, world.mtlFlat.buffer,    world.mtlFlat.byteOffset,    mtlBytes);
 
     const f = this.uniformF32, u32 = this.uniformU32;
     const cam = world.camera, sky = world.sky, ls = world.lights;

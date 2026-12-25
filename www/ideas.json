@@ -29,8 +29,7 @@
     "files": [
       "src/render/sky_model.cpp",
       "src/render/sky_model.hpp",
-      "shaders/raytrace.comp",
-      "web/src/03-sky.js"
+      "shaders/raytrace.comp"
     ],
     "details": "The current sky implementation also contains terrain and curved-ocean logic, so the file name does not reveal where those features live. Consider separating the C++ implementation into cohesive files with names such as ocean, sky dome, and sun/event behavior. Keep build lists and CPU/GPU/Web parity checks synchronized."
   }

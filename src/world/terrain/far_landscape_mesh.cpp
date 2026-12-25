@@ -5,11 +5,15 @@
 
 #include <algorithm>
 #include <atomic>
+#ifndef __wasm__
 #include <chrono>
+#endif
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#ifndef __wasm__
 #include <thread>
+#endif
 
 namespace dg4 {
 namespace {
@@ -233,14 +237,18 @@ void FarLandscapeMesh::Init(RenderScene& scene, float surface_y, float slab_back
 
 	// 3. Pre-warm the initial 10 chunks spanning [-1150, +1150] around spawn in parallel
 	//    so Frame 1 bakes zero chunks.
+#ifndef __wasm__
 	const auto t0 = std::chrono::steady_clock::now();
+#endif
 	std::vector<int64_t> warm_chunks;
 	warm_chunks.reserve(10);
 	for (int64_t ix = -5; ix <= 4; ++ix) warm_chunks.push_back(ix);
 	EnsureChunksBatch(scene, warm_chunks);
+#ifndef __wasm__
 	const double init_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 	DG4_LOG_INFO("WORLD", "FarLandscapeMesh initialized (", chunk_to_slot_.size(), " chunks, ",
 		TotalTerrainTriangleCount(), " tris) in ", init_ms, " ms");
+#endif
 }
 
 void FarLandscapeMesh::SetSeed(uint64_t terrain_seed) {
@@ -536,6 +544,11 @@ std::vector<size_t> FarLandscapeMesh::EnsureChunksBatch(RenderScene& scene, cons
 	if (jobs.size() == 1) {
 		BakeChunkData(jobs[0].chunk_ix, jobs[0].material_id, jobs[0].out_px, jobs[0].out_tris);
 	} else {
+#ifdef __wasm__
+		for (BakeJob& job : jobs) {
+			BakeChunkData(job.chunk_ix, job.material_id, job.out_px, job.out_tris);
+		}
+#else
 		const unsigned hw = std::thread::hardware_concurrency();
 		const size_t n_threads = std::min(jobs.size(), static_cast<size_t>(std::max(1u, hw)));
 		if (n_threads <= 1) {
@@ -558,6 +571,7 @@ std::vector<size_t> FarLandscapeMesh::EnsureChunksBatch(RenderScene& scene, cons
 			}
 			for (std::thread& w : workers) w.join();
 		}
+#endif
 	}
 
 	// 4. Upload textures in-place and commit triangles on the main thread.
