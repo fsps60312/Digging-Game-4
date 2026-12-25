@@ -7,7 +7,7 @@
 #include <vector>
 
 #ifndef DG4_VERSION_STRING
-#define DG4_VERSION_STRING "0.6.0"
+#define DG4_VERSION_STRING "0.7.0"
 #endif
 
 namespace dg4 {

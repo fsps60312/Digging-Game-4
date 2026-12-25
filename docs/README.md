@@ -4,8 +4,8 @@ Central documentation index for **Digging Game 4**.
 
 ## Contents
 
-- [`versions/`](versions/README.md): Release notes, separated per-version `CHANGELOG.md` files, and development render galleries (`failed/`, `iterations/`, `passed/`) for every Semantic Versioning 2.0.0 milestone from `v0.1.0` through `v0.6.0`, plus `unreleased/`.
-- Root [`VERSION`](../VERSION): Single source of truth for the engine's SemVer 2.0.0 string (`0.6.0`).
+- [`versions/`](versions/README.md): Release notes, separated per-version `CHANGELOG.md` files, and development render galleries (`failed/`, `iterations/`, `passed/`) for every Semantic Versioning 2.0.0 milestone from `v0.1.0` through `v0.7.0`, plus `unreleased/`.
+- Root [`VERSION`](../VERSION): Single source of truth for the engine's SemVer 2.0.0 string (`0.7.0`).
 - [`tools/generate_changelog.py`](../tools/generate_changelog.py): Build script that aggregates `docs/versions/*/CHANGELOG.md` into `build/CHANGELOG.md` on demand (`make changelog` or CMake target `changelog`).
 
 ## Semantic Versioning 2.0.0 Policy
