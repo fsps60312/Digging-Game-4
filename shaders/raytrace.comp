@@ -773,10 +773,9 @@ void SkyEvalEvent(in vec3 o, in vec3 d, inout vec3 col) {
 
 	float t = (u_sky_event_a.z - o.z) / d.z;
 	if (t <= 0.0f) return;
-	float px = o.x + d.x * t, py = o.y + d.y * t;
 	float hx = u_sky_event_a.x, hy = u_sky_event_a.y;
 	float aux_x = u_sky_event_b.x, aux_y = u_sky_event_b.y, seed = u_sky_event_b.w;
-	float rx = px - hx, ry = py - hy;
+	float rx = (o.x - hx) + d.x * t, ry = (o.y - hy) + d.y * t;
 
 	if (kind == 1) {
 		float alen = max(sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6f);
@@ -821,7 +820,7 @@ void SkyEvalEvent(in vec3 o, in vec3 d, inout vec3 col) {
 			float sx = hx - aux_x * (1.0f - au), sy = hy - aux_y * (1.0f - au);
 			float alen = max(sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6f);
 			float ax = aux_x / alen, ay = aux_y / alen;
-			float srx = px - sx, sry = py - sy;
+			float srx = (o.x - sx) + d.x * t, sry = (o.y - sy) + d.y * t;
 			float along = srx * ax + sry * ay, across = -srx * ay + sry * ax;
 			col += vec3(1.0f, 0.90f, 0.56f) * (exp(-sqrt(srx * srx + sry * sry) * 0.11f) * 1.6f);
 			if (along < 0.0f && along > -130.0f && abs(across) < 10.0f) {

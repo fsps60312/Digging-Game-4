@@ -527,8 +527,9 @@ int RunWorldRenderToPng(const WorldPngOptions& opts) {
 			CuteSunController sun_ctrl;
 			uint32_t ev_rng = 0x2468ACE1u;
 			const float sun_x = scene.Sky().sun_sphere.x;
+			const float anchor_x = static_cast<float>(cam.position.x);
 			sky::TriggerSkyEvent(ev_ctrl, static_cast<SkyEventKind>(opts.sky_event),
-				static_cast<float>(surface_y), sun_x, ev_rng);
+				static_cast<float>(surface_y), sun_x, ev_rng, anchor_x);
 			const float target_u = (opts.sky_event == 1) ? 0.56f : ((opts.sky_event == 2) ? 0.58f : 0.48f);
 			const float total_t = ev_ctrl.duration * target_u;
 			const int steps = std::max(1, static_cast<int>(total_t * 30.0f));
@@ -537,7 +538,7 @@ int RunWorldRenderToPng(const WorldPngOptions& opts) {
 			const Vec3f pp(world.PlayerPod().Body().position);
 			for (int i = 0; i < steps; ++i) {
 				bool fired = false;
-				sky::UpdateSkyEvent(ev_ctrl, step_dt, static_cast<float>(surface_y), sun_x, ev_rng, fired);
+				sky::UpdateSkyEvent(ev_ctrl, step_dt, static_cast<float>(surface_y), sun_x, ev_rng, fired, anchor_x);
 				Vec3f target_p(0.0f);
 				sky::SyncSkyEventToSky(ev_ctrl, scene.Sky(), &target_p);
 				CuteSunInputs in;

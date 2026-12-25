@@ -206,7 +206,8 @@ StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, 
 		}
 		bool ev_just_happened = false;
 		if (sky_enabled_ && pod_.Body().position.y > surface_y - 12.0) {
-			sky::UpdateSkyEvent(sky_event_, sim_dt, surface_y, static_cast<float>(sun_pos.x), cute_sun_rng_, ev_just_happened);
+			const float event_anchor_x = has_camera_pos_ ? static_cast<float>(last_camera_pos_.x) : static_cast<float>(pod_.Body().position.x);
+			sky::UpdateSkyEvent(sky_event_, sim_dt, surface_y, static_cast<float>(sun_pos.x), cute_sun_rng_, ev_just_happened, event_anchor_x);
 		}
 		SkyState tmp_ev_sky;
 		Vec3f ev_target(0.0f);

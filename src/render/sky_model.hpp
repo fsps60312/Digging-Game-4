@@ -206,9 +206,10 @@ bool IntersectCurvedOcean(const SkyState& s, const Vec3f& o, const Vec3f& d, flo
 void UpdateTimeOfDay(SkyState& s, float hours);
 
 // Distant 3D sky spectacles (Rocket Launch, Fireworks, Meteor)
-void TriggerSkyEvent(SkyEventController& ev, SkyEventKind kind, float surface_y, float sun_x, uint32_t& rng_state);
+void TriggerSkyEvent(SkyEventController& ev, SkyEventKind kind, float surface_y, float sun_x, uint32_t& rng_state,
+	float anchor_x = 0.0f);
 void UpdateSkyEvent(SkyEventController& ev, float dt, float surface_y, float sun_x, uint32_t& rng_state,
-	bool& out_just_happened);
+	bool& out_just_happened, float anchor_x = 0.0f);
 void SyncSkyEventToSky(const SkyEventController& ev, SkyState& s, Vec3f* out_target_pos = nullptr);
 
 // Advances the cute sun's idle, delayed pod-reactive, sky-event, and ambient animations.

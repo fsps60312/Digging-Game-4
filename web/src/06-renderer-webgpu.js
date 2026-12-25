@@ -403,10 +403,9 @@ fn sky_eval_event(o: vec3<f32>, d: vec3<f32>, col_in: vec3<f32>) -> vec3<f32> {
   if (ev_u <= 0.0 || kind <= 0 || d.z >= -1e-4) { return col; }
   let t = (u.sky_event_a.z - o.z) / d.z;
   if (t <= 0.0) { return col; }
-  let px = o.x + d.x * t; let py = o.y + d.y * t;
   let hx = u.sky_event_a.x; let hy = u.sky_event_a.y;
   let aux_x = u.sky_event_b.x; let aux_y = u.sky_event_b.y; let seed = u.sky_event_b.w;
-  let rx = px - hx; let ry = py - hy;
+  let rx = (o.x - hx) + d.x * t; let ry = (o.y - hy) + d.y * t;
   if (kind == 1) {
     let al = max(sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6);
     let ax = aux_x / al; let ay = aux_y / al;
@@ -443,7 +442,7 @@ fn sky_eval_event(o: vec3<f32>, d: vec3<f32>, col_in: vec3<f32>) -> vec3<f32> {
   if (kind == 2) {
     if (ev_u < 0.35) {
       let au = ev_u / 0.35;
-      let srx = px - (hx - aux_x * (1.0 - au)); let sry = py - (hy - aux_y * (1.0 - au));
+      let srx = (o.x - (hx - aux_x * (1.0 - au))) + d.x * t; let sry = (o.y - (hy - aux_y * (1.0 - au))) + d.y * t;
       let al = max(sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6);
       let ax = aux_x / al; let ay = aux_y / al;
       let along = srx * ax + sry * ay; let across = -srx * ay + sry * ax;

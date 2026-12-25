@@ -66,6 +66,8 @@ public:
 	const CuteSunController& CuteSun() const { return cute_sun_; }
 	SkyEventController& SkyEvent() { return sky_event_; }
 	const SkyEventController& SkyEvent() const { return sky_event_; }
+	const Vec3d& LastCameraPos() const { return last_camera_pos_; }
+	void SetLastCameraPos(const Vec3d& pos) { last_camera_pos_ = pos; has_camera_pos_ = true; }
 
 private:
 	WorldGrid terrain_;

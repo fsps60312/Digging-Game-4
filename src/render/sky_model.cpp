@@ -552,15 +552,13 @@ void EvalSkyEvent(const SkyState& s, const Vec3f& o, const Vec3f& d, Vec3f& col)
 	const float ez = s.sky_event_a.z;
 	const float t = (ez - o.z) / d.z;
 	if (t <= 0.0f) return;
-	const float px = o.x + d.x * t;
-	const float py = o.y + d.y * t;
 	const float hx = s.sky_event_a.x;
 	const float hy = s.sky_event_a.y;
 	const float aux_x = s.sky_event_b.x;
 	const float aux_y = s.sky_event_b.y;
 	const float seed = s.sky_event_b.w;
-	const float rx = px - hx;
-	const float ry = py - hy;
+	const float rx = (o.x - hx) + d.x * t;
+	const float ry = (o.y - hy) + d.y * t;
 
 	if (kind == 1) {
 		// Distant Rocket Launch: billowing smoke contrail + bright flame plume + capsule w/ red nosecone
@@ -623,7 +621,7 @@ void EvalSkyEvent(const SkyState& s, const Vec3f& o, const Vec3f& d, Vec3f& col)
 			const float sy = hy - aux_y * (1.0f - au);
 			const float alen = std::max(std::sqrt(aux_x * aux_x + aux_y * aux_y), 1e-6f);
 			const float ax = aux_x / alen, ay = aux_y / alen;
-			const float srx = px - sx, sry = py - sy;
+			const float srx = (o.x - sx) + d.x * t, sry = (o.y - sy) + d.y * t;
 			const float along = srx * ax + sry * ay;
 			const float across = -srx * ay + srx * 0.0f + sry * ax;
 			const float hdist = std::sqrt(srx * srx + sry * sry);
@@ -997,7 +995,8 @@ Vec3f Backdrop(const SkyState& s, const Vec3f& o, const Vec3f& d) {
 	return SkyDomeColor(s, o, d);
 }
 
-void TriggerSkyEvent(SkyEventController& ev, SkyEventKind kind, float surface_y, float sun_x, uint32_t& rng_state) {
+void TriggerSkyEvent(SkyEventController& ev, SkyEventKind kind, float surface_y, float sun_x, uint32_t& rng_state,
+	float anchor_x) {
 	auto next_unit = [&]() -> float {
 		rng_state = Pcg(rng_state + 0x9E3779B9u);
 		return static_cast<float>(rng_state) * (1.0f / 4294967296.0f);
@@ -1006,24 +1005,24 @@ void TriggerSkyEvent(SkyEventController& ev, SkyEventKind kind, float surface_y,
 	ev.age = 0.0f;
 	ev.reaction_notified = false;
 	ev.seed = 1.0f + 10.0f * next_unit();
-	// Stage spectacle in open sky opposite the sun so the sun turns noticeably across the sky to watch it
+	// Stage spectacle in open sky opposite the sun around the viewport anchor_x
 	const float side = (sun_x >= 0.0f) ? -1.0f : 1.0f;
 
 	switch (kind) {
 	case SkyEventKind::Rocket:
 		ev.duration = 6.5f;
-		ev.start_pos = Vec3f(side * (340.0f + 140.0f * next_unit()), surface_y + 115.0f, -1600.0f);
+		ev.start_pos = Vec3f(anchor_x + side * (340.0f + 140.0f * next_unit()), surface_y + 115.0f, -1600.0f);
 		ev.end_pos   = Vec3f(ev.start_pos.x - side * (160.0f + 80.0f * next_unit()), surface_y + 520.0f, -1600.0f);
 		break;
 	case SkyEventKind::Fireworks:
 		ev.duration = 4.6f;
-		ev.end_pos   = Vec3f(side * (300.0f + 120.0f * next_unit()), surface_y + 315.0f + 40.0f * next_unit(), -1500.0f);
+		ev.end_pos   = Vec3f(anchor_x + side * (300.0f + 120.0f * next_unit()), surface_y + 315.0f + 40.0f * next_unit(), -1500.0f);
 		ev.start_pos = Vec3f(ev.end_pos.x + (next_unit() * 2.0f - 1.0f) * 60.0f, surface_y + 85.0f, -1500.0f);
 		break;
 	case SkyEventKind::Meteor:
 		ev.duration = 2.6f;
-		ev.start_pos = Vec3f(side * (680.0f + 140.0f * next_unit()), surface_y + 560.0f, -1800.0f);
-		ev.end_pos   = Vec3f(side * (110.0f + 90.0f * next_unit()), surface_y + 260.0f, -1800.0f);
+		ev.start_pos = Vec3f(anchor_x + side * (680.0f + 140.0f * next_unit()), surface_y + 560.0f, -1800.0f);
+		ev.end_pos   = Vec3f(anchor_x + side * (110.0f + 90.0f * next_unit()), surface_y + 260.0f, -1800.0f);
 		break;
 	case SkyEventKind::None:
 		ev.duration = 0.0f;
@@ -1032,7 +1031,7 @@ void TriggerSkyEvent(SkyEventController& ev, SkyEventKind kind, float surface_y,
 }
 
 void UpdateSkyEvent(SkyEventController& ev, float dt, float surface_y, float sun_x, uint32_t& rng_state,
-	bool& out_just_happened) {
+	bool& out_just_happened, float anchor_x) {
 	out_just_happened = false;
 	auto next_unit = [&]() -> float {
 		rng_state = Pcg(rng_state + 0x9E3779B9u);
@@ -1043,7 +1042,7 @@ void UpdateSkyEvent(SkyEventController& ev, float dt, float surface_y, float sun
 		ev.cooldown -= step;
 		if (ev.cooldown <= 0.0f) {
 			const int pick = 1 + static_cast<int>(next_unit() * 3.0f) % 3;
-			TriggerSkyEvent(ev, static_cast<SkyEventKind>(pick), surface_y, sun_x, rng_state);
+			TriggerSkyEvent(ev, static_cast<SkyEventKind>(pick), surface_y, sun_x, rng_state, anchor_x);
 			ev.cooldown = 16.0f + 18.0f * next_unit();
 		}
 		return;

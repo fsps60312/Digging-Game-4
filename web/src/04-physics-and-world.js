@@ -2054,7 +2054,7 @@ class World {
     this.sky.cloud_time = this.cloudTime;
     let evJust = false;
     if (this.sky.enabled && this.pod.rb.position[1] > this.sky.surface_y - 12.0) {
-      evJust = updateSkyEvent(this.skyEvent, clampedDt, this.sky.surface_y, this.sky.sun_sphere[0]);
+      evJust = updateSkyEvent(this.skyEvent, clampedDt, this.sky.surface_y, this.sky.sun_sphere[0], this.camera.position[0]);
     }
     const evPos = syncSkyEventToSky(this.skyEvent, this.sky);
     const diggingSurface = !!(this.pod.diggingCell && this.pod.diggingCell[1] >= -6);

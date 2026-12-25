@@ -661,6 +661,50 @@ void TestSkyAndLandscape() {
 		EXPECT_TRUE(max_diff > 0.15f);
 		EXPECT_TRUE(sun_ev.target_kind == 2);
 		EXPECT_TRUE(sun_ev.yaw < 0.0f); // event staged opposite afternoon +X sun -> sun looks left (-X)
+
+		// Far-X viewport anchoring: at x=120,000 the spectacle spawns around the viewport and renders visibly
+		// with cancellation-free rays while the sun turns by the exact same angle as at x=0.
+		constexpr float kFarX = 120000.0f;
+		SkyEventController ev_far;
+		CuteSunController sun_far;
+		uint32_t far_rng = 2026u + static_cast<uint32_t>(ek);
+		sky::TriggerSkyEvent(ev_far, static_cast<SkyEventKind>(ek), sun_s.surface_y, sun_s.sun_sphere.x, far_rng, kFarX);
+		Vec3f target_far(0.0f);
+		SkyState far_sky = sun_s;
+		const Vec3f cam_far(kFarX + cam_15.x, cam_15.y, cam_15.z);
+		for (int i = 0; i < steps; ++i) {
+			bool fired = false;
+			sky::UpdateSkyEvent(ev_far, 1.0f / 30.0f, sun_s.surface_y, sun_s.sun_sphere.x, far_rng, fired, kFarX);
+			sky::SyncSkyEventToSky(ev_far, far_sky, &target_far);
+			CuteSunInputs in;
+			in.sun_pos = sc_d;
+			in.cam_pos = cam_far;
+			in.has_cam_pos = true;
+			in.surface_y = sun_s.surface_y;
+			in.time_of_day = 15.0f;
+			in.pod_pos = Vec3f(kFarX + pod_15.x, pod_15.y, pod_15.z);
+			in.sky_event_active = (ev_far.kind != 0);
+			in.sky_event_kind = ev_far.kind;
+			in.sky_event_progress = far_sky.sky_event_a.w;
+			in.sky_event_pos = target_far;
+			in.sky_event_just_happened = fired;
+			sky::UpdateCuteSun(sun_far, 1.0f / 30.0f, in, far_rng);
+		}
+		EXPECT_TRUE(std::abs(target_far.x - kFarX) < 900.0f);
+		EXPECT_TRUE(sun_far.target_kind == 2 && sun_far.yaw < 0.0f);
+		EXPECT_NEAR(sun_far.yaw, sun_ev.yaw, 1e-3);
+		SkyState no_far_sky = far_sky;
+		no_far_sky.sky_event_a.w = 0.0f;
+		float max_far_diff = 0.0f;
+		for (int sy = -2; sy <= 2; ++sy) {
+			for (int sx = -2; sx <= 2; ++sx) {
+				const Vec3f sample_p = target_far + Vec3f(sx * 40.0f, sy * 35.0f, 0.0f);
+				const Vec3f dir_ev = SafeNormalize(sample_p - cam_far);
+				const float d = Length(sky::Backdrop(far_sky, cam_far, dir_ev) - sky::Backdrop(no_far_sky, cam_far, dir_ev));
+				if (d > max_far_diff) max_far_diff = d;
+			}
+		}
+		EXPECT_TRUE(max_far_diff > 0.05f);
 	}
 
 	std::cout << "  Verified dawn/noon/sunset/night palettes, ground/soil-wall hits, cute 3D sun, delays & sky spectacles (modes="

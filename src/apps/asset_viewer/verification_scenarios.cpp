@@ -166,7 +166,7 @@ void WorldScenarioSession::StepSunAndEvent(float dt, bool pod_digging_trigger, b
 	if (world_->SkyEvent().kind != 0) {
 		bool ev_fire = false;
 		sky::UpdateSkyEvent(world_->SkyEvent(), dt, static_cast<float>(surface_y_),
-			tmp_sky.sun_sphere.x, scenario_rng_, ev_fire);
+			tmp_sky.sun_sphere.x, scenario_rng_, ev_fire, static_cast<float>(world_->LastCameraPos().x));
 		if (ev_fire) fired = true;
 	}
 	Vec3f target_p(0.0f);
@@ -174,6 +174,8 @@ void WorldScenarioSession::StepSunAndEvent(float dt, bool pod_digging_trigger, b
 
 	CuteSunInputs in;
 	in.sun_pos = sp;
+	in.cam_pos = Vec3f(world_->LastCameraPos());
+	in.has_cam_pos = true;
 	in.surface_y = static_cast<float>(surface_y_);
 	in.time_of_day = hours;
 	in.pod_pos = pp;
@@ -230,12 +232,13 @@ void WorldScenarioSession::LoadPreset(const WorldScenarioPreset& preset, RenderS
 		surface_smoke_warmed_ = true;
 	}
 
+	world_->SetLastCameraPos(Vec3d(preset.cam_x, preset.cam_y, preset.cam_z));
 	if (preset.sky_event > 0) {
 		SkyState tmp_sky;
 		tmp_sky.surface_y = static_cast<float>(surface_y_);
 		sky::UpdateTimeOfDay(tmp_sky, static_cast<float>(preset.time_of_day));
 		sky::TriggerSkyEvent(world_->SkyEvent(), static_cast<SkyEventKind>(preset.sky_event),
-			static_cast<float>(surface_y_), tmp_sky.sun_sphere.x, scenario_rng_);
+			static_cast<float>(surface_y_), tmp_sky.sun_sphere.x, scenario_rng_, static_cast<float>(preset.cam_x));
 		const float target_u = (preset.sky_event == 1) ? 0.56f : ((preset.sky_event == 2) ? 0.58f : 0.48f);
 		const float total_t = world_->SkyEvent().duration * target_u;
 		const int steps = std::max(1, static_cast<int>(total_t * 30.0f));
@@ -305,7 +308,7 @@ int WorldScenarioSession::CycleSkyEvent() {
 	sun_expr_override_ = -1;
 	sun_anim_active_ = true;
 	sky::TriggerSkyEvent(world_->SkyEvent(), static_cast<SkyEventKind>(next),
-		static_cast<float>(surface_y_), tmp_sky.sun_sphere.x, scenario_rng_);
+		static_cast<float>(surface_y_), tmp_sky.sun_sphere.x, scenario_rng_, static_cast<float>(world_->LastCameraPos().x));
 	return next;
 }
 

@@ -111,7 +111,7 @@ function createSkyEventController() {
   };
 }
 
-function triggerSkyEvent(ev, kind, surfaceY, sunX) {
+function triggerSkyEvent(ev, kind, surfaceY, sunX, anchorX = 0.0) {
   const nextUnit = () => {
     ev.rng_state = skyPcg32((ev.rng_state + 0x9E3779B9) >>> 0);
     return ev.rng_state / 4294967296.0;
@@ -123,22 +123,22 @@ function triggerSkyEvent(ev, kind, surfaceY, sunX) {
   const side = sunX >= 0.0 ? -1.0 : 1.0;
   if (ev.kind === 1) {
     ev.duration = 6.5;
-    ev.start_pos = [side * (340.0 + 140.0 * nextUnit()), surfaceY + 115.0, -1600.0];
+    ev.start_pos = [anchorX + side * (340.0 + 140.0 * nextUnit()), surfaceY + 115.0, -1600.0];
     ev.end_pos   = [ev.start_pos[0] - side * (160.0 + 80.0 * nextUnit()), surfaceY + 520.0, -1600.0];
   } else if (ev.kind === 2) {
     ev.duration = 4.6;
-    ev.end_pos   = [side * (300.0 + 120.0 * nextUnit()), surfaceY + 315.0 + 40.0 * nextUnit(), -1500.0];
+    ev.end_pos   = [anchorX + side * (300.0 + 120.0 * nextUnit()), surfaceY + 315.0 + 40.0 * nextUnit(), -1500.0];
     ev.start_pos = [ev.end_pos[0] + (nextUnit() * 2.0 - 1.0) * 60.0, surfaceY + 85.0, -1500.0];
   } else if (ev.kind === 3) {
     ev.duration = 2.6;
-    ev.start_pos = [side * (680.0 + 140.0 * nextUnit()), surfaceY + 560.0, -1800.0];
-    ev.end_pos   = [side * (110.0 + 90.0 * nextUnit()), surfaceY + 260.0, -1800.0];
+    ev.start_pos = [anchorX + side * (680.0 + 140.0 * nextUnit()), surfaceY + 560.0, -1800.0];
+    ev.end_pos   = [anchorX + side * (110.0 + 90.0 * nextUnit()), surfaceY + 260.0, -1800.0];
   } else {
     ev.duration = 0.0;
   }
 }
 
-function updateSkyEvent(ev, dt, surfaceY, sunX) {
+function updateSkyEvent(ev, dt, surfaceY, sunX, anchorX = 0.0) {
   const nextUnit = () => {
     ev.rng_state = skyPcg32((ev.rng_state + 0x9E3779B9) >>> 0);
     return ev.rng_state / 4294967296.0;
@@ -147,7 +147,7 @@ function updateSkyEvent(ev, dt, surfaceY, sunX) {
   if (ev.kind === 0) {
     ev.cooldown -= step;
     if (ev.cooldown <= 0.0) {
-      triggerSkyEvent(ev, 1 + (Math.floor(nextUnit() * 3.0) % 3), surfaceY, sunX);
+      triggerSkyEvent(ev, 1 + (Math.floor(nextUnit() * 3.0) % 3), surfaceY, sunX, anchorX);
       ev.cooldown = 16.0 + 18.0 * nextUnit();
     }
     return false;

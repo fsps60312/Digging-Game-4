@@ -222,25 +222,33 @@ const sunEffR = api.computeVirtualSunPosition(api.computeSunPosition(sky12.surfa
 assert.ok(dotFwdToPod(reactL, sunEffL, [-180, -22, 0]) > 0.999, "Noon sun must face left pod via virtual sun pos");
 assert.ok(dotFwdToPod(reactR, sunEffR, [ 180, -22, 0]) > 0.999, "Noon sun must face right pod via virtual sun pos");
 
-// Distant sky spectacles (Rocket=1, Fireworks=2, Meteor=3) with delayed sun tracking
+// Distant sky spectacles (Rocket=1, Fireworks=2, Meteor=3) with delayed sun tracking & far-X viewport anchoring
 for (const ek of [1, 2, 3]) {
-  const ev = api.createSkyEventController();
-  const sEv = api.createCuteSunController();
-  const evSky = api.createSkyState();
-  api.updateTimeOfDay(evSky, 15.0);
-  api.triggerSkyEvent(ev, ek, evSky.surface_y, evSky.sun_sphere[0]);
-  const tgtU = ek === 1 ? 0.56 : (ek === 2 ? 0.58 : 0.48);
-  const steps = Math.floor(ev.duration * tgtU * 30);
-  for (let i = 0; i < steps; i++) {
-    const fired = api.updateSkyEvent(ev, 1 / 30, evSky.surface_y, evSky.sun_sphere[0]);
-    const evPos = api.syncSkyEventToSky(ev, evSky);
-    api.updateCuteSun(sEv, evSky, 1 / 30, [9, -21, 0], [0, 0, 0], false, {
-      camPos: cam15, evActive: ev.kind !== 0, evKind: ev.kind, evPos, evJust: fired
-    });
-  }
-  assert.ok(evSky.sky_event_a[3] > 0.3, "Sky event " + ek + " progress active");
-  assert.strictEqual(sEv.target_kind, 2, "Sun should watch sky event " + ek);
-  assert.ok(sEv.yaw < 0, "Afternoon sun should turn left toward spectacle " + ek);
+  const runEv = (anchorX) => {
+    const ev = api.createSkyEventController();
+    const sEv = api.createCuteSunController();
+    const evSky = api.createSkyState();
+    api.updateTimeOfDay(evSky, 15.0);
+    api.triggerSkyEvent(ev, ek, evSky.surface_y, evSky.sun_sphere[0], anchorX);
+    const tgtU = ek === 1 ? 0.56 : (ek === 2 ? 0.58 : 0.48);
+    const steps = Math.floor(ev.duration * tgtU * 30);
+    let evPos = [0, 0, -1600];
+    for (let i = 0; i < steps; i++) {
+      const fired = api.updateSkyEvent(ev, 1 / 30, evSky.surface_y, evSky.sun_sphere[0], anchorX);
+      evPos = api.syncSkyEventToSky(ev, evSky);
+      api.updateCuteSun(sEv, evSky, 1 / 30, [anchorX + 9, -21, 0], [0, 0, 0], false, {
+        camPos: [anchorX + 9, -21, 47.4], evActive: ev.kind !== 0, evKind: ev.kind, evPos, evJust: fired
+      });
+    }
+    return { evSky, sEv, evPos };
+  };
+  const r0 = runEv(0.0);
+  const rFar = runEv(120000.0);
+  assert.ok(r0.evSky.sky_event_a[3] > 0.3, "Sky event " + ek + " progress active");
+  assert.strictEqual(r0.sEv.target_kind, 2, "Sun should watch sky event " + ek);
+  assert.ok(r0.sEv.yaw < 0, "Afternoon sun should turn left toward spectacle " + ek);
+  assert.ok(Math.abs(rFar.evPos[0] - 120000.0) < 900.0, "Far-X sky event " + ek + " must spawn near viewport anchorX=120000");
+  assert.ok(rFar.sEv.yaw < 0 && Math.abs(rFar.sEv.yaw - r0.sEv.yaw) < 1e-3, "Far-X sun yaw must match origin yaw for event " + ek);
 }
 console.log("[PASS] Day/night cycle palettes, cute 3D sun, delays & sky spectacles OK");
 
