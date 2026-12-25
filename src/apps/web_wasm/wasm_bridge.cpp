@@ -359,10 +359,17 @@ void dg4_build_frame(int32_t viewport_w, int32_t viewport_h, int32_t for_webgpu)
 		const auto& m = g_engine->mtls[i];
 		float* o = &g_engine->mtl_flat[i * 12u];
 		const bool is_wall = (i < g_engine->mtl_is_soil_wall.size() && g_engine->mtl_is_soil_wall[i] != 0u);
-		const float scale = is_wall ? 0.52f : 1.0f;
-		o[0] = m.ambient.x * scale;  o[1] = m.ambient.y * scale;  o[2] = m.ambient.z * scale;  o[3] = m.alpha;
-		o[4] = m.diffuse.x * scale;  o[5] = m.diffuse.y * scale;  o[6] = m.diffuse.z * scale;
-		o[7] = (i < g_engine->mtl_tex_ids.size()) ? g_engine->mtl_tex_ids[i] : -1.0f;
+		const float tex_id = (i < g_engine->mtl_tex_ids.size()) ? g_engine->mtl_tex_ids[i] : -1.0f;
+		if (tex_id >= 0.0f) {
+			// Native shaders ignore Material::diffuse (default green) when textured; emit neutral white
+			// (or 0.52x for darkened cave soil_back_wall) since WebGL2/WebGPU multiply tex * m1.xyz.
+			const float tint = is_wall ? 0.52f : 1.0f;
+			o[0] = tint * 0.5f; o[1] = tint * 0.5f; o[2] = tint * 0.5f; o[3] = m.alpha;
+			o[4] = tint;        o[5] = tint;        o[6] = tint;        o[7] = tex_id;
+		} else {
+			o[0] = m.ambient.x; o[1] = m.ambient.y; o[2] = m.ambient.z; o[3] = m.alpha;
+			o[4] = m.diffuse.x; o[5] = m.diffuse.y; o[6] = m.diffuse.z; o[7] = -1.0f;
+		}
 		o[8] = m.specular.x; o[9] = m.specular.y; o[10] = m.specular.z; o[11] = m.specular_exp;
 	}
 

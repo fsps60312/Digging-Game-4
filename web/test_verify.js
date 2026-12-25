@@ -209,6 +209,27 @@ function checkWebSkyBudgets(label, srcText, startTok, endTok, oceanSig, noiseTok
   assert.ok(digY < settleY - 3.0, "Pod should dig downward into Soil: settleY=" + settleY + " digY=" + digY);
 
   world.buildFrame(false);
+  // Regression check: textured block materials must use neutral white (1,1,1) diffuse (not default green),
+  // and soil_back_wall must use (0.52,0.52,0.52).
+  let whiteBlockMtls = 0, wallMtls = 0;
+  for (let i = 0; i < world.mtlCount; i++) {
+    const o = i * 12;
+    const texId = world.mtlFlat[o + 7];
+    const dr = world.mtlFlat[o + 4], dg = world.mtlFlat[o + 5], db = world.mtlFlat[o + 6];
+    if (texId >= 0 && texId <= 15) {
+      if (texId === 0 && dr < 0.9) {
+        assert.ok(Math.abs(dr - 0.52) < 1e-4 && Math.abs(dg - 0.52) < 1e-4 && Math.abs(db - 0.52) < 1e-4,
+          "soil_back_wall diffuse must be 0.52x gray: " + [dr, dg, db]);
+        wallMtls++;
+      } else {
+        assert.ok(Math.abs(dr - 1.0) < 1e-4 && Math.abs(dg - 1.0) < 1e-4 && Math.abs(db - 1.0) < 1e-4,
+          "Block material tex_id=" + texId + " diffuse must be (1,1,1), got: " + [dr, dg, db]);
+        whiteBlockMtls++;
+      }
+    }
+  }
+  assert.ok(whiteBlockMtls >= 16, "Expected >=16 neutral white block materials, got " + whiteBlockMtls);
+  assert.strictEqual(wallMtls, 1, "Expected exactly 1 soil_back_wall material");
   assert.ok(world.bvh.triCount > 500 && world.bvh.nodeCount > 50, "BVH2 build valid");
   assert.strictEqual(world.bvh.bvhData.length, world.bvh.nodeCount * 8, "BVH2 zero-copy length");
   assert.strictEqual(world.bvh.triGeomData.length, world.bvh.triCount * 12, "Geom RGBA32F length");
