@@ -1,8 +1,8 @@
 #include "test_harness.hpp"
 
 #include "render/render_scene.hpp"
-#include "scenarios/debug_overlay.hpp"
-#include "scenarios/scenario.hpp"
+#include "tools/physics_visualizer/scenarios/debug_overlay.hpp"
+#include "tools/physics_visualizer/scenarios/scenario.hpp"
 
 #include <iostream>
 #include <string>

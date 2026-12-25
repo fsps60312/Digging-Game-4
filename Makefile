@@ -34,26 +34,26 @@ SIM_SRCS := \
 	src/world/world.cpp
 
 SCENARIO_SRCS := \
-	src/scenarios/debug_overlay.cpp \
-	src/scenarios/scenario_runner.cpp \
-	src/scenarios/cases/01_drop_settle.cpp \
-	src/scenarios/cases/02_tilted_recovery.cpp \
-	src/scenarios/cases/03_track_drive.cpp \
-	src/scenarios/cases/04_seam_dig.cpp \
-	src/scenarios/cases/05_horizontal_dig.cpp \
-	src/scenarios/cases/06_hover_slalom.cpp \
-	src/scenarios/cases/07_wall_impact.cpp \
-	src/scenarios/cases/08_particle_chamber.cpp \
-	src/scenarios/cases/09_corner_edge_poke.cpp \
-	src/scenarios/cases/10_gear_corner_step.cpp \
-	src/scenarios/cases/11_spinning_ricochet.cpp \
-	src/scenarios/cases/12_hypersonic_impact.cpp \
-	src/scenarios/cases/13_high_speed_gap_jump.cpp \
-	src/scenarios/cases/14_high_speed_drop.cpp \
-	src/scenarios/cases/15_high_speed_corner_drop.cpp \
-	src/scenarios/cases/16_diagonal_ceiling_impact.cpp \
-	src/scenarios/cases/17_upward_corner_wedge.cpp \
-	src/scenarios/cases/18_ceiling_slide_steer.cpp
+	src/tools/physics_visualizer/scenarios/debug_overlay.cpp \
+	src/tools/physics_visualizer/scenarios/scenario_runner.cpp \
+	src/tools/physics_visualizer/scenarios/cases/01_drop_settle.cpp \
+	src/tools/physics_visualizer/scenarios/cases/02_tilted_recovery.cpp \
+	src/tools/physics_visualizer/scenarios/cases/03_track_drive.cpp \
+	src/tools/physics_visualizer/scenarios/cases/04_seam_dig.cpp \
+	src/tools/physics_visualizer/scenarios/cases/05_horizontal_dig.cpp \
+	src/tools/physics_visualizer/scenarios/cases/06_hover_slalom.cpp \
+	src/tools/physics_visualizer/scenarios/cases/07_wall_impact.cpp \
+	src/tools/physics_visualizer/scenarios/cases/08_particle_chamber.cpp \
+	src/tools/physics_visualizer/scenarios/cases/09_corner_edge_poke.cpp \
+	src/tools/physics_visualizer/scenarios/cases/10_gear_corner_step.cpp \
+	src/tools/physics_visualizer/scenarios/cases/11_spinning_ricochet.cpp \
+	src/tools/physics_visualizer/scenarios/cases/12_hypersonic_impact.cpp \
+	src/tools/physics_visualizer/scenarios/cases/13_high_speed_gap_jump.cpp \
+	src/tools/physics_visualizer/scenarios/cases/14_high_speed_drop.cpp \
+	src/tools/physics_visualizer/scenarios/cases/15_high_speed_corner_drop.cpp \
+	src/tools/physics_visualizer/scenarios/cases/16_diagonal_ceiling_impact.cpp \
+	src/tools/physics_visualizer/scenarios/cases/17_upward_corner_wedge.cpp \
+	src/tools/physics_visualizer/scenarios/cases/18_ceiling_slide_steer.cpp
 
 PLATFORM_SRCS := \
 	src/platform/window_x11.cpp

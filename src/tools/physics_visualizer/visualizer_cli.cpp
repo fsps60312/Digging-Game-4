@@ -2,7 +2,7 @@
 
 #include "core/version.hpp"
 #include "render/render_scene.hpp"
-#include "scenarios/scenario.hpp"
+#include "tools/physics_visualizer/scenarios/scenario.hpp"
 
 #include <cstdio>
 #include <iostream>

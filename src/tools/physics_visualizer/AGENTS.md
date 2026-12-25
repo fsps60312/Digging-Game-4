@@ -8,6 +8,7 @@ Executable target `physics_visualizer` (links `dg4_scenarios` + `dg4_render_gl`)
 
 ## Module Layout
 
+- `scenarios/`: Shared headless physics scenarios runner, isolated `cases/*.cpp`, and genuine 3D `PhysicsDebugOverlay` (zero GL/window deps, linked via `dg4_scenarios`).
 - `visualizer_cli.{hpp,cpp}`: Scenario catalog/controls formatting, `?` HUD help text, and `--headless` batch runner (zero GL/window deps).
 - `visualizer_app.{hpp,cpp}`: Interactive OpenGL 4.3 GUI loop, orbit/follow camera, time-scaling, single-step, 3D debug overlay toggle, and `?` HUD overlay.
 - `main.cpp`: Thin CLI parser, scenario/category filtering, and logging bootstrap.

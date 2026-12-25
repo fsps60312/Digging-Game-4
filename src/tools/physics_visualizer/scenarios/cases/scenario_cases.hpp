@@ -1,11 +1,11 @@
 #pragma once
 
-#include "scenarios/scenario.hpp"
+#include "tools/physics_visualizer/scenarios/scenario.hpp"
 
 namespace dg4 {
 namespace scenarios {
 
-// Each scenario lives in its own isolated .cpp file under src/scenarios/cases/
+// Each scenario lives in its own isolated .cpp file under src/tools/physics_visualizer/scenarios/cases/
 // so adding a new scenario never modifies existing scenario implementations.
 PhysicsScenario MakeDropSettleScenario();
 PhysicsScenario MakeTiltedRecoveryScenario();

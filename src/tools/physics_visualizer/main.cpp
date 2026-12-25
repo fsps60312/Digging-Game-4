@@ -1,7 +1,7 @@
 #include "core/log.hpp"
 #include "core/paths.hpp"
 #include "core/version.hpp"
-#include "scenarios/scenario.hpp"
+#include "tools/physics_visualizer/scenarios/scenario.hpp"
 #include "tools/physics_visualizer/visualizer_app.hpp"
 #include "tools/physics_visualizer/visualizer_cli.hpp"
 

@@ -1,4 +1,4 @@
-#include "scenarios/cases/scenario_cases.hpp"
+#include "tools/physics_visualizer/scenarios/cases/scenario_cases.hpp"
 
 #include <cmath>
 #include <sstream>

@@ -6,8 +6,8 @@
 #include "platform/window.hpp"
 #include "render/gl_loader.hpp"
 #include "render/raytracer_renderer.hpp"
-#include "scenarios/debug_overlay.hpp"
-#include "scenarios/scenario.hpp"
+#include "tools/physics_visualizer/scenarios/debug_overlay.hpp"
+#include "tools/physics_visualizer/scenarios/scenario.hpp"
 #include "tools/physics_visualizer/visualizer_cli.hpp"
 
 #include <algorithm>

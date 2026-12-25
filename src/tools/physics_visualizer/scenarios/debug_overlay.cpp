@@ -1,4 +1,4 @@
-#include "scenarios/debug_overlay.hpp"
+#include "tools/physics_visualizer/scenarios/debug_overlay.hpp"
 
 #include "core/constants.hpp"
 

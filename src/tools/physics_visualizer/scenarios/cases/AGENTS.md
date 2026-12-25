@@ -1,8 +1,8 @@
 ---
-description: Per-scenario isolation rules for individual physics test case files in src/scenarios/cases/.
+description: Per-scenario isolation rules for individual physics test case files in src/tools/physics_visualizer/scenarios/cases/.
 ---
 
-# `src/scenarios/cases/` — Individual Physics Scenario Cases
+# `src/tools/physics_visualizer/scenarios/cases/` — Individual Physics Scenario Cases
 
 Each `.cpp` file in this directory defines **exactly one** self-contained `PhysicsScenario` factory function declared in `scenario_cases.hpp`.
 

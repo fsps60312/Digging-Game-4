@@ -1,8 +1,8 @@
 ---
-description: Shared headless physics scenarios runner and genuine 3D debug overlay rules in src/scenarios/.
+description: Shared headless physics scenarios runner and genuine 3D debug overlay rules in src/tools/physics_visualizer/scenarios/.
 ---
 
-# `src/scenarios/` — Physics Test Scenarios & 3D Debug Overlay
+# `src/tools/physics_visualizer/scenarios/` — Physics Test Scenarios & 3D Debug Overlay
 
 Part of `dg4_scenarios` (links `dg4_sim`, zero OpenGL or window dependencies) so **both** `physics_visualizer` and headless `dg4_tests` execute the exact same scenarios.
 
@@ -14,8 +14,8 @@ Part of `dg4_scenarios` (links `dg4_sim`, zero OpenGL or window dependencies) so
 
 ## Adding a New Scenario (Zero Edits to Existing Scenarios)
 
-1. Create a new file `src/scenarios/cases/NN_<slug>.cpp` returning a `PhysicsScenario` with a unique `slug`, `category`, deterministic `seed`, and `verify` predicate.
-2. Declare its factory in `src/scenarios/cases/scenario_cases.hpp`.
-3. Register one `add(scenarios::Make...());` line in `BuildScenarios()` (`src/scenarios/scenario_runner.cpp`) — sequential `id`s are auto-assigned.
+1. Create a new file `src/tools/physics_visualizer/scenarios/cases/NN_<slug>.cpp` returning a `PhysicsScenario` with a unique `slug`, `category`, deterministic `seed`, and `verify` predicate.
+2. Declare its factory in `src/tools/physics_visualizer/scenarios/cases/scenario_cases.hpp`.
+3. Register one `add(scenarios::Make...());` line in `BuildScenarios()` (`src/tools/physics_visualizer/scenarios/scenario_runner.cpp`) — sequential `id`s are auto-assigned.
 4. Add the new `.cpp` path to both `CMakeLists.txt` and `Makefile`.
 5. Never edit existing `cases/*.cpp` files unless intentionally fixing a bug in that specific scenario.
