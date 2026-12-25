@@ -347,4 +347,73 @@ console.log("[PASS] World physics, dual tracks, 180-deg turn, vert/horiz digging
             ", settleDrift=" + settleDrift.toFixed(3) + ", turnDrift=" + turnDrift.toFixed(3) +
             ", digY=" + world.pod.rb.position[1].toFixed(2) + ", hDigX=" + hWorld.pod.rb.position[0].toFixed(2) + ")");
 
+// 5. Device-agnostic performance & shader complexity budgets
+function stripShaderComments(src) {
+  return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+}
+function extractBraceBody(src, sig) {
+  const start = src.lastIndexOf(sig);
+  assert.ok(start >= 0, "Missing shader function: " + sig);
+  const open = src.indexOf("{", start + sig.length);
+  assert.ok(open >= 0, "Missing opening brace for: " + sig);
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === "{") depth++;
+    else if (src[i] === "}") {
+      depth--;
+      if (depth === 0) return src.slice(open, i + 1);
+    }
+  }
+  assert.fail("Unclosed brace in: " + sig);
+}
+function checkWebSkyBudgets(label, filePath, startTok, endTok, oceanSig, noiseTok, fbmTok, ridgeTok, traceSig) {
+  const raw = stripShaderComments(fs.readFileSync(filePath, "utf8"));
+  const s0 = raw.indexOf(startTok);
+  const s1 = raw.indexOf(endTok, s0);
+  assert.ok(s0 >= 0 && s1 > s0, label + " sky section bounds missing");
+  const skySec = raw.slice(s0, s1 + endTok.length + 200);
+  assert.strictEqual((skySec.match(/\bwhile\s*\(/g) || []).length, 0, label + " sky section must have 0 while loops");
+  let maxForBound = 0;
+  const forRe = /\bfor\s*\(([^;]*);([^;]*);[^)]*\)/g;
+  let m;
+  while ((m = forRe.exec(skySec)) !== null) {
+    const cond = m[2];
+    const cmp = cond.match(/<(=)?\s*(\d+)/);
+    if (cmp) {
+      const bound = parseInt(cmp[2], 10) + (cmp[1] ? 1 : 0);
+      if (bound > maxForBound) maxForBound = bound;
+    }
+  }
+  assert.ok(maxForBound <= 16, label + " sky section for-loop bound too high: " + maxForBound);
+  const oceanBody = extractBraceBody(raw, oceanSig);
+  assert.strictEqual((oceanBody.match(/\b(for|while)\s*\(/g) || []).length, 0, label + " ocean shader must have 0 loops");
+  const oceanNoiseCount = (oceanBody.match(new RegExp(noiseTok + "\\s*\\(", "g")) || []).length;
+  assert.ok(oceanNoiseCount <= 4, label + " ocean noise2 count too high: " + oceanNoiseCount);
+  assert.strictEqual(oceanBody.includes(fbmTok + "("), false, label + " ocean must not call " + fbmTok);
+  assert.strictEqual(oceanBody.includes(ridgeTok + "("), false, label + " ocean must not call " + ridgeTok);
+  const traceBody = extractBraceBody(raw, traceSig);
+  assert.ok(traceBody.includes("layer < 8") || traceBody.includes("layer: i32 = 0; layer < 8"),
+            label + " raytracer must keep 8-layer translucency cap");
+  return { maxForBound, oceanNoiseCount };
+}
+const gl2Budget = checkWebSkyBudgets(
+  "WebGL2", path.join(srcDir, "05-renderer-webgl2.js"),
+  "SkyPcg(", "vec3 SkyBackdrop(", "vec3 SkyShadeCurvedOcean(",
+  "SkyNoise2", "SkyFbm2", "SkyRidge2", "void main()"
+);
+const gpuBudget = checkWebSkyBudgets(
+  "WebGPU", path.join(srcDir, "06-renderer-webgpu.js"),
+  "fn sky_pcg(", "fn sky_backdrop(", "fn sky_shade_curved_ocean(",
+  "sky_noise2", "sky_fbm2", "sky_ridge2", "fn cs_main("
+);
+const webUploadBytes = world.bvh.triGeom36.byteLength + world.bvh.triAttr80Raw.byteLength + world.bvh.node4Count * 64;
+assert.ok(world.bvh.triCount <= 20000, "Web triCount budget exceeded: " + world.bvh.triCount);
+assert.ok(world.bvh.nodeCount <= 16000, "Web BVH2 nodeCount budget exceeded: " + world.bvh.nodeCount);
+assert.ok(world.bvh.node4Count <= 3500, "Web BVH4 node4Count budget exceeded: " + world.bvh.node4Count);
+assert.ok(webUploadBytes <= 3 * 1024 * 1024, "Web GPU upload budget exceeded: " + webUploadBytes);
+console.log("[PASS] Device-agnostic performance & shader complexity budgets OK (gl2_maxFor=" + gl2Budget.maxForBound +
+            ", gl2_oceanNoise=" + gl2Budget.oceanNoiseCount + ", gpu_maxFor=" + gpuBudget.maxForBound +
+            ", gpu_oceanNoise=" + gpuBudget.oceanNoiseCount + ", web_tris=" + world.bvh.triCount +
+            ", web_bvh4=" + world.bvh.node4Count + ", upload=" + (webUploadBytes / (1024 * 1024)).toFixed(2) + " MiB)");
+
 console.log("\nALL WEB VERIFICATION CHECKS PASSED!");

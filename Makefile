@@ -90,6 +90,7 @@ TEST_SRCS := \
 	tests/test_pod_and_world.cpp \
 	tests/test_world_gen.cpp \
 	tests/test_scenarios.cpp \
+	tests/test_perf_budget.cpp \
 	tests/test_main.cpp
 
 CORE_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(CORE_SRCS))

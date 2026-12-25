@@ -180,6 +180,7 @@ add_executable(dg4_tests
 	tests/test_pod_and_world.cpp
 	tests/test_world_gen.cpp
 	tests/test_scenarios.cpp
+	tests/test_perf_budget.cpp
 	tests/test_main.cpp
 )
 target_link_libraries(dg4_tests PRIVATE dg4_scenarios dg4_sim dg4_render_cpu dg4_core)

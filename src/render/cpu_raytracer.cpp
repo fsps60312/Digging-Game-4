@@ -17,6 +17,15 @@ struct TraceHit {
 	Vec3f n{ 0.0f, 1.0f, 0.0f };
 };
 
+struct PixelWork {
+	uint32_t primary_rays = 0;
+	uint32_t shadow_rays = 0;
+	uint32_t bvh4_nodes = 0;
+	uint32_t tri_tests = 0;
+	uint32_t backdrop_evals = 0;
+	uint32_t layers = 0;
+};
+
 inline Vec3f SafeInvDir(const Vec3f& d) {
 	auto inv = [](float v) {
 		return std::abs(v) < 1e-12f ? (v >= 0.0f ? 1e12f : -1e12f) : (1.0f / v);
@@ -44,7 +53,8 @@ bool IntersectBvh4(
 	int32_t skip_obj,
 	bool skip_faint_smoke,
 	bool any_hit,
-	TraceHit& out_hit) {
+	TraceHit& out_hit,
+	PixelWork* work) {
 
 	out_hit.obj = -1;
 	out_hit.t = max_t;
@@ -63,6 +73,7 @@ bool IntersectBvh4(
 			const int32_t end = first + static_cast<int32_t>(u >> 24u);
 			for (int32_t i = first; i < end; ++i) {
 				if (i == skip_obj) continue;
+				if (work) ++work->tri_tests;
 				const Triangle& tri = tris[static_cast<size_t>(i)];
 				const Vec3f v0(tri.v[0]);
 				const Vec3f e1 = Vec3f(tri.v[1]) - v0;
@@ -90,6 +101,7 @@ bool IntersectBvh4(
 				}
 			}
 		} else {
+			if (work) ++work->bvh4_nodes;
 			const BVH4NodeData& node = nodes[static_cast<size_t>(cur)];
 			float mnx[4], mxx[4], mny[4], mxy[4], mnz[4], mxz[4];
 			UnpackAxis(node.bx, mnx, mxx);
@@ -183,7 +195,8 @@ Vec3f ShadeDirectional(
 	const Vec3f& diffuse,
 	const Vec3f& specular,
 	float ks_exp,
-	bool cast_shadows) {
+	bool cast_shadows,
+	PixelWork* work) {
 
 	const SkyState& sky = scene.Sky();
 	if (!sky::SunReaches(sky, pos)) return Vec3f(0.0f);
@@ -200,8 +213,9 @@ Vec3f ShadeDirectional(
 			if (!cast_shadows) {
 				ret += contrib;
 			} else {
+				if (work) ++work->shadow_rays;
 				TraceHit shadow;
-				if (!IntersectBvh4(nodes, tris, pos + (n + sky.sun_dir) * bias, sky.sun_dir, 2000.0f, skip_obj, true, true, shadow)) {
+				if (!IntersectBvh4(nodes, tris, pos + (n + sky.sun_dir) * bias, sky.sun_dir, 2000.0f, skip_obj, true, true, shadow, work)) {
 					ret += contrib;
 				}
 			}
@@ -216,8 +230,9 @@ Vec3f ShadeDirectional(
 			if (!cast_shadows) {
 				ret += contrib;
 			} else {
+				if (work) ++work->shadow_rays;
 				TraceHit shadow;
-				if (!IntersectBvh4(nodes, tris, pos + (n + sky.moon_dir) * bias, sky.moon_dir, 2000.0f, skip_obj, true, true, shadow)) {
+				if (!IntersectBvh4(nodes, tris, pos + (n + sky.moon_dir) * bias, sky.moon_dir, 2000.0f, skip_obj, true, true, shadow, work)) {
 					ret += contrib;
 				}
 			}
@@ -233,7 +248,8 @@ Vec3f ShadePhong(
 	const Vec3f& hit_pos,
 	const Vec3f& ray_dir,
 	const TraceHit& hit,
-	bool cast_shadows) {
+	bool cast_shadows,
+	PixelWork* work) {
 
 	const Triangle& tri = tris[static_cast<size_t>(hit.obj)];
 	const auto& mtls = scene.Materials();
@@ -250,7 +266,7 @@ Vec3f ShadePhong(
 
 	const SkyState& sky = scene.Sky();
 	Vec3f ret = ambient * sky::AmbientScale(sky, hit_pos);
-	ret += ShadeDirectional(scene, nodes, tris, hit_pos, ray_dir, hit.n, hit.obj, diffuse, mtl.specular, mtl.specular_exp, cast_shadows);
+	ret += ShadeDirectional(scene, nodes, tris, hit_pos, ray_dir, hit.n, hit.obj, diffuse, mtl.specular, mtl.specular_exp, cast_shadows, work);
 	for (const PointLight& l : scene.Lights()) {
 		const Vec3f light_pos(l.position);
 		const Vec3f to_light = light_pos - hit_pos;
@@ -272,9 +288,10 @@ Vec3f ShadePhong(
 		if (!cast_shadows) {
 			ret += contrib;
 		} else {
+			if (work) ++work->shadow_rays;
 			const Vec3f so = hit_pos + light_dir * 1e-4f;
 			TraceHit shadow;
-			if (!IntersectBvh4(nodes, tris, so, light_dir, dist, hit.obj, true, true, shadow)) {
+			if (!IntersectBvh4(nodes, tris, so, light_dir, dist, hit.obj, true, true, shadow, work)) {
 				ret += contrib;
 			}
 		}
@@ -285,8 +302,11 @@ Vec3f ShadePhong(
 	return ret;
 }
 
-Vec3f BackgroundColor(const SkyState& sky, const Vec3f& orig, const Vec3f& dir, const CpuRenderOptions& opts) {
-	if (sky.enabled) return sky::Backdrop(sky, orig, dir);
+Vec3f BackgroundColor(const SkyState& sky, const Vec3f& orig, const Vec3f& dir, const CpuRenderOptions& opts, PixelWork* work) {
+	if (sky.enabled) {
+		if (work) ++work->backdrop_evals;
+		return sky::Backdrop(sky, orig, dir);
+	}
 	if (!opts.sky_gradient) return Vec3f(0.0f);
 	const float t = std::clamp(dir.y * 0.5f + 0.5f, 0.0f, 1.0f);
 	return opts.sky_horizon * (1.0f - t) + opts.sky_top * t;
@@ -298,7 +318,8 @@ Vec3f TracePrimaryRay(
 	const std::vector<Triangle>& tris,
 	const Vec3f& eye,
 	const Vec3f& dir,
-	const CpuRenderOptions& opts) {
+	const CpuRenderOptions& opts,
+	PixelWork* work) {
 
 	Vec3f rgb(0.0f);
 	Vec3f pos = eye;
@@ -308,9 +329,13 @@ Vec3f TracePrimaryRay(
 	const SkyState& sky = scene.Sky();
 	const auto& mtls = scene.Materials();
 	for (int layer = 0; layer < 8 && intensity > 0.1f; ++layer) {
+		if (work) {
+			++work->primary_rays;
+			++work->layers;
+		}
 		TraceHit hit;
-		if (!IntersectBvh4(nodes, tris, pos, dir, FLT_MAX, prev_obj, false, false, hit)) {
-			return rgb + BackgroundColor(sky, pos, dir, opts) * intensity;
+		if (!IntersectBvh4(nodes, tris, pos, dir, FLT_MAX, prev_obj, false, false, hit, work)) {
+			return rgb + BackgroundColor(sky, pos, dir, opts, work) * intensity;
 		}
 		const Triangle& tri = tris[static_cast<size_t>(hit.obj)];
 		const int32_t mid = (tri.material_id >= 0 && static_cast<size_t>(tri.material_id) < mtls.size()) ? tri.material_id : 0;
@@ -318,19 +343,23 @@ Vec3f TracePrimaryRay(
 		const float weight = intensity * alpha;
 		const bool cast_shadows = (alpha >= 0.25f) && (weight >= 0.05f);
 		const Vec3f hit_pos = pos + dir * hit.t;
-		rgb += ShadePhong(scene, nodes, tris, hit_pos, dir, hit, cast_shadows) * weight;
+		rgb += ShadePhong(scene, nodes, tris, hit_pos, dir, hit, cast_shadows, work) * weight;
 		intensity *= (1.0f - alpha);
 		prev_obj = hit.obj;
 		pos = hit_pos + dir * 1e-3f;
 	}
 
 	if (intensity > 0.1f) {
+		if (work) {
+			++work->primary_rays;
+			++work->layers;
+		}
 		TraceHit hit;
-		if (IntersectBvh4(nodes, tris, pos, dir, FLT_MAX, prev_obj, true, false, hit)) {
+		if (IntersectBvh4(nodes, tris, pos, dir, FLT_MAX, prev_obj, true, false, hit, work)) {
 			const Vec3f hit_pos = pos + dir * hit.t;
-			rgb += ShadePhong(scene, nodes, tris, hit_pos, dir, hit, true) * intensity;
+			rgb += ShadePhong(scene, nodes, tris, hit_pos, dir, hit, true, work) * intensity;
 		} else {
-			rgb += BackgroundColor(sky, pos, dir, opts) * intensity;
+			rgb += BackgroundColor(sky, pos, dir, opts, work) * intensity;
 		}
 	}
 	return rgb;
@@ -342,10 +371,12 @@ inline uint8_t ToU8(float v) {
 
 } // namespace
 
-void CpuRaytracer::Render(RenderScene& scene, const CpuRenderOptions& opts, std::vector<uint8_t>& out_rgba) {
+void CpuRaytracer::Render(RenderScene& scene, const CpuRenderOptions& opts, std::vector<uint8_t>& out_rgba,
+	CpuTraceStats* out_stats) {
 	const int w = std::max(1, opts.width);
 	const int h = std::max(1, opts.height);
 	out_rgba.assign(static_cast<size_t>(w) * static_cast<size_t>(h) * 4u, 255u);
+	if (out_stats) *out_stats = CpuTraceStats{};
 
 	bvh_.enable_sbvh = opts.enable_sbvh;
 	bvh_.Build(scene.Triangles());
@@ -361,17 +392,19 @@ void CpuRaytracer::Render(RenderScene& scene, const CpuRenderOptions& opts, std:
 	const float focal = (static_cast<float>(w) * 0.5f) / std::tan(static_cast<float>(cam.fov) * 0.5f);
 	const Vec3f center = eye + view * focal;
 
-	auto render_rows = [&](int y0, int y1) {
+	auto render_rows = [&](int y0, int y1, CpuTraceStats* local_stats) {
 		for (int py = y0; py < y1; ++py) {
 			for (int px = 0; px < w; ++px) {
 				Vec3f col(0.0f);
+				PixelWork work;
+				PixelWork* work_ptr = local_stats ? &work : nullptr;
 				if (opts.ssaa_2x) {
 					for (int sy = 0; sy < 2; ++sy) {
 						for (int sx = 0; sx < 2; ++sx) {
 							const float fx = (static_cast<float>(px) + (sx + 0.5f) * 0.5f) - static_cast<float>(w) * 0.5f;
 							const float fy = static_cast<float>(h) * 0.5f - (static_cast<float>(py) + (sy + 0.5f) * 0.5f);
 							const Vec3f dir = SafeNormalize(center + dx * fx + up_screen * fy - eye, view);
-							col += TracePrimaryRay(scene, nodes, tris, eye, dir, opts);
+							col += TracePrimaryRay(scene, nodes, tris, eye, dir, opts, work_ptr);
 						}
 					}
 					col *= 0.25f;
@@ -379,7 +412,20 @@ void CpuRaytracer::Render(RenderScene& scene, const CpuRenderOptions& opts, std:
 					const float fx = (static_cast<float>(px) + 0.5f) - static_cast<float>(w) * 0.5f;
 					const float fy = static_cast<float>(h) * 0.5f - (static_cast<float>(py) + 0.5f);
 					const Vec3f dir = SafeNormalize(center + dx * fx + up_screen * fy - eye, view);
-					col = TracePrimaryRay(scene, nodes, tris, eye, dir, opts);
+					col = TracePrimaryRay(scene, nodes, tris, eye, dir, opts, work_ptr);
+				}
+
+				if (local_stats) {
+					++local_stats->pixels;
+					local_stats->primary_rays += work.primary_rays;
+					local_stats->shadow_rays += work.shadow_rays;
+					local_stats->bvh4_node_visits += work.bvh4_nodes;
+					local_stats->tri_tests += work.tri_tests;
+					local_stats->backdrop_evals += work.backdrop_evals;
+					local_stats->max_bvh4_nodes_per_pixel = std::max(local_stats->max_bvh4_nodes_per_pixel, work.bvh4_nodes);
+					local_stats->max_tri_tests_per_pixel = std::max(local_stats->max_tri_tests_per_pixel, work.tri_tests);
+					local_stats->max_shadow_rays_per_pixel = std::max(local_stats->max_shadow_rays_per_pixel, work.shadow_rays);
+					local_stats->max_layers_per_pixel = std::max(local_stats->max_layers_per_pixel, work.layers);
 				}
 
 				const size_t idx = (static_cast<size_t>(py) * static_cast<size_t>(w) + static_cast<size_t>(px)) * 4u;
@@ -394,10 +440,12 @@ void CpuRaytracer::Render(RenderScene& scene, const CpuRenderOptions& opts, std:
 	const unsigned int hw = std::thread::hardware_concurrency();
 	const int num_threads = std::clamp(static_cast<int>(hw == 0 ? 4 : hw), 1, std::max(1, h / 16));
 	if (num_threads <= 1) {
-		render_rows(0, h);
+		render_rows(0, h, out_stats);
 		return;
 	}
 
+	std::vector<CpuTraceStats> worker_stats;
+	if (out_stats) worker_stats.resize(static_cast<size_t>(num_threads));
 	std::vector<std::thread> workers;
 	workers.reserve(static_cast<size_t>(num_threads));
 	const int rows_per = (h + num_threads - 1) / num_threads;
@@ -405,10 +453,25 @@ void CpuRaytracer::Render(RenderScene& scene, const CpuRenderOptions& opts, std:
 		const int y0 = t * rows_per;
 		const int y1 = std::min(h, y0 + rows_per);
 		if (y0 >= y1) break;
-		workers.emplace_back(render_rows, y0, y1);
+		CpuTraceStats* ls = out_stats ? &worker_stats[static_cast<size_t>(t)] : nullptr;
+		workers.emplace_back(render_rows, y0, y1, ls);
 	}
 	for (std::thread& th : workers) {
 		th.join();
+	}
+	if (out_stats) {
+		for (const CpuTraceStats& ls : worker_stats) {
+			out_stats->pixels += ls.pixels;
+			out_stats->primary_rays += ls.primary_rays;
+			out_stats->shadow_rays += ls.shadow_rays;
+			out_stats->bvh4_node_visits += ls.bvh4_node_visits;
+			out_stats->tri_tests += ls.tri_tests;
+			out_stats->backdrop_evals += ls.backdrop_evals;
+			out_stats->max_bvh4_nodes_per_pixel = std::max(out_stats->max_bvh4_nodes_per_pixel, ls.max_bvh4_nodes_per_pixel);
+			out_stats->max_tri_tests_per_pixel = std::max(out_stats->max_tri_tests_per_pixel, ls.max_tri_tests_per_pixel);
+			out_stats->max_shadow_rays_per_pixel = std::max(out_stats->max_shadow_rays_per_pixel, ls.max_shadow_rays_per_pixel);
+			out_stats->max_layers_per_pixel = std::max(out_stats->max_layers_per_pixel, ls.max_layers_per_pixel);
+		}
 	}
 }
 

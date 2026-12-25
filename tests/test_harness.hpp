@@ -31,6 +31,7 @@ void TestPodHeadlightsAndSmoothNormals();
 void TestDiggingGame2WorldGeneration();
 void TestPhysicsLandingFlightDiggingAnd3DParticles();
 void TestAllPhysicsScenarios();
+void TestPerformanceRegressionBudgets();
 
 } // namespace dg4_test
 
