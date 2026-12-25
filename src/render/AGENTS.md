@@ -16,6 +16,7 @@ Intentionally split into two libraries so headless tests and CPU tools never lin
 
 ## 2. `dg4_render_gl` (OpenGL 4.3 Core Backend)
 
+- `camera_controller.{hpp,cpp}`: Shared smooth follow camera with velocity lookahead, dynamic Z distance (`UpdateFollow`), manual offset (`T/G/F/H/R/Y`), FoV (`Z/X`), and reset (`F1`) — reused by `digging_game` and `physics_visualizer`.
 - `gl_loader.{hpp,cpp}`: Zero-GLEW dynamic loader resolving only required GL 4.3 Core symbols (`dg4::gl::*`) via `wglGetProcAddress`/`opengl32.dll` (Win32) or `glXGetProcAddressARB`/`dlsym` (Linux), plus `GL_KHR_debug` callback, `PrintDeviceInfo()`, and `CheckErrors()`.
 - `shader.{hpp,cpp}`: RAII `ShaderProgram` for compute and graphics pipelines with full compile/link log diagnostics.
 - `raytracer_renderer.{hpp,cpp}`: RAII SSBO/texture/VAO management, persistent CPU staging vectors (zero per-frame heap churn), compute dispatch, fullscreen triangle blit, and resize support.

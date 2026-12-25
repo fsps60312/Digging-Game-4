@@ -15,9 +15,9 @@ Never introduce reverse dependencies across layers:
 | `platform/` | `dg4_platform` | `core/`, Win32/WGL or X11/GLX | `render/`, `world/`, `physics/` |
 | `physics/` | `dg4_sim` | `core/` | GL, platform input, `render/`, `world/` |
 | `render/` (CPU) | `dg4_render_cpu` | `core/`, `assets/` | GL, platform, `world/` |
-| `render/` (GL) | `dg4_render_gl` | `dg4_render_cpu`, `dg4_platform`, GL 4.3 | `world/`, `physics/`, `game/` |
-| `world/` | `dg4_sim` | `core/`, `assets/`, `physics/`, `dg4_render_cpu` | GL, `platform/window`, `game/` |
-| `game/` + `main.cpp` | `digging_game` | All libraries | — |
+| `render/` (GL) | `dg4_render_gl` | `dg4_render_cpu`, `dg4_platform`, GL 4.3 | `world/`, `physics/`, `apps/` |
+| `world/` | `dg4_sim` | `core/`, `assets/`, `physics/`, `dg4_render_cpu` | GL, `platform/window`, `apps/` |
+| `apps/*` | `digging_game`, `asset_viewer`, `physics_visualizer` | All libraries (no cross-app includes) | — |
 
 ## Compiler & Portability Rules
 

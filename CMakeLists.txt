@@ -72,6 +72,7 @@ endif()
 # 5. dg4_render_gl — OpenGL 4.3 Compute Shader Ray Tracer
 # ---------------------------------------------------------------------------
 add_library(dg4_render_gl STATIC
+	src/render/camera_controller.cpp
 	src/render/gl_loader.cpp
 	src/render/shader.cpp
 	src/render/raytracer_renderer.cpp
@@ -82,26 +83,26 @@ target_link_libraries(dg4_render_gl PUBLIC dg4_render_cpu dg4_platform)
 # 6. dg4_scenarios — Headless physics test scenarios & 3D debug overlay
 # ---------------------------------------------------------------------------
 add_library(dg4_scenarios STATIC
-	src/tools/physics_visualizer/scenarios/debug_overlay.cpp
-	src/tools/physics_visualizer/scenarios/scenario_runner.cpp
-	src/tools/physics_visualizer/scenarios/cases/01_drop_settle.cpp
-	src/tools/physics_visualizer/scenarios/cases/02_tilted_recovery.cpp
-	src/tools/physics_visualizer/scenarios/cases/03_track_drive.cpp
-	src/tools/physics_visualizer/scenarios/cases/04_seam_dig.cpp
-	src/tools/physics_visualizer/scenarios/cases/05_horizontal_dig.cpp
-	src/tools/physics_visualizer/scenarios/cases/06_hover_slalom.cpp
-	src/tools/physics_visualizer/scenarios/cases/07_wall_impact.cpp
-	src/tools/physics_visualizer/scenarios/cases/08_particle_chamber.cpp
-	src/tools/physics_visualizer/scenarios/cases/09_corner_edge_poke.cpp
-	src/tools/physics_visualizer/scenarios/cases/10_gear_corner_step.cpp
-	src/tools/physics_visualizer/scenarios/cases/11_spinning_ricochet.cpp
-	src/tools/physics_visualizer/scenarios/cases/12_hypersonic_impact.cpp
-	src/tools/physics_visualizer/scenarios/cases/13_high_speed_gap_jump.cpp
-	src/tools/physics_visualizer/scenarios/cases/14_high_speed_drop.cpp
-	src/tools/physics_visualizer/scenarios/cases/15_high_speed_corner_drop.cpp
-	src/tools/physics_visualizer/scenarios/cases/16_diagonal_ceiling_impact.cpp
-	src/tools/physics_visualizer/scenarios/cases/17_upward_corner_wedge.cpp
-	src/tools/physics_visualizer/scenarios/cases/18_ceiling_slide_steer.cpp
+	src/apps/physics_visualizer/scenarios/debug_overlay.cpp
+	src/apps/physics_visualizer/scenarios/scenario_runner.cpp
+	src/apps/physics_visualizer/scenarios/cases/01_drop_settle.cpp
+	src/apps/physics_visualizer/scenarios/cases/02_tilted_recovery.cpp
+	src/apps/physics_visualizer/scenarios/cases/03_track_drive.cpp
+	src/apps/physics_visualizer/scenarios/cases/04_seam_dig.cpp
+	src/apps/physics_visualizer/scenarios/cases/05_horizontal_dig.cpp
+	src/apps/physics_visualizer/scenarios/cases/06_hover_slalom.cpp
+	src/apps/physics_visualizer/scenarios/cases/07_wall_impact.cpp
+	src/apps/physics_visualizer/scenarios/cases/08_particle_chamber.cpp
+	src/apps/physics_visualizer/scenarios/cases/09_corner_edge_poke.cpp
+	src/apps/physics_visualizer/scenarios/cases/10_gear_corner_step.cpp
+	src/apps/physics_visualizer/scenarios/cases/11_spinning_ricochet.cpp
+	src/apps/physics_visualizer/scenarios/cases/12_hypersonic_impact.cpp
+	src/apps/physics_visualizer/scenarios/cases/13_high_speed_gap_jump.cpp
+	src/apps/physics_visualizer/scenarios/cases/14_high_speed_drop.cpp
+	src/apps/physics_visualizer/scenarios/cases/15_high_speed_corner_drop.cpp
+	src/apps/physics_visualizer/scenarios/cases/16_diagonal_ceiling_impact.cpp
+	src/apps/physics_visualizer/scenarios/cases/17_upward_corner_wedge.cpp
+	src/apps/physics_visualizer/scenarios/cases/18_ceiling_slide_steer.cpp
 )
 target_link_libraries(dg4_scenarios PUBLIC dg4_sim)
 
@@ -120,9 +121,8 @@ endforeach()
 # Executable 1: digging_game
 # ---------------------------------------------------------------------------
 add_executable(digging_game
-	src/game/camera_controller.cpp
-	src/game/game_app.cpp
-	src/main.cpp
+	src/apps/digging_game/game_app.cpp
+	src/apps/digging_game/main.cpp
 )
 target_link_libraries(digging_game PRIVATE dg4_sim dg4_render_gl)
 if(MSVC)
@@ -137,10 +137,9 @@ endif()
 # Executable 2: physics_visualizer (3D interactive + --headless scenario runner)
 # ---------------------------------------------------------------------------
 add_executable(physics_visualizer
-	src/game/camera_controller.cpp
-	src/tools/physics_visualizer/visualizer_cli.cpp
-	src/tools/physics_visualizer/visualizer_app.cpp
-	src/tools/physics_visualizer/main.cpp
+	src/apps/physics_visualizer/visualizer_cli.cpp
+	src/apps/physics_visualizer/visualizer_app.cpp
+	src/apps/physics_visualizer/main.cpp
 )
 target_link_libraries(physics_visualizer PRIVATE dg4_scenarios dg4_render_gl)
 if(MSVC)
@@ -154,11 +153,11 @@ endif()
 # Executable 3: asset_viewer (3D ray-traced asset viewer + --headless check)
 # ---------------------------------------------------------------------------
 add_executable(asset_viewer
-	src/tools/asset_viewer/asset_catalog.cpp
-	src/tools/asset_viewer/verification_scenarios.cpp
-	src/tools/asset_viewer/studio_scene.cpp
-	src/tools/asset_viewer/viewer_app.cpp
-	src/tools/asset_viewer/main.cpp
+	src/apps/asset_viewer/asset_catalog.cpp
+	src/apps/asset_viewer/verification_scenarios.cpp
+	src/apps/asset_viewer/studio_scene.cpp
+	src/apps/asset_viewer/viewer_app.cpp
+	src/apps/asset_viewer/main.cpp
 )
 target_link_libraries(asset_viewer PRIVATE dg4_sim dg4_render_gl)
 if(MSVC)

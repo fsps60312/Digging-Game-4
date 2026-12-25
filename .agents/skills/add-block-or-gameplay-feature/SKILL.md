@@ -12,7 +12,7 @@ description: >-
 
 1. **Zero external dependencies**: No third-party JSON/audio/UI/physics libraries.
 2. **Keep `dg4_sim` headless**: Simulation logic in `src/world/` and `src/physics/` must never include OpenGL or `platform/window.hpp`.
-3. **Decoupled input**: New player actions go into `PodControlInput` (or a new semantic input struct in `src/world/`) and are mapped from `Key` inside `src/game/game_app.cpp`.
+3. **Decoupled input**: New player actions go into `PodControlInput` (or a new semantic input struct in `src/world/`) and are mapped from `Key` inside `src/apps/digging_game/game_app.cpp`.
 4. **Event-driven side effects**: Emit typed events into `WorldEvents` (`src/core/events.hpp`) from physics/digging; consume them in `World::Advance()` (for particles, cargo, score, damage, future audio).
 5. **Genuine 3D visuals**: All particles and world objects must emit real 3D triangles into `RenderScene` (no 2D billboard hacks). Reuse persistent materials + `Triangle::alpha_scale` for fading translucency.
 

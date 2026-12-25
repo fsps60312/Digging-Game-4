@@ -17,7 +17,7 @@ Digging Game 4 is intentionally factored into reusable static libraries so viewe
 
 ## 2. Create Viewer Source
 
-Place viewer entry points under `src/tools/<viewer_name>/main.cpp` (or `tools/<viewer_name>.cpp`) and follow the standard bootstrap pattern:
+Place viewer entry points under `src/apps/<viewer_name>/main.cpp` (or `tools/<viewer_name>.cpp`) and follow the standard bootstrap pattern:
 
 1. Call `dg4::ResolveProjectPaths(argv[0], ...)` to auto-locate `shaders/` and `assets/`.
 2. Call `dg4::log::Init(log_path)` and `dg4::log::InstallCrashHandlers()`.
