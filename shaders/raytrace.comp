@@ -25,6 +25,7 @@ struct TriangleAttr {
 
 struct Material {
 	vec3  ambient;
+	float tex_filter;      // 0.0 = nearest-neighbor (pixel-art blocks), 1.0 = bilinear (terrain/livery)
 	vec3  diffuse;
 	vec3  specular;
 	float specular_exp;
@@ -80,16 +81,17 @@ uniform vec4  u_sky_event_b;    // (aux_x, aux_y, kind, seed); 1=Rocket, 2=Firew
 struct Ray {
 	int   pre_obj, obj;
 	float t, i;
-	vec3  pos, dir, n;
+	vec3  pos, dir, n, geom_n;
 	vec2  uv;
 };
 
-uint random_seed;
-uint NextRandom() {
-	random_seed *= 0xdefacedu;
-	random_seed += 0x20190918u;
-	random_seed += random_seed >> 20u;
-	return random_seed;
+// Interleaved Gradient Noise + R2 low-discrepancy sub-pixel jitter (breaks Moire & aliasing at 1 SPP).
+vec2 SubpixelJitter(in ivec2 px, in uint seed) {
+	float ign = fract(52.9829189f * fract(0.06711056f * float(px.x) + 0.00583715f * float(px.y)));
+	float f = float(seed & 0xFFFFu);
+	float jx = fract(ign + 0.7548776662f * f);
+	float jy = fract(fract(ign * 1.6180339887f + 0.317f) + 0.5698402910f * f);
+	return vec2(jx, jy);
 }
 
 void TriangleIntersect(inout Ray r, in int obj_id, in bool skip_faint_smoke) {
@@ -315,6 +317,7 @@ void Intersect(inout Ray r, in bool skip_faint_smoke) {
 		const vec3 e2 = vec3(buf_tri_geom[base + 6], buf_tri_geom[base + 7], buf_tri_geom[base + 8]);
 		const vec3 geom_n = normalize(cross(e1, e2));
 		const TriangleAttr attr = buf_tri_attr[r.obj];
+		r.geom_n = geom_n;
 		if (attr.n0.w > 0.5f) {
 			const float w0 = 1.0f - r.uv.x - r.uv.y;
 			const vec3 sn = attr.n0.xyz * w0 + attr.n1.xyz * r.uv.x + attr.n2.xyz * r.uv.y;
@@ -327,11 +330,27 @@ void Intersect(inout Ray r, in bool skip_faint_smoke) {
 	}
 }
 
-vec3 GetTextureColor(in ivec3 info, in vec2 uv) {
+vec3 GetTextureColor(in ivec3 info, in vec2 uv, in bool bilinear) {
 	const int width = info.x, height = info.y, id = info.z;
-	const int x = clamp(int(round(uv.x * (width - 1))), 0, width - 1);
-	const int y = clamp(int(round(uv.y * (height - 1))), 0, height - 1);
-	return buf_texture[id + y * width + x].rgb;
+	if (!bilinear) {
+		const int x = clamp(int(round(uv.x * (width - 1))), 0, width - 1);
+		const int y = clamp(int(round(uv.y * (height - 1))), 0, height - 1);
+		return buf_texture[id + y * width + x].rgb;
+	}
+	const vec2 cuv = clamp(uv, vec2(0.0f), vec2(1.0f));
+	const float fx = cuv.x * float(width - 1);
+	const float fy = cuv.y * float(height - 1);
+	const int x0 = int(floor(fx));
+	const int y0 = int(floor(fy));
+	const int x1 = min(x0 + 1, width - 1);
+	const int y1 = min(y0 + 1, height - 1);
+	const float tx = fx - float(x0);
+	const float ty = fy - float(y0);
+	const vec3 c00 = buf_texture[id + y0 * width + x0].rgb;
+	const vec3 c10 = buf_texture[id + y0 * width + x1].rgb;
+	const vec3 c01 = buf_texture[id + y1 * width + x0].rgb;
+	const vec3 c11 = buf_texture[id + y1 * width + x1].rgb;
+	return mix(mix(c00, c10, tx), mix(c01, c11, tx), ty);
 }
 
 // =====================================================================================
@@ -484,7 +503,8 @@ vec3 SkyShadeCurvedOcean(in vec3 d, in vec3 p, in float dist, in bool curved) {
 	float arc_s = -R * atan(-nz_rel, ny_rel);
 	vec3 t_arc = vec3(0.0f, n.z, -n.y);
 
-	float wave_fade = exp(-dist * 0.00018f);
+	float grazing = smoothstep(0.012f, 0.14f, abs(dot(d, n)));
+	float wave_fade = exp(-dist * 0.00022f) * grazing;
 	float drift = u_sky_params.y * 1.15f;
 	float w0 = SkyNoise2(p.x * 0.042f + drift * 0.18f, arc_s * 0.062f - drift * 0.34f);
 	float wx = SkyNoise2((p.x + 2.5f) * 0.042f + drift * 0.18f, arc_s * 0.062f - drift * 0.34f);
@@ -954,10 +974,11 @@ vec3 SkyBackdrop(in vec3 o, in vec3 d) {
 	return SkyDomeColor(o, d);
 }
 
-vec3 ShadeDirectional(in vec3 pos, in vec3 dir, in vec3 n, in int skip_obj,
+vec3 ShadeDirectional(in vec3 pos, in vec3 dir, in vec3 n, in vec3 geom_n, in int skip_obj,
 	in vec3 diffuse_color, in vec3 specular_color, in float ks_exp, in bool cast_shadows) {
 	if (!SkySunReaches(pos)) return vec3(0.0f);
-	float bias = max(1e-3f, 2e-4f * length(pos - eye));
+	float max_coord = max(abs(pos.x), max(abs(pos.y), abs(pos.z)));
+	float bias = max(1e-3f, 2e-4f * length(pos - eye) + 2e-6f * max_coord);
 	vec3 ret = vec3(0.0f);
 
 	// Sun
@@ -970,7 +991,7 @@ vec3 ShadeDirectional(in vec3 pos, in vec3 dir, in vec3 n, in int skip_obj,
 			if (!cast_shadows) {
 				ret += contrib;
 			} else {
-				Ray r_sun = Ray(-1, skip_obj, 2000.0f, 0.0f, pos + (n + u_sky_sun_dir) * bias, u_sky_sun_dir, vec3(0.0f), vec2(0.0f));
+				Ray r_sun = Ray(-1, skip_obj, 2000.0f, 0.0f, pos + (geom_n + u_sky_sun_dir) * bias, u_sky_sun_dir, vec3(0.0f), vec3(0.0f), vec2(0.0f));
 				if (!HitTest(r_sun)) ret += contrib;
 			}
 		}
@@ -985,7 +1006,7 @@ vec3 ShadeDirectional(in vec3 pos, in vec3 dir, in vec3 n, in int skip_obj,
 			if (!cast_shadows) {
 				ret += contrib;
 			} else {
-				Ray r_moon = Ray(-1, skip_obj, 2000.0f, 0.0f, pos + (n + u_sky_moon_dir) * bias, u_sky_moon_dir, vec3(0.0f), vec2(0.0f));
+				Ray r_moon = Ray(-1, skip_obj, 2000.0f, 0.0f, pos + (geom_n + u_sky_moon_dir) * bias, u_sky_moon_dir, vec3(0.0f), vec3(0.0f), vec2(0.0f));
 				if (!HitTest(r_moon)) ret += contrib;
 			}
 		}
@@ -1003,7 +1024,7 @@ void GetColors(in TriangleAttr attr, in vec2 uv,
 		diffuse_color = mtl.diffuse;
 	} else {
 		const vec2 tex_uv = attr.uv1 * uv.x + attr.uv2 * uv.y + attr.uv0 * (1.0f - uv.x - uv.y);
-		diffuse_color = GetTextureColor(mtl.diffuse_texture, tex_uv);
+		diffuse_color = GetTextureColor(mtl.diffuse_texture, tex_uv, mtl.tex_filter > 0.5f);
 		ambient_color = diffuse_color * 0.5f;
 	}
 }
@@ -1013,8 +1034,11 @@ vec3 PhongLighting(in Ray ray, in TriangleAttr attr, in bool cast_shadows) {
 	float ks_exp;
 	GetColors(attr, ray.uv, ambient_color, diffuse_color, specular_color, ks_exp);
 
-	vec3 ret = ambient_color * SkyAmbientScale(ray.pos);
-	ret += ShadeDirectional(ray.pos, ray.dir, ray.n, ray.obj, diffuse_color, specular_color, ks_exp, cast_shadows);
+	float hemi = mix(0.76f, 1.12f, ray.n.y * 0.5f + 0.5f);
+	vec3 ret = ambient_color * SkyAmbientScale(ray.pos) * hemi;
+	ret += ShadeDirectional(ray.pos, ray.dir, ray.n, ray.geom_n, ray.obj, diffuse_color, specular_color, ks_exp, cast_shadows);
+	float max_coord = max(abs(ray.pos.x), max(abs(ray.pos.y), abs(ray.pos.z)));
+	float pt_bias = max(1e-3f, 1e-4f * length(ray.pos - eye) + 2e-6f * max_coord);
 	for (int i = 0; i < light_count; i++) {
 		const vec3  light_pos   = buf_light[i].xyz;
 		const float light_power = buf_light[i].w;
@@ -1037,7 +1061,7 @@ vec3 PhongLighting(in Ray ray, in TriangleAttr attr, in bool cast_shadows) {
 		if (!cast_shadows) {
 			ret += contrib;
 		} else {
-			Ray ray_light = Ray(-1, ray.obj, dist, 0.0f, ray.pos + 1e-4f * light_dir, light_dir, vec3(0.0f), vec2(0.0f));
+			Ray ray_light = Ray(-1, ray.obj, max(dist - pt_bias, 1e-4f), 0.0f, ray.pos + ray.geom_n * pt_bias, light_dir, vec3(0.0f), vec3(0.0f), vec2(0.0f));
 			if (!HitTest(ray_light)) {
 				ret += contrib;
 			}
@@ -1068,7 +1092,8 @@ vec3 RayTracing(in Ray r) {
 		const bool cast_shadows = (alpha >= 0.25f) && (weight >= 0.05f);
 		rgb += PhongLighting(r, attr, cast_shadows) * weight;
 		r.i *= (1.0f - alpha);
-		r.pos += 1e-3f * r.dir;
+		const float cont_eps = max(1e-3f, 2e-6f * max(abs(r.pos.x), max(abs(r.pos.y), abs(r.pos.z))));
+		r.pos += cont_eps * r.dir;
 	}
 	// If transmittance remains after 8 translucent layers, resolve the solid surface behind the smoke
 	// so dense overlapping fume tails remain translucent instead of turning black.
@@ -1086,20 +1111,20 @@ vec3 RayTracing(in Ray r) {
 }
 
 void main() {
-	random_seed = initial_random_seed ^ gl_GlobalInvocationID.x ^ (1000000007u * gl_GlobalInvocationID.y);
-
 	const ivec2 pixel_coords = ivec2(gl_GlobalInvocationID.xy);
 	const ivec2 dims = imageSize(img_output);
 	if (pixel_coords.x >= dims.x || pixel_coords.y >= dims.y) return;
 
+	const vec2  jit    = SubpixelJitter(pixel_coords, initial_random_seed);
 	const vec3  dx     = normalize(cross(view, up));
 	const vec3  dy     = normalize(cross(view, dx));
 	const vec3  center = eye + view * (dims.x * 0.5f) / tan(fov * 0.5f);
-	const float x =   float(pixel_coords.x) - dims.x * 0.5f;
-	const float y = -(float(pixel_coords.y) - dims.y * 0.5f);
+	const float x =  (float(pixel_coords.x) + jit.x) - dims.x * 0.5f;
+	const float y = -((float(pixel_coords.y) + jit.y) - dims.y * 0.5f);
 
 	const vec3 dir = normalize(center + x * dx + y * dy - eye);
-	Ray ray_start = Ray(-1, -1, FLT_MAX, 1.0f, eye, dir, vec3(0.0f), vec2(0.0f));
+	Ray ray_start = Ray(-1, -1, FLT_MAX, 1.0f, eye, dir, vec3(0.0f), vec3(0.0f), vec2(0.0f));
+	vec3 col = clamp(RayTracing(ray_start) + vec3((jit.x + jit.y - 1.0f) * (0.5f / 255.0f)), 0.0f, 1.0f);
 
-	imageStore(img_output, pixel_coords, vec4(RayTracing(ray_start), 1.0f));
+	imageStore(img_output, pixel_coords, vec4(col, 1.0f));
 }

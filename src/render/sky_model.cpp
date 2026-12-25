@@ -250,8 +250,9 @@ Vec3f ShadeCurvedOcean(const SkyState& s, const Vec3f& o, const Vec3f& d, const 
 	const float arc_s = -R * std::atan2(-nz_rel, ny_rel);
 	const Vec3f t_arc(0.0f, n.z, -n.y);
 
-	// Lean distance-attenuated 1-octave animated wave ripples across real km viewing distances.
-	const float wave_fade = std::exp(-dist * 0.00018f);
+	// Lean distance- & grazing-attenuated 1-octave animated wave ripples across real km viewing distances.
+	const float grazing = SmoothStep(0.012f, 0.14f, std::abs(Dot(d, n)));
+	const float wave_fade = std::exp(-dist * 0.00022f) * grazing;
 	const float drift = s.cloud_time * 1.15f;
 	const float w0 = Noise2(p.x * 0.042f + drift * 0.18f, arc_s * 0.062f - drift * 0.34f);
 	const float wx = Noise2((p.x + 2.5f) * 0.042f + drift * 0.18f, arc_s * 0.062f - drift * 0.34f);

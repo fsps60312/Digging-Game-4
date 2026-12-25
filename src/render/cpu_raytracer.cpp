@@ -15,7 +15,19 @@ struct TraceHit {
 	float t = FLT_MAX;
 	Vec2f uv{ 0.0f, 0.0f };
 	Vec3f n{ 0.0f, 1.0f, 0.0f };
+	Vec3f geom_n{ 0.0f, 1.0f, 0.0f };
 };
+
+inline float FractF(float x) { return x - std::floor(x); }
+
+// Interleaved Gradient Noise + R2 low-discrepancy sub-pixel jitter (matches shaders/raytrace.comp).
+inline Vec2f SubpixelJitter(int px, int py, uint32_t seed) {
+	const float ign = FractF(52.9829189f * FractF(0.06711056f * static_cast<float>(px) + 0.00583715f * static_cast<float>(py)));
+	const float f = static_cast<float>(seed & 0xFFFFu);
+	const float jx = FractF(ign + 0.7548776662f * f);
+	const float jy = FractF(FractF(ign * 1.6180339887f + 0.317f) + 0.5698402910f * f);
+	return Vec2f(jx, jy);
+}
 
 struct PixelWork {
 	uint32_t primary_rays = 0;
@@ -160,6 +172,7 @@ bool IntersectBvh4(
 		const Triangle& tri = tris[static_cast<size_t>(out_hit.obj)];
 		const Vec3f v0(tri.v[0]);
 		const Vec3f geom_n = SafeNormalize(Cross(Vec3f(tri.v[1]) - v0, Vec3f(tri.v[2]) - v0), Vec3f(0.0f, 1.0f, 0.0f));
+		out_hit.geom_n = geom_n;
 		if (tri.has_normals) {
 			const float w0 = 1.0f - out_hit.uv.x - out_hit.uv.y;
 			const Vec3f sn =
@@ -175,13 +188,39 @@ bool IntersectBvh4(
 	return false;
 }
 
-Vec3f SampleTexture(const std::vector<Vec4f>& atlas, const Vec3i& info, const Vec2f& uv) {
+Vec3f SampleTexture(const std::vector<Vec4f>& atlas, const Vec3i& info, const Vec2f& uv, bool bilinear) {
 	if (info.z < 0 || info.x <= 0 || info.y <= 0) return Vec3f(1.0f, 0.0f, 1.0f);
-	const int x = std::clamp(static_cast<int>(std::round(uv.x * static_cast<float>(info.x - 1))), 0, info.x - 1);
-	const int y = std::clamp(static_cast<int>(std::round(uv.y * static_cast<float>(info.y - 1))), 0, info.y - 1);
-	const size_t idx = static_cast<size_t>(info.z) + static_cast<size_t>(y) * static_cast<size_t>(info.x) + static_cast<size_t>(x);
-	if (idx >= atlas.size()) return Vec3f(1.0f, 0.0f, 1.0f);
-	return Vec3f(atlas[idx].x, atlas[idx].y, atlas[idx].z);
+	const int w = info.x;
+	const int h = info.y;
+	if (!bilinear) {
+		const int x = std::clamp(static_cast<int>(std::round(uv.x * static_cast<float>(w - 1))), 0, w - 1);
+		const int y = std::clamp(static_cast<int>(std::round(uv.y * static_cast<float>(h - 1))), 0, h - 1);
+		const size_t idx = static_cast<size_t>(info.z) + static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+		if (idx >= atlas.size()) return Vec3f(1.0f, 0.0f, 1.0f);
+		return Vec3f(atlas[idx].x, atlas[idx].y, atlas[idx].z);
+	}
+	const float cu = std::clamp(uv.x, 0.0f, 1.0f);
+	const float cv = std::clamp(uv.y, 0.0f, 1.0f);
+	const float fx = cu * static_cast<float>(w - 1);
+	const float fy = cv * static_cast<float>(h - 1);
+	const int x0 = static_cast<int>(std::floor(fx));
+	const int y0 = static_cast<int>(std::floor(fy));
+	const int x1 = std::min(x0 + 1, w - 1);
+	const int y1 = std::min(y0 + 1, h - 1);
+	const float tx = fx - static_cast<float>(x0);
+	const float ty = fy - static_cast<float>(y0);
+	auto fetch = [&](int x, int y) -> Vec3f {
+		const size_t idx = static_cast<size_t>(info.z) + static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+		if (idx >= atlas.size()) return Vec3f(1.0f, 0.0f, 1.0f);
+		return Vec3f(atlas[idx].x, atlas[idx].y, atlas[idx].z);
+	};
+	const Vec3f c00 = fetch(x0, y0);
+	const Vec3f c10 = fetch(x1, y0);
+	const Vec3f c01 = fetch(x0, y1);
+	const Vec3f c11 = fetch(x1, y1);
+	const Vec3f top = c00 + (c10 - c00) * tx;
+	const Vec3f bot = c01 + (c11 - c01) * tx;
+	return top + (bot - top) * ty;
 }
 
 Vec3f ShadeDirectional(
@@ -191,6 +230,7 @@ Vec3f ShadeDirectional(
 	const Vec3f& pos,
 	const Vec3f& dir,
 	const Vec3f& n,
+	const Vec3f& geom_n,
 	int32_t skip_obj,
 	const Vec3f& diffuse,
 	const Vec3f& specular,
@@ -202,7 +242,8 @@ Vec3f ShadeDirectional(
 	if (!sky::SunReaches(sky, pos)) return Vec3f(0.0f);
 
 	const float cam_dist = Length(pos - Vec3f(scene.Camera().position));
-	const float bias = std::max(1e-3f, 2e-4f * cam_dist);
+	const float max_coord = std::max({ std::abs(pos.x), std::abs(pos.y), std::abs(pos.z) });
+	const float bias = std::max(1e-3f, 2e-4f * cam_dist + 2e-6f * max_coord);
 	Vec3f ret(0.0f);
 	if (std::max({ sky.sun_color.x, sky.sun_color.y, sky.sun_color.z }) > 0.001f) {
 		const float ndl = Dot(n, sky.sun_dir);
@@ -215,7 +256,7 @@ Vec3f ShadeDirectional(
 			} else {
 				if (work) ++work->shadow_rays;
 				TraceHit shadow;
-				if (!IntersectBvh4(nodes, tris, pos + (n + sky.sun_dir) * bias, sky.sun_dir, 2000.0f, skip_obj, true, true, shadow, work)) {
+				if (!IntersectBvh4(nodes, tris, pos + (geom_n + sky.sun_dir) * bias, sky.sun_dir, 2000.0f, skip_obj, true, true, shadow, work)) {
 					ret += contrib;
 				}
 			}
@@ -232,7 +273,7 @@ Vec3f ShadeDirectional(
 			} else {
 				if (work) ++work->shadow_rays;
 				TraceHit shadow;
-				if (!IntersectBvh4(nodes, tris, pos + (n + sky.moon_dir) * bias, sky.moon_dir, 2000.0f, skip_obj, true, true, shadow, work)) {
+				if (!IntersectBvh4(nodes, tris, pos + (geom_n + sky.moon_dir) * bias, sky.moon_dir, 2000.0f, skip_obj, true, true, shadow, work)) {
 					ret += contrib;
 				}
 			}
@@ -260,13 +301,17 @@ Vec3f ShadePhong(
 	Vec3f diffuse = mtl.diffuse;
 	if (mtl.diffuse_texture.z != -1) {
 		const Vec2f tex_uv = tri.uv[1] * hit.uv.x + tri.uv[2] * hit.uv.y + tri.uv[0] * (1.0f - hit.uv.x - hit.uv.y);
-		diffuse = SampleTexture(scene.TexturePixels(), mtl.diffuse_texture, tex_uv);
+		diffuse = SampleTexture(scene.TexturePixels(), mtl.diffuse_texture, tex_uv, mtl.bilinear_filter);
 		ambient = diffuse * 0.5f;
 	}
 
 	const SkyState& sky = scene.Sky();
-	Vec3f ret = ambient * sky::AmbientScale(sky, hit_pos);
-	ret += ShadeDirectional(scene, nodes, tris, hit_pos, ray_dir, hit.n, hit.obj, diffuse, mtl.specular, mtl.specular_exp, cast_shadows, work);
+	const float hemi = 0.76f + (1.12f - 0.76f) * (hit.n.y * 0.5f + 0.5f);
+	Vec3f ret = ambient * sky::AmbientScale(sky, hit_pos) * hemi;
+	ret += ShadeDirectional(scene, nodes, tris, hit_pos, ray_dir, hit.n, hit.geom_n, hit.obj, diffuse, mtl.specular, mtl.specular_exp, cast_shadows, work);
+	const float cam_dist = Length(hit_pos - Vec3f(scene.Camera().position));
+	const float max_coord = std::max({ std::abs(hit_pos.x), std::abs(hit_pos.y), std::abs(hit_pos.z) });
+	const float pt_bias = std::max(1e-3f, 1e-4f * cam_dist + 2e-6f * max_coord);
 	for (const PointLight& l : scene.Lights()) {
 		const Vec3f light_pos(l.position);
 		const Vec3f to_light = light_pos - hit_pos;
@@ -289,15 +334,15 @@ Vec3f ShadePhong(
 			ret += contrib;
 		} else {
 			if (work) ++work->shadow_rays;
-			const Vec3f so = hit_pos + light_dir * 1e-4f;
+			const Vec3f so = hit_pos + hit.geom_n * pt_bias;
 			TraceHit shadow;
-			if (!IntersectBvh4(nodes, tris, so, light_dir, dist, hit.obj, true, true, shadow, work)) {
+			if (!IntersectBvh4(nodes, tris, so, light_dir, std::max(dist - pt_bias, 1e-4f), hit.obj, true, true, shadow, work)) {
 				ret += contrib;
 			}
 		}
 	}
 	if (sky.enabled && hit_pos.z < sky.slab_back_z - 0.5f) {
-		ret = sky::ApplyAerialHaze(sky, ret, Length(hit_pos - Vec3f(scene.Camera().position)));
+		ret = sky::ApplyAerialHaze(sky, ret, cam_dist);
 	}
 	return ret;
 }
@@ -346,7 +391,8 @@ Vec3f TracePrimaryRay(
 		rgb += ShadePhong(scene, nodes, tris, hit_pos, dir, hit, cast_shadows, work) * weight;
 		intensity *= (1.0f - alpha);
 		prev_obj = hit.obj;
-		pos = hit_pos + dir * 1e-3f;
+		const float cont_eps = std::max(1e-3f, 2e-6f * std::max({ std::abs(hit_pos.x), std::abs(hit_pos.y), std::abs(hit_pos.z) }));
+		pos = hit_pos + dir * cont_eps;
 	}
 
 	if (intensity > 0.1f) {
@@ -398,22 +444,30 @@ void CpuRaytracer::Render(RenderScene& scene, const CpuRenderOptions& opts, std:
 				Vec3f col(0.0f);
 				PixelWork work;
 				PixelWork* work_ptr = local_stats ? &work : nullptr;
+				const Vec2f dither_jit = opts.jitter_subpixel ? SubpixelJitter(px, py, opts.frame_seed) : Vec2f(0.5f, 0.5f);
 				if (opts.ssaa_2x) {
 					for (int sy = 0; sy < 2; ++sy) {
 						for (int sx = 0; sx < 2; ++sx) {
-							const float fx = (static_cast<float>(px) + (sx + 0.5f) * 0.5f) - static_cast<float>(w) * 0.5f;
-							const float fy = static_cast<float>(h) * 0.5f - (static_cast<float>(py) + (sy + 0.5f) * 0.5f);
+							const Vec2f sj = opts.jitter_subpixel ? SubpixelJitter(px * 2 + sx, py * 2 + sy, opts.frame_seed) : Vec2f(0.5f, 0.5f);
+							const float fx = (static_cast<float>(px) + (static_cast<float>(sx) + sj.x) * 0.5f) - static_cast<float>(w) * 0.5f;
+							const float fy = static_cast<float>(h) * 0.5f - (static_cast<float>(py) + (static_cast<float>(sy) + sj.y) * 0.5f);
 							const Vec3f dir = SafeNormalize(center + dx * fx + up_screen * fy - eye, view);
 							col += TracePrimaryRay(scene, nodes, tris, eye, dir, opts, work_ptr);
 						}
 					}
 					col *= 0.25f;
 				} else {
-					const float fx = (static_cast<float>(px) + 0.5f) - static_cast<float>(w) * 0.5f;
-					const float fy = static_cast<float>(h) * 0.5f - (static_cast<float>(py) + 0.5f);
+					const float ox = opts.jitter_subpixel ? (0.5f + (dither_jit.x - 0.5f) * 0.7f) : 0.5f;
+					const float oy = opts.jitter_subpixel ? (0.5f + (dither_jit.y - 0.5f) * 0.7f) : 0.5f;
+					const float fx = (static_cast<float>(px) + ox) - static_cast<float>(w) * 0.5f;
+					const float fy = static_cast<float>(h) * 0.5f - (static_cast<float>(py) + oy);
 					const Vec3f dir = SafeNormalize(center + dx * fx + up_screen * fy - eye, view);
 					col = TracePrimaryRay(scene, nodes, tris, eye, dir, opts, work_ptr);
 				}
+				const float dither = (dither_jit.x + dither_jit.y - 1.0f) * (0.5f / 255.0f);
+				col.x += dither;
+				col.y += dither;
+				col.z += dither;
 
 				if (local_stats) {
 					++local_stats->pixels;

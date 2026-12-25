@@ -156,6 +156,63 @@ void TestHudOverlay() {
 	// Center pixel should hit the lit red cube (R > B)
 	const size_t ci = (24u * 64u + 32u) * 4u;
 	EXPECT_TRUE(rgba[ci + 0] > rgba[ci + 2] + 40);
+
+	// Verify per-material bilinear filtering vs nearest-neighbor on a 2x2 black/white checkerboard
+	{
+		RenderScene tex_scene;
+		const std::vector<Vec4f> checker = {
+			Vec4f(0.0f, 0.0f, 0.0f, 1.0f), Vec4f(1.0f, 1.0f, 1.0f, 1.0f),
+			Vec4f(1.0f, 1.0f, 1.0f, 1.0f), Vec4f(0.0f, 0.0f, 0.0f, 1.0f)
+		};
+		const Vec3i tex_info = tex_scene.RegisterProceduralTexture("test_checker2x2", 2, 2, checker);
+		Material m_near, m_bilin;
+		m_near.diffuse = Vec3f(1.0f);
+		m_near.ambient = Vec3f(1.0f);
+		m_near.specular = Vec3f(0.0f);
+		m_near.diffuse_texture = tex_info;
+		m_near.bilinear_filter = false;
+		m_bilin = m_near;
+		m_bilin.bilinear_filter = true;
+		const int32_t id_near = tex_scene.RegisterMaterial("checker_near", m_near);
+		const int32_t id_bilin = tex_scene.RegisterMaterial("checker_bilin", m_bilin);
+
+		auto make_quad = [](int32_t mtl_id) {
+			std::vector<Triangle> ts;
+			Triangle t0(Vec3d(-2.0, -2.0, 0.0), Vec3d(2.0, -2.0, 0.0), Vec3d(2.0, 2.0, 0.0), mtl_id);
+			t0.uv[0] = Vec2f(0.0f, 0.0f); t0.uv[1] = Vec2f(1.0f, 0.0f); t0.uv[2] = Vec2f(1.0f, 1.0f);
+			Triangle t1(Vec3d(-2.0, -2.0, 0.0), Vec3d(2.0, 2.0, 0.0), Vec3d(-2.0, 2.0, 0.0), mtl_id);
+			t1.uv[0] = Vec2f(0.0f, 0.0f); t1.uv[1] = Vec2f(1.0f, 1.0f); t1.uv[2] = Vec2f(0.0f, 1.0f);
+			ts.push_back(t0); ts.push_back(t1);
+			return ts;
+		};
+		CpuRenderOptions qo;
+		qo.width = 16; qo.height = 16;
+		qo.jitter_subpixel = false;
+		tex_scene.Camera().position = Vec3d(0.0, 0.0, 4.0);
+		tex_scene.Camera().direction = Vec3d(0.0, 0.0, -1.0);
+
+		tex_scene.BeginFrame();
+		tex_scene.Triangles() = make_quad(id_near);
+		std::vector<uint8_t> img_near, img_bilin;
+		rt.Render(tex_scene, qo, img_near);
+
+		tex_scene.BeginFrame();
+		tex_scene.Triangles() = make_quad(id_bilin);
+		rt.Render(tex_scene, qo, img_bilin);
+
+		// Center pixel hits UV ~ (0.5, 0.5): quad faces +Z (n.y=0 -> hemi=0.94, amb=diff*0.5*0.94=0.47*diff).
+		// Nearest picks crisp corner texel (0 or ~120); bilinear blends to ~0.5*0.47*255 (~60).
+		const size_t mid = (8u * 16u + 8u) * 4u;
+		EXPECT_TRUE(img_near[mid] < 15 || img_near[mid] > 105);
+		EXPECT_TRUE(img_bilin[mid] > 45 && img_bilin[mid] < 75);
+		EXPECT_TRUE(std::abs(static_cast<int>(img_near[mid]) - static_cast<int>(img_bilin[mid])) > 35);
+
+		std::vector<TriangleGeomData> gg; std::vector<TriangleAttrData> ga;
+		std::vector<GpuMaterialData> gm; std::vector<uint32_t> gl;
+		tex_scene.PackGpuBuffers(gg, ga, gm, gl);
+		EXPECT_NEAR(gm[static_cast<size_t>(id_near)].tex_filter, 0.0, 1e-6);
+		EXPECT_NEAR(gm[static_cast<size_t>(id_bilin)].tex_filter, 1.0, 1e-6);
+	}
 }
 
 void TestSkyAndLandscape() {
@@ -414,6 +471,11 @@ void TestSkyAndLandscape() {
 			const Vec3f d_graze = SafeNormalize(Vec3f(0.0f, -0.015f, -0.9999f));
 			float dt = 0.0f; bool dcurved = false;
 			EXPECT_TRUE(sky::IntersectCurvedOcean(mid, Vec3f(3.0f, -15.0f, 42.0f), d_graze, 1e6f, dt, dcurved));
+			// Verify grazing-angle ocean wave pre-filter keeps nearby horizon rays smooth & finite
+			const Vec3f c_g0 = sky::Backdrop(noon, Vec3f(0.0f, 95.0f, 42.0f), SafeNormalize(Vec3f(0.0f, -0.020f, -1.0f)));
+			const Vec3f c_g1 = sky::Backdrop(noon, Vec3f(0.0f, 95.0f, 42.0f), SafeNormalize(Vec3f(0.0f, -0.022f, -1.0f)));
+			EXPECT_TRUE(IsFinite(c_g0) && IsFinite(c_g1));
+			EXPECT_TRUE(Length(c_g0 - c_g1) < 0.15f);
 		}
 
 		// Sunrise (06:00) & Sunset (18:00): upper sun limb clears 12.87 km curved ocean horizon while lower limb is occluded!

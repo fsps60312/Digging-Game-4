@@ -15,6 +15,8 @@ struct CpuRenderOptions {
 	bool enable_sbvh = true;
 	bool ssaa_2x = false;              // 2x2 supersampling for crisp silhouettes
 	bool sky_gradient = true;          // subtle slate sky gradient on misses (false = raw shader black)
+	uint32_t frame_seed = 0;           // R2 temporal seed for sub-pixel jitter
+	bool jitter_subpixel = true;       // IGN+R2 sub-pixel camera jitter (anti-Moire & anti-aliasing)
 	Vec3f sky_top{ 0.14f, 0.21f, 0.31f };
 	Vec3f sky_horizon{ 0.34f, 0.42f, 0.52f };
 };

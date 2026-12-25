@@ -1829,12 +1829,16 @@ class FarLandscapeMesh {
         if (isShelf) {
           grid[rz * cols + cx] = { p: [x, this.surfaceY, z], n: [0, 1, 0], hs: this.surfaceY - seaY };
         } else {
-          const h = this.evalHeight(x, z), eps = 3.2;
-          const hl = this.evalHeight(x - eps, z), hr = this.evalHeight(x + eps, z);
-          const hd = this.evalHeight(x, z - eps), hu = this.evalHeight(x, z + eps);
+          const h = this.evalHeight(x, z);
+          const epsX = 0.5 * (this.chunkWidth / colsPerChunk);
+          const zPrev = this.zs[rz - 1];
+          const zNext = (rz + 1 < rows) ? this.zs[rz + 1] : (z + (z - zPrev));
+          const epsZ = Math.max(3.0, 0.25 * Math.abs(zPrev - zNext));
+          const hl = this.evalHeight(x - epsX, z), hr = this.evalHeight(x + epsX, z);
+          const hd = this.evalHeight(x, z - epsZ), hu = this.evalHeight(x, z + epsZ);
           grid[rz * cols + cx] = {
             p: [x, h, z],
-            n: v3SafeNorm([hl - hr, 2.0 * eps, hd - hu], [0, 1, 0]),
+            n: v3SafeNorm([(hl - hr) / (2.0 * epsX), 1.0, (hd - hu) / (2.0 * epsZ)], [0, 1, 0]),
             hs: h - seaY
           };
         }

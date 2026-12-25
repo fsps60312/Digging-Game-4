@@ -184,7 +184,7 @@ vec3 SkyShadeCurvedOcean(vec3 d, vec3 p, float dist, bool curved) {
   vec3 n = length(raw) > 1e-6 ? normalize(raw) : vec3(0.0, 1.0, 0.0);
   float arcS = -R * atan(-nzR, nyR);
   vec3 tArc = vec3(0.0, n.z, -n.y);
-  float wf = exp(-dist * 0.00018), dr = u_sky_params.y * 1.15;
+  float wf = exp(-dist * 0.00022) * smoothstep(0.012, 0.14, abs(dot(d, n))), dr = u_sky_params.y * 1.15;
   float w0 = SkyNoise2(p.x * 0.042 + dr * 0.18, arcS * 0.062 - dr * 0.34);
   float wx = SkyNoise2((p.x + 2.5) * 0.042 + dr * 0.18, arcS * 0.062 - dr * 0.34);
   float wz = SkyNoise2(p.x * 0.042 + dr * 0.18, (arcS + 2.5) * 0.062 - dr * 0.34);
@@ -551,8 +551,8 @@ void TriIntersect(vec3 ro, vec3 rd, int id, int skipObj, bool skipSmoke, inout i
   }
 }
 
-void IntersectScene(vec3 ro, vec3 rd, int skipObj, bool skipSmoke, out int hitObj, out float hitT, out vec2 hitUV, out vec3 hitN) {
-  hitObj = -1; hitT = MISS_T; hitUV = vec2(0.0); hitN = vec3(0.0, 1.0, 0.0);
+void IntersectScene(vec3 ro, vec3 rd, int skipObj, bool skipSmoke, out int hitObj, out float hitT, out vec2 hitUV, out vec3 hitN, out vec3 hitGN) {
+  hitObj = -1; hitT = MISS_T; hitUV = vec2(0.0); hitN = vec3(0.0, 1.0, 0.0); hitGN = vec3(0.0, 1.0, 0.0);
   vec3 invD = SafeInvDir(rd);
   int stackN[32];
   float stackT[32];
@@ -602,6 +602,7 @@ void IntersectScene(vec3 ro, vec3 rd, int skipObj, bool skipSmoke, out int hitOb
     vec3 e1 = Fetch(u_tri_geom, gb + 1).xyz;
     vec3 e2 = Fetch(u_tri_geom, gb + 2).xyz;
     vec3 gn = normalize(cross(e1, e2));
+    hitGN = gn;
     int ab = hitObj * 5;
     vec4 sn0 = Fetch(u_tri_attr, ab + 2);
     if (sn0.w > 0.5) {
@@ -659,16 +660,17 @@ bool HitTest(vec3 ro, vec3 rd, float maxT, int skipObj) {
   return false;
 }
 
-vec3 ShadeDirectional(vec3 pos, vec3 dir, vec3 n, int skipObj, vec3 diff, vec3 spec, float ksExp, bool shadows) {
+vec3 ShadeDirectional(vec3 pos, vec3 dir, vec3 n, vec3 gn, int skipObj, vec3 diff, vec3 spec, float ksExp, bool shadows) {
   if (!SkySunReaches(pos)) return vec3(0.0);
-  float bias = max(1e-3, 2e-4 * length(pos - u_eye));
+  float mc = max(abs(pos.x), max(abs(pos.y), abs(pos.z)));
+  float bias = max(1e-3, 2e-4 * length(pos - u_eye) + 2e-6 * mc);
   vec3 ret = vec3(0.0);
   if (max(u_sky_sun_color.r, max(u_sky_sun_color.g, u_sky_sun_color.b)) > 0.001) {
     float ndl = dot(n, u_sky_sun_dir);
     if (ndl > 0.0) {
       vec3 h = normalize(-dir + u_sky_sun_dir);
       vec3 c = (diff * min(ndl, 1.0) + spec * pow(clamp(dot(n, h), 0.0, 1.0), ksExp)) * u_sky_sun_color;
-      if (!shadows || !HitTest(pos + (n + u_sky_sun_dir) * bias, u_sky_sun_dir, 2000.0, skipObj)) ret += c;
+      if (!shadows || !HitTest(pos + (gn + u_sky_sun_dir) * bias, u_sky_sun_dir, 2000.0, skipObj)) ret += c;
     }
   }
   if (max(u_sky_moon_color.r, max(u_sky_moon_color.g, u_sky_moon_color.b)) > 0.001) {
@@ -676,7 +678,7 @@ vec3 ShadeDirectional(vec3 pos, vec3 dir, vec3 n, int skipObj, vec3 diff, vec3 s
     if (ndl > 0.0) {
       vec3 h = normalize(-dir + u_sky_moon_dir);
       vec3 c = (diff * min(ndl, 1.0) + spec * pow(clamp(dot(n, h), 0.0, 1.0), ksExp)) * u_sky_moon_color;
-      if (!shadows || !HitTest(pos + (n + u_sky_moon_dir) * bias, u_sky_moon_dir, 2000.0, skipObj)) ret += c;
+      if (!shadows || !HitTest(pos + (gn + u_sky_moon_dir) * bias, u_sky_moon_dir, 2000.0, skipObj)) ret += c;
     }
   }
   return ret;
@@ -689,7 +691,7 @@ vec3 SampleMaterialTex(int texId, vec2 uv) {
   return texture(u_tex_pod_roof, clamp(uv, 0.0, 1.0)).rgb;
 }
 
-vec3 ShadePhong(vec3 pos, vec3 dir, vec3 n, int objId, vec2 bary, bool shadows, out float outAlpha) {
+vec3 ShadePhong(vec3 pos, vec3 dir, vec3 n, vec3 gn, int objId, vec2 bary, bool shadows, out float outAlpha) {
   int ab = objId * 5;
   vec4 a0 = Fetch(u_tri_attr, ab);
   vec4 a1 = Fetch(u_tri_attr, ab + 1);
@@ -708,7 +710,10 @@ vec3 ShadePhong(vec3 pos, vec3 dir, vec3 n, int objId, vec2 bary, bool shadows, 
     amb = diff * 0.5;
   }
 
-  vec3 ret = amb * SkyAmbientScale(pos) + ShadeDirectional(pos, dir, n, objId, diff, spec, ke, shadows);
+  float hemi = mix(0.76, 1.12, n.y * 0.5 + 0.5);
+  vec3 ret = amb * SkyAmbientScale(pos) * hemi + ShadeDirectional(pos, dir, n, gn, objId, diff, spec, ke, shadows);
+  float mc = max(abs(pos.x), max(abs(pos.y), abs(pos.z)));
+  float ptBias = max(1e-3, 1e-4 * length(pos - u_eye) + 2e-6 * mc);
   for (int i = 0; i < 8; i++) {
     if (i >= u_light_count) break;
     vec3 toL = u_lights[i].xyz - pos;
@@ -721,7 +726,7 @@ vec3 ShadePhong(vec3 pos, vec3 dir, vec3 n, int objId, vec2 bary, bool shadows, 
     if (max(c.r, max(c.g, c.b)) < 0.01) continue;
     if (!shadows) { ret += c; }
     else {
-      if (!HitTest(pos + 1e-3 * ld, ld, dist, objId)) ret += c;
+      if (!HitTest(pos + gn * ptBias, ld, max(dist - ptBias, 1e-4), objId)) ret += c;
     }
   }
   if (u_sky_enabled != 0 && pos.z < u_sky_geom.y - 0.5) {
@@ -730,12 +735,18 @@ vec3 ShadePhong(vec3 pos, vec3 dir, vec3 n, int objId, vec2 bary, bool shadows, 
   return ret;
 }
 
+vec2 SubpixelJitter(vec2 px, float f) {
+  float ign = fract(52.9829189 * fract(0.06711056 * px.x + 0.00583715 * px.y));
+  return vec2(fract(ign + 0.7548776662 * f), fract(fract(ign * 1.6180339887 + 0.317) + 0.5698402910 * f));
+}
+
 void main() {
+  vec2 jit = SubpixelJitter(floor(gl_FragCoord.xy), u_sky_params.w);
   vec3 dx = normalize(cross(u_view, u_up));
   vec3 dy = normalize(cross(dx, u_view));
   vec3 center = u_eye + u_view * (u_dims.x * 0.5) / tan(u_fov * 0.5);
-  float px = gl_FragCoord.x - u_dims.x * 0.5;
-  float py = gl_FragCoord.y - u_dims.y * 0.5;
+  float px = (floor(gl_FragCoord.x) + jit.x) - u_dims.x * 0.5;
+  float py = (floor(gl_FragCoord.y) + jit.y) - u_dims.y * 0.5;
   vec3 rd = normalize(center + px * dx + py * dy - u_eye);
   vec3 ro = u_eye;
 
@@ -745,8 +756,8 @@ void main() {
 
   for (int layer = 0; layer < 8; layer++) {
     if (intensity <= 0.1) break;
-    int hitObj; float hitT; vec2 hitUV; vec3 hitN;
-    IntersectScene(ro, rd, prevObj, false, hitObj, hitT, hitUV, hitN);
+    int hitObj; float hitT; vec2 hitUV; vec3 hitN; vec3 hitGN;
+    IntersectScene(ro, rd, prevObj, false, hitObj, hitT, hitUV, hitN, hitGN);
     if (hitObj == -1) {
       if (u_sky_enabled != 0) rgb += SkyBackdrop(ro, rd) * intensity;
       intensity = 0.0;
@@ -758,23 +769,25 @@ void main() {
     bool shadows = (alpha >= 0.25) && (weight >= 0.05);
     vec3 hp = ro + rd * hitT;
     float dummyA;
-    rgb += ShadePhong(hp, rd, hitN, hitObj, hitUV, shadows, dummyA) * weight;
+    rgb += ShadePhong(hp, rd, hitN, hitGN, hitObj, hitUV, shadows, dummyA) * weight;
     intensity *= (1.0 - alpha);
     prevObj = hitObj;
-    ro = hp + 1e-3 * rd;
+    float contEps = max(1e-3, 2e-6 * max(abs(hp.x), max(abs(hp.y), abs(hp.z))));
+    ro = hp + contEps * rd;
   }
 
   if (intensity > 0.1) {
-    int hitObj; float hitT; vec2 hitUV; vec3 hitN;
-    IntersectScene(ro, rd, prevObj, true, hitObj, hitT, hitUV, hitN);
+    int hitObj; float hitT; vec2 hitUV; vec3 hitN; vec3 hitGN;
+    IntersectScene(ro, rd, prevObj, true, hitObj, hitT, hitUV, hitN, hitGN);
     if (hitObj != -1) {
       float dummyA;
-      rgb += ShadePhong(ro + rd * hitT, rd, hitN, hitObj, hitUV, true, dummyA) * intensity;
+      rgb += ShadePhong(ro + rd * hitT, rd, hitN, hitGN, hitObj, hitUV, true, dummyA) * intensity;
     } else if (u_sky_enabled != 0) {
       rgb += SkyBackdrop(ro, rd) * intensity;
     }
   }
 
+  rgb += vec3((jit.x + jit.y - 1.0) * (0.5 / 255.0));
   fragColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
 }
 `;
@@ -799,6 +812,7 @@ class WebGL2Renderer {
     this.texPodRoof = this.createColorTex();
     this.uploadedAtlasVer = -1;
     this.uploadedLiveryVer = -1;
+    this.frameIndex = 0;
     this.mtlBuf = new Float32Array(0);
     this.scratch = new Float32Array(0);
     this.lightFlat = new Float32Array(32);
@@ -954,7 +968,8 @@ class WebGL2Renderer {
     gl.uniform3f(this.u.zenith,     sky.zenith[0],      sky.zenith[1],      sky.zenith[2]);
     gl.uniform3f(this.u.horizon,    sky.horizon[0],     sky.horizon[1],     sky.horizon[2]);
     gl.uniform3f(this.u.cloudColor, sky.cloud_color[0], sky.cloud_color[1], sky.cloud_color[2]);
-    gl.uniform4f(this.u.skyParams,  sky.night, sky.cloud_time, sky.seed, 0.0);
+    this.frameIndex = (this.frameIndex + 1) & 0xFFFF;
+    gl.uniform4f(this.u.skyParams,  sky.night, sky.cloud_time, sky.seed, this.frameIndex);
     gl.uniform4f(this.u.skyGeom,    sky.surface_y, sky.slab_back_z, sky.ground_far_z, 0.0);
     gl.uniform4f(this.u.sunSphere,  sky.sun_sphere[0], sky.sun_sphere[1], sky.sun_sphere[2], sky.sun_sphere[3]);
     gl.uniform4f(this.u.sunPose,    sky.sun_pose[0],   sky.sun_pose[1],   sky.sun_pose[2],   sky.sun_pose[3]);

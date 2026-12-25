@@ -133,6 +133,7 @@ void RenderScene::PackGpuBuffers(
 		const Material& m = materials_[i];
 		GpuMaterialData& g = out_materials[i];
 		g.ambient = m.ambient;
+		g.tex_filter = m.bilinear_filter ? 1.0f : 0.0f;
 		g.diffuse = m.diffuse;
 		g.specular = m.specular;
 		g.specular_exp = m.specular_exp;

@@ -360,6 +360,7 @@ void ApplyPodLivery(RenderScene& scene, PodLivery livery, PodMaterialIds& out_mt
 		m.specular_exp = exp;
 		m.diffuse_texture = tex;
 		m.alpha = 1.0f;
+		m.bilinear_filter = true;
 		return m;
 	};
 	auto make_solid = [](const Vec3f& diff, float spec, float exp, float amb = 0.45f) {

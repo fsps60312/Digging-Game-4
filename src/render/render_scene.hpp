@@ -19,6 +19,7 @@ struct Material {
 	float specular_exp = 20.0f;
 	Vec3i diffuse_texture{ -1, -1, -1 }; // (width, height, start_offset); z == -1 => untextured
 	float alpha = 1.0f;
+	bool bilinear_filter = false; // false = crisp nearest (pixel-art blocks), true = bilinear (terrain/livery)
 };
 
 struct PointLight {
@@ -55,7 +56,7 @@ static_assert(sizeof(TriangleAttrData) == 80, "TriangleAttrData must be 80 bytes
 
 struct alignas(16) GpuMaterialData {
 	Vec3f ambient;
-	float _pad0 = 0.0f;
+	float tex_filter = 0.0f; // 0.0 = nearest-neighbor, 1.0 = bilinear (occupies former std430 _pad0)
 	Vec3f diffuse;
 	float _pad1 = 0.0f;
 	Vec3f specular;

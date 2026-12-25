@@ -64,6 +64,7 @@ struct Ray {
   pos: vec3<f32>,
   dir: vec3<f32>,
   n: vec3<f32>,
+  geom_n: vec3<f32>,
   uv: vec2<f32>,
 };
 
@@ -207,7 +208,7 @@ fn sky_shade_curved_ocean(d: vec3<f32>, p: vec3<f32>, dist: f32, curved: bool) -
   let n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(raw), length(raw) > 1e-6);
   let arc_s = -R * atan2(-nz_r, ny_r);
   let t_arc = vec3<f32>(0.0, n.z, -n.y);
-  let wf = exp(-dist * 0.00018); let dr = u.sky_params.y * 1.15;
+  let wf = exp(-dist * 0.00022) * smoothstep(0.012, 0.14, abs(dot(d, n))); let dr = u.sky_params.y * 1.15;
   let w0 = sky_noise2(p.x * 0.042 + dr * 0.18, arc_s * 0.062 - dr * 0.34);
   let wx = sky_noise2((p.x + 2.5) * 0.042 + dr * 0.18, arc_s * 0.062 - dr * 0.34);
   let wz = sky_noise2(p.x * 0.042 + dr * 0.18, (arc_s + 2.5) * 0.062 - dr * 0.34);
@@ -700,6 +701,7 @@ fn intersect_scene(r: ptr<function, Ray>, skip_smoke: bool) {
     let e1 = vec3<f32>(buf_tri_geom[base + 3u], buf_tri_geom[base + 4u], buf_tri_geom[base + 5u]);
     let e2 = vec3<f32>(buf_tri_geom[base + 6u], buf_tri_geom[base + 7u], buf_tri_geom[base + 8u]);
     let gn = normalize(cross(e1, e2));
+    (*r).geom_n = gn;
     let attr = buf_tri_attr[u32((*r).obj)];
     if (attr.n0.w > 0.5) {
       let w0 = 1.0 - (*r).uv.x - (*r).uv.y;
@@ -713,16 +715,17 @@ fn intersect_scene(r: ptr<function, Ray>, skip_smoke: bool) {
   }
 }
 
-fn shade_dir(pos: vec3<f32>, dir: vec3<f32>, n: vec3<f32>, skip_obj: i32, diff: vec3<f32>, spec: vec3<f32>, ke: f32, shadows: bool) -> vec3<f32> {
+fn shade_dir(pos: vec3<f32>, dir: vec3<f32>, n: vec3<f32>, gn: vec3<f32>, skip_obj: i32, diff: vec3<f32>, spec: vec3<f32>, ke: f32, shadows: bool) -> vec3<f32> {
   if (!sky_sun_reaches(pos)) { return vec3<f32>(0.0); }
-  let bias = max(1e-3, 2e-4 * length(pos - u.eye));
+  let mc = max(abs(pos.x), max(abs(pos.y), abs(pos.z)));
+  let bias = max(1e-3, 2e-4 * length(pos - u.eye) + 2e-6 * mc);
   var ret = vec3<f32>(0.0);
   if (max(u.sun_color.x, max(u.sun_color.y, u.sun_color.z)) > 0.001) {
     let ndl = dot(n, u.sun_dir.xyz);
     if (ndl > 0.0) {
       let h = normalize(-dir + u.sun_dir.xyz);
       let c = (diff * min(ndl, 1.0) + spec * pow(clamp(dot(n, h), 0.0, 1.0), ke)) * u.sun_color.xyz;
-      if (!shadows || !hit_test(Ray(-1, skip_obj, 2000.0, 0.0, pos + (n + u.sun_dir.xyz) * bias, u.sun_dir.xyz, vec3<f32>(0.0), vec2<f32>(0.0)))) {
+      if (!shadows || !hit_test(Ray(-1, skip_obj, 2000.0, 0.0, pos + (gn + u.sun_dir.xyz) * bias, u.sun_dir.xyz, vec3<f32>(0.0), vec3<f32>(0.0), vec2<f32>(0.0)))) {
         ret += c;
       }
     }
@@ -732,7 +735,7 @@ fn shade_dir(pos: vec3<f32>, dir: vec3<f32>, n: vec3<f32>, skip_obj: i32, diff: 
     if (ndl > 0.0) {
       let h = normalize(-dir + u.moon_dir.xyz);
       let c = (diff * min(ndl, 1.0) + spec * pow(clamp(dot(n, h), 0.0, 1.0), ke)) * u.moon_color.xyz;
-      if (!shadows || !hit_test(Ray(-1, skip_obj, 2000.0, 0.0, pos + (n + u.moon_dir.xyz) * bias, u.moon_dir.xyz, vec3<f32>(0.0), vec2<f32>(0.0)))) {
+      if (!shadows || !hit_test(Ray(-1, skip_obj, 2000.0, 0.0, pos + (gn + u.moon_dir.xyz) * bias, u.moon_dir.xyz, vec3<f32>(0.0), vec3<f32>(0.0), vec2<f32>(0.0)))) {
         ret += c;
       }
     }
@@ -756,7 +759,10 @@ fn shade_phong(r: Ray, attr: TriangleAttr, shadows: bool) -> vec3<f32> {
     diff = sample_mtl_tex(tex_id, tuv);
     amb = diff * 0.5;
   }
-  var ret = amb * sky_ambient_scale(r.pos) + shade_dir(r.pos, r.dir, r.n, r.obj, diff, spec, ke, shadows);
+  let hemi = mix(0.76, 1.12, r.n.y * 0.5 + 0.5);
+  var ret = amb * sky_ambient_scale(r.pos) * hemi + shade_dir(r.pos, r.dir, r.n, r.geom_n, r.obj, diff, spec, ke, shadows);
+  let mc = max(abs(r.pos.x), max(abs(r.pos.y), abs(r.pos.z)));
+  let pt_bias = max(1e-3, 1e-4 * length(r.pos - u.eye) + 2e-6 * mc);
   for (var i: u32 = 0u; i < u.light_count; i++) {
     let to_l = u.lights[i].xyz - r.pos;
     let ndtl = dot(r.n, to_l);
@@ -768,7 +774,7 @@ fn shade_phong(r: Ray, attr: TriangleAttr, shadows: bool) -> vec3<f32> {
     if (max(c.x, max(c.y, c.z)) < 0.01) { continue; }
     if (!shadows) { ret += c; }
     else {
-      if (!hit_test(Ray(-1, r.obj, dist, 0.0, r.pos + 1e-3 * ld, ld, vec3<f32>(0.0), vec2<f32>(0.0)))) {
+      if (!hit_test(Ray(-1, r.obj, max(dist - pt_bias, 1e-4), 0.0, r.pos + r.geom_n * pt_bias, ld, vec3<f32>(0.0), vec3<f32>(0.0), vec2<f32>(0.0)))) {
         ret += c;
       }
     }
@@ -779,19 +785,25 @@ fn shade_phong(r: Ray, attr: TriangleAttr, shadows: bool) -> vec3<f32> {
   return ret;
 }
 
+fn subpixel_jitter(px: vec2<f32>, f: f32) -> vec2<f32> {
+  let ign = fract(52.9829189 * fract(0.06711056 * px.x + 0.00583715 * px.y));
+  return vec2<f32>(fract(ign + 0.7548776662 * f), fract(fract(ign * 1.6180339887 + 0.317) + 0.5698402910 * f));
+}
+
 @compute @workgroup_size(8, 8)
 fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let w = u32(u.dims.x); let h = u32(u.dims.y);
   if (gid.x >= w || gid.y >= h) { return; }
 
+  let jit = subpixel_jitter(vec2<f32>(f32(gid.x), f32(gid.y)), u.sky_params.w);
   let dx = normalize(cross(u.view, u.up));
   let dy = normalize(cross(dx, u.view));
   let center = u.eye + u.view * (u.dims.x * 0.5) / tan(u.fov * 0.5);
-  let px = f32(gid.x) + 0.5 - u.dims.x * 0.5;
-  let py = u.dims.y * 0.5 - (f32(gid.y) + 0.5);
+  let px = (f32(gid.x) + jit.x) - u.dims.x * 0.5;
+  let py = u.dims.y * 0.5 - (f32(gid.y) + jit.y);
   let rd = normalize(center + px * dx + py * dy - u.eye);
 
-  var r = Ray(-1, -1, MISS_T, 1.0, u.eye, rd, vec3<f32>(0.0), vec2<f32>(0.0));
+  var r = Ray(-1, -1, MISS_T, 1.0, u.eye, rd, vec3<f32>(0.0), vec3<f32>(0.0), vec2<f32>(0.0));
   var rgb = vec3<f32>(0.0);
 
   for (var layer: i32 = 0; layer < 8; layer++) {
@@ -809,7 +821,8 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let shadows = (alpha >= 0.25) && (weight >= 0.05);
     rgb += shade_phong(r, attr, shadows) * weight;
     r.i *= (1.0 - alpha);
-    r.pos += 1e-3 * r.dir;
+    let cont_eps = max(1e-3, 2e-6 * max(abs(r.pos.x), max(abs(r.pos.y), abs(r.pos.z))));
+    r.pos += cont_eps * r.dir;
   }
 
   if (r.i > 0.1) {
@@ -822,6 +835,7 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
   }
 
+  rgb += vec3<f32>((jit.x + jit.y - 1.0) * (0.5 / 255.0));
   textureStore(img_output, vec2<i32>(i32(gid.x), i32(gid.y)), vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0));
 }
 `;
@@ -872,6 +886,7 @@ class WebGPURenderer {
     this.texPodRoof = this.makeTex(256, 256);
     this.uploadedAtlasVer = -1;
     this.uploadedLiveryVer = -1;
+    this.frameIndex = 0;
     this.outTex = null; this.outW = 0; this.outH = 0;
     this.computeBindGroup = null; this.blitBindGroup = null; this.bindGroupDirty = true;
 
@@ -1039,7 +1054,8 @@ class WebGPURenderer {
     f[72] = sky.zenith[0];      f[73] = sky.zenith[1];      f[74] = sky.zenith[2];      f[75] = 0;
     f[76] = sky.horizon[0];     f[77] = sky.horizon[1];     f[78] = sky.horizon[2];     f[79] = 0;
     f[80] = sky.cloud_color[0]; f[81] = sky.cloud_color[1]; f[82] = sky.cloud_color[2]; f[83] = 0;
-    f[84] = sky.night;          f[85] = sky.cloud_time;     f[86] = sky.seed;           f[87] = 0;
+    this.frameIndex = (this.frameIndex + 1) & 0xFFFF;
+    f[84] = sky.night;          f[85] = sky.cloud_time;     f[86] = sky.seed;           f[87] = this.frameIndex;
     f[88] = sky.surface_y;      f[89] = sky.slab_back_z;    f[90] = sky.ground_far_z;   f[91] = 0;
     f[92] = sky.sun_sphere[0];  f[93] = sky.sun_sphere[1];  f[94] = sky.sun_sphere[2];  f[95] = sky.sun_sphere[3];
     f[96] = sky.sun_pose[0];    f[97] = sky.sun_pose[1];    f[98] = sky.sun_pose[2];    f[99] = sky.sun_pose[3];

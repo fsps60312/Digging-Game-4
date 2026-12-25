@@ -14,13 +14,13 @@
 namespace dg4 {
 namespace {
 
-constexpr int kColsPerChunk = 10;  // 23 m vertex spacing over 230 m chunk width
+constexpr int kColsPerChunk = 12;  // ~19.2 m vertex spacing over 230 m chunk width
 constexpr int kShelfRows    = 3;   // [-2.5..-4.5, -4.5..-16, -16..-36]
-constexpr int kTerrainRows  = 30;  // [-36..-1550] non-uniform density
+constexpr int kTerrainRows  = 34;  // [-36..-1550] non-uniform density
 constexpr int kTotalRowsZ   = kShelfRows + kTerrainRows;
 
-// Same horizontal texel density as legacy 512 / 1840 m (64 / 230 m); fixed 4.5 MiB static pool.
-constexpr int kChunkTexW = 64;
+// Higher horizontal texel density (~2.4 m/texel) + bilinear filtering eliminates blocky foreground squares.
+constexpr int kChunkTexW = 96;
 constexpr int kChunkTexH = 256;
 
 // Padded heightfield grid for bilinearly interpolated albedo heights & exact cross-chunk normals
@@ -192,6 +192,7 @@ void FarLandscapeMesh::Init(RenderScene& scene, float surface_y, float slab_back
 		terrain_mtl.specular_exp = 8.0f;
 		terrain_mtl.diffuse_texture = tex_info;
 		terrain_mtl.alpha = 1.0f;
+		terrain_mtl.bilinear_filter = true;
 		slots_[i].material_id = scene.RegisterMaterial(mtl_buf, terrain_mtl);
 		slots_[i].occupied = false;
 		slots_[i].last_used_frame = 0;
@@ -426,14 +427,20 @@ void FarLandscapeMesh::BakeChunkData(int64_t chunk_ix, int32_t material_id,
 				cv.n = Vec3f(0.0f, 1.0f, 0.0f);
 				cv.h_above_sea = surface_y_ - sea_y;
 			} else {
-				const double eps = 3.0;
-				const float h = sky::TerrainHeight(ts, x, static_cast<double>(z));
-				const float hl = sky::TerrainHeight(ts, x - eps, static_cast<double>(z));
-				const float hr = sky::TerrainHeight(ts, x + eps, static_cast<double>(z));
-				const float hd = sky::TerrainHeight(ts, x, static_cast<double>(z) - eps);
-				const float hu = sky::TerrainHeight(ts, x, static_cast<double>(z) + eps);
+				const double eps_x = 0.5 * (kChunkWidth / static_cast<double>(kColsPerChunk));
+				const float z_prev = zs[static_cast<size_t>(rz - 1)];
+				const float z_next = (rz + 1 < rows) ? zs[static_cast<size_t>(rz + 1)] : (z + (z - z_prev));
+				const double eps_z = std::max(3.0, 0.25 * static_cast<double>(std::abs(z_prev - z_next)));
+				const float h  = sky::TerrainHeight(ts, x, static_cast<double>(z));
+				const float hl = sky::TerrainHeight(ts, x - eps_x, static_cast<double>(z));
+				const float hr = sky::TerrainHeight(ts, x + eps_x, static_cast<double>(z));
+				const float hd = sky::TerrainHeight(ts, x, static_cast<double>(z) - eps_z);
+				const float hu = sky::TerrainHeight(ts, x, static_cast<double>(z) + eps_z);
 				cv.p = Vec3d(x, h, z);
-				cv.n = SafeNormalize(Vec3f(hl - hr, static_cast<float>(2.0 * eps), hd - hu), Vec3f(0.0f, 1.0f, 0.0f));
+				cv.n = SafeNormalize(Vec3f(
+					(hl - hr) / static_cast<float>(2.0 * eps_x),
+					1.0f,
+					(hd - hu) / static_cast<float>(2.0 * eps_z)), Vec3f(0.0f, 1.0f, 0.0f));
 				cv.h_above_sea = h - sea_y;
 			}
 			cv.uv = Vec2f(static_cast<float>(uv_u), uv_v);

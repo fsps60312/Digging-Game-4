@@ -14,7 +14,7 @@ description: OpenGL 4.3 GLSL compute ray tracer and blit shader invariants in sh
 Every SSBO binding and struct layout MUST match `src/render/bvh_builder.hpp` and `src/render/render_scene.hpp`:
 
 - `binding = 0`: `triangle_geom` — flat `float[]`, **9 floats (36 bytes)** per triangle (`v0.xyz, e1.xyz, e2.xyz`). Edges `e1`/`e2` are read first to reject backfaces before loading `v0`.
-- `binding = 1`: `materials` — `Material[]`, **64 bytes** (`std430` padded).
+- `binding = 1`: `materials` — `Material[]`, **64 bytes** (`std430` padded; `float tex_filter` occupies offset 12..15: `0.0` = nearest for pixel-art blocks, `1.0` = bilinear for terrain/livery).
 - `binding = 2`: `textures` — flattened `vec4[]` RGBA32F texels (`diffuse_texture = ivec3(w, h, offset)`, `z == -1` untextured).
 - `binding = 3`: `lights` — `int light_count` (16B aligned header) + `vec4 buf_light[]` (`xyz = pos, w = power`).
 - `binding = 4`: `bvh_nodes` — `BVH4Node[]`, **64 bytes** (1 L3 cache line, conservative FP16 bounds via `unpackHalf2x16`).
