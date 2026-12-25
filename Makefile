@@ -76,6 +76,7 @@ VIS_SRCS := \
 
 VIEWER_SRCS := \
 	src/tools/asset_viewer/asset_catalog.cpp \
+	src/tools/asset_viewer/verification_scenarios.cpp \
 	src/tools/asset_viewer/studio_scene.cpp \
 	src/tools/asset_viewer/viewer_app.cpp \
 	src/tools/asset_viewer/main.cpp

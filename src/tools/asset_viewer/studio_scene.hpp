@@ -70,6 +70,9 @@ struct PngExportOptions {
 	double dist_scale = 2.55;
 	double fov_deg = 52.0;
 	int livery_index = 0;      // 0=Deep-Earth Rig, 1=Cobalt Vanguard, 2=Crimson Rescue
+	bool has_time_override = false;
+	double time_override = 15.0;
+	bool has_fov_override = false;
 	StudioDisplayOptions display;
 };
 
@@ -94,8 +97,10 @@ struct WorldPngOptions {
 	int sky_event = 0;        // 0=none, 1=Rocket, 2=Fireworks, 3=Meteor
 };
 
-int RunHeadlessVerify(std::vector<AssetEntry>& entries, const std::vector<size_t>& targets, bool enable_sbvh);
-int RunRenderToPng(std::vector<AssetEntry>& entries, size_t target_idx, const PngExportOptions& opts);
+int RunHeadlessVerify(std::vector<AssetEntry>& entries, const std::vector<size_t>& targets,
+	const std::string& assets_dir, bool enable_sbvh);
+int RunRenderToPng(std::vector<AssetEntry>& entries, size_t target_idx,
+	const std::string& assets_dir, const PngExportOptions& opts);
 int RunWorldRenderToPng(const WorldPngOptions& opts);
 
 } // namespace viewer

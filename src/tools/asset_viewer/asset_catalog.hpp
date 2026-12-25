@@ -33,7 +33,8 @@ enum class AssetKind {
 	ObjModel,
 	BlockGallery,
 	BlockCube,
-	Particles3D
+	Particles3D,
+	WorldScenario
 };
 
 struct AssetEntry {
@@ -51,6 +52,7 @@ struct AssetEntry {
 	Bounds3d bounds;
 
 	int32_t block_material_id = -1;
+	int scenario_index = -1;
 };
 
 Bounds3d ComputeBounds(const std::vector<Triangle>& tris);
@@ -63,6 +65,8 @@ void PrintAssetList(const std::vector<AssetEntry>& entries, size_t active_pos = 
 void PrintControlsLegend(const std::vector<AssetEntry>& entries);
 std::string BuildAssetHelpOverlay(const std::vector<AssetEntry>& entries, size_t active_pos,
 	const char* light_name, bool use_mtl, bool floor_on, bool gizmo_on);
+std::string BuildScenarioHelpOverlay(const std::vector<AssetEntry>& entries, size_t active_pos,
+	const std::string& time_str, bool live_play, const char* sun_expr_name, const char* event_name);
 
 } // namespace viewer
 } // namespace dg4

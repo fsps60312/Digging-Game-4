@@ -15,6 +15,7 @@ struct ViewerConfig {
 	bool vsync = true;
 	bool enable_sbvh = true;
 	size_t start_pos = 0;
+	std::string assets_dir = "assets";
 	std::string shaders_dir;
 };
 

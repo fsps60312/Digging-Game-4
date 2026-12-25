@@ -1,4 +1,5 @@
 #include "tools/asset_viewer/studio_scene.hpp"
+#include "tools/asset_viewer/verification_scenarios.hpp"
 
 #include "assets/png_encoder.hpp"
 #include "render/bvh_builder.hpp"
@@ -199,6 +200,7 @@ void StudioScene::UpdateAnimations(double dt, AssetKind active_kind, const Studi
 void StudioScene::BuildFrame(RenderScene& scene, AssetEntry& active, std::vector<AssetEntry>& all_entries,
 	const Bounds3d& asset_bounds, double asset_radius, const Vec3d& cam_target,
 	const StudioDisplayOptions& opts) {
+	scene.Sky().enabled = false;
 	EmitStudioLights(scene, opts.light_preset, cam_target, asset_radius,
 		scene.Camera().position, active.kind == AssetKind::Pod, pod_);
 
@@ -233,10 +235,12 @@ void StudioScene::BuildFrame(RenderScene& scene, AssetEntry& active, std::vector
 	}
 }
 
-int RunHeadlessVerify(std::vector<AssetEntry>& entries, const std::vector<size_t>& targets, bool enable_sbvh) {
+int RunHeadlessVerify(std::vector<AssetEntry>& entries, const std::vector<size_t>& targets,
+	const std::string& assets_dir, bool enable_sbvh) {
 	RenderScene scene;
 	StudioScene studio;
 	studio.Init(scene);
+	WorldScenarioSession world_session;
 	StudioDisplayOptions opts;
 	opts.show_floor = false;
 	opts.show_gizmo = false;
@@ -253,10 +257,25 @@ int RunHeadlessVerify(std::vector<AssetEntry>& entries, const std::vector<size_t
 	for (size_t idx : targets) {
 		AssetEntry& e = entries[idx];
 		scene.BeginFrame();
-		const bool ok = EnsureAssetLoaded(e, scene);
-		if (ok) {
-			const Bounds3d b = studio.ComputeAssetBounds(e, entries, scene);
-			studio.BuildFrame(scene, e, entries, b, 4.0, Vec3d(0.0), opts);
+		bool ok = false;
+		if (e.kind == AssetKind::WorldScenario) {
+			const auto& scenarios = GetVerificationScenarios();
+			if (e.scenario_index >= 0 && static_cast<size_t>(e.scenario_index) < scenarios.size()) {
+				CameraState cam;
+				world_session.LoadPreset(scenarios[static_cast<size_t>(e.scenario_index)], scene, assets_dir, cam);
+				world_session.ExtractFrame(scene, cam, 960, 540);
+				ok = scene.Sky().enabled &&
+					std::isfinite(scene.Sky().sun_sphere.x) &&
+					std::isfinite(scene.Sky().sun_sphere.y) &&
+					std::isfinite(scene.Sky().sun_sphere.z) &&
+					std::isfinite(scene.Sky().sun_sphere.w);
+			}
+		} else {
+			ok = EnsureAssetLoaded(e, scene);
+			if (ok) {
+				const Bounds3d b = studio.ComputeAssetBounds(e, entries, scene);
+				studio.BuildFrame(scene, e, entries, b, 4.0, Vec3d(0.0), opts);
+			}
 		}
 
 		const Bounds3d bounds = ComputeBounds(scene.Triangles());
@@ -295,12 +314,51 @@ int RunHeadlessVerify(std::vector<AssetEntry>& entries, const std::vector<size_t
 	return 1;
 }
 
-int RunRenderToPng(std::vector<AssetEntry>& entries, size_t target_idx, const PngExportOptions& opts) {
+int RunRenderToPng(std::vector<AssetEntry>& entries, size_t target_idx,
+	const std::string& assets_dir, const PngExportOptions& opts) {
 	if (target_idx >= entries.size()) {
 		std::cerr << "Invalid asset index for PNG export.\n";
 		return 1;
 	}
 	AssetEntry& active = entries[target_idx];
+
+	if (active.kind == AssetKind::WorldScenario) {
+		const auto& scenarios = GetVerificationScenarios();
+		if (active.scenario_index < 0 || static_cast<size_t>(active.scenario_index) >= scenarios.size()) {
+			std::cerr << "Invalid scenario index for PNG export.\n";
+			return 1;
+		}
+		RenderScene scene;
+		WorldScenarioSession world_session;
+		world_session.SetPodLivery(scene, static_cast<PodLivery>(opts.livery_index % static_cast<int>(PodLivery::Count)));
+		WorldScenarioPreset preset = scenarios[static_cast<size_t>(active.scenario_index)];
+		if (opts.has_time_override) preset.time_of_day = opts.time_override;
+		if (opts.has_fov_override) preset.fov_deg = opts.fov_deg;
+
+		CameraState cam;
+		const int out_w = std::max(64, opts.width);
+		const int out_h = std::max(64, opts.height);
+		world_session.LoadPreset(preset, scene, assets_dir, cam);
+		world_session.ExtractFrame(scene, cam, out_w, out_h);
+
+		CpuRaytracer raytracer;
+		CpuRenderOptions ropts;
+		ropts.width = out_w;
+		ropts.height = out_h;
+		ropts.enable_sbvh = opts.enable_sbvh;
+		ropts.ssaa_2x = opts.ssaa_2x;
+		std::vector<uint8_t> rgba;
+		raytracer.Render(scene, ropts, rgba);
+		std::string err;
+		if (!WritePngFile(opts.output_path, out_w, out_h, rgba, &err)) {
+			std::cerr << "Failed to write PNG '" << opts.output_path << "': " << err << "\n";
+			return 1;
+		}
+		std::cout << "Rendered #" << active.id << " [Scenario] " << active.name
+		          << " (" << scene.Triangles().size() << " tris) -> " << opts.output_path
+		          << " (" << out_w << "x" << out_h << ")\n";
+		return 0;
+	}
 
 	RenderScene scene;
 	StudioScene studio;

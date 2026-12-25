@@ -1,4 +1,5 @@
 #include "tools/asset_viewer/asset_catalog.hpp"
+#include "tools/asset_viewer/verification_scenarios.hpp"
 
 #include "assets/obj_loader.hpp"
 #include "core/log.hpp"
@@ -235,6 +236,19 @@ std::vector<AssetEntry> DiscoverAssets(const std::string& assets_dir, const std:
 		add(std::move(e));
 	}
 
+	const auto& scenarios = GetVerificationScenarios();
+	for (size_t i = 0; i < scenarios.size(); ++i) {
+		const WorldScenarioPreset& p = scenarios[i];
+		AssetEntry e;
+		e.kind = AssetKind::WorldScenario;
+		e.name = p.name;
+		e.slug = p.slug;
+		e.category = "Scenario";
+		e.source_path = std::string(p.group) + " — " + p.description;
+		e.scenario_index = static_cast<int>(i);
+		add(std::move(e));
+	}
+
 	return entries;
 }
 
@@ -315,7 +329,12 @@ void PrintControlsLegend(const std::vector<AssetEntry>& entries) {
 	          << "  F8                 Cycle Pod livery (Deep-Earth Rig / Cobalt Vanguard / Crimson Rescue)\n"
 	          << "  F5 / F6            Toggle studio floor plinth / 3D axes & AABB gizmo\n"
 	          << "  F12                Save ray-traced PNG screenshot (<slug>_snapshot.png)\n"
-	          << "  Esc                Close help overlay / Quit\n\n";
+	          << "  Esc                Close help overlay / Quit\n"
+	          << "World Scenario Controls (entries with category 'Scenario'):\n"
+	          << "  W/A/S/D or Arrows  Look pitch / yaw | T/G or Q/E Fwd/Back | F/H Strafe | R/Y Alt (Shift=3x)\n"
+	          << "  Space              Toggle live day cycle & smoke/sun/event animation\n"
+	          << "  F2 / F3 / F4       Cycle Cute Sun expr / Trigger pod-react / Cycle sky spectacle\n"
+	          << "  F5 / F6 (hold)     Scrub time of day backward / forward\n\n";
 }
 
 std::string BuildAssetHelpOverlay(const std::vector<AssetEntry>& entries, size_t active_pos,
@@ -345,6 +364,34 @@ std::string BuildAssetHelpOverlay(const std::vector<AssetEntry>& entries, size_t
 	s += "---\n";
 	s += "? (or /)  Esc      Toggle this help  |  Close help / Quit\n";
 	s += "* Category: " + e.category + " | Press ? or Esc to close";
+	return s;
+}
+
+std::string BuildScenarioHelpOverlay(const std::vector<AssetEntry>& entries, size_t active_pos,
+	const std::string& time_str, bool live_play, const char* sun_expr_name, const char* event_name) {
+	const AssetEntry& e = entries[active_pos];
+	const size_t total = entries.size();
+	const size_t page = active_pos / kPageSize + 1;
+	const size_t total_pages = (total + kPageSize - 1) / kPageSize;
+
+	std::string s;
+	s += "# SCENARIO VIEWER v" + std::string(EngineVersionString()) + " HELP  (#" + std::to_string(e.id) + "/" + std::to_string(total) + " " + e.name + ")\n";
+	s += "[ / ] or P / N     Previous / Next entry (wraps 1.." + std::to_string(total) + ")\n";
+	s += "PgUp / PgDn / Tab  Previous / Next page (Page " + std::to_string(page) + "/" + std::to_string(total_pages) + ")\n";
+	s += "1..9, 0  /  C      Slot jump  |  Print full catalog to console\n";
+	s += "---\n";
+	s += "W/A/S/D or Arrows  Look pitch / yaw\n";
+	s += "T/G or Q/E  F/H    Move fwd/back  |  Strafe left/right  (Shift=3x)\n";
+	s += "R / Y    Z / X     Altitude up/down  |  Telephoto / wide FoV\n";
+	s += "---\n";
+	s += "Space / F1         Live day cycle [" + std::string(live_play ? "PLAY" : "HOLD") + "]  |  Reset preset\n";
+	s += "F2 / F3            Cute Sun expr [" + std::string(sun_expr_name) + "]  |  Trigger pod react\n";
+	s += "F4                 Cycle sky spectacle [" + std::string(event_name) + "]\n";
+	s += "F5 / F6 (hold)     Scrub time [" + time_str + "] backward / forward\n";
+	s += "F8 / F12           Cycle Pod livery  |  Save PNG snapshot\n";
+	s += "---\n";
+	s += "? (or /)  Esc      Toggle this help  |  Close help / Quit\n";
+	s += "* " + e.source_path;
 	return s;
 }
 

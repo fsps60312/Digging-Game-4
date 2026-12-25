@@ -81,6 +81,8 @@ int main(int argc, char** argv) {
 			world_opts.sun_expr = std::clamp(std::atoi(argv[++i]), 0, 7);
 		} else if (arg == "--time" && i + 1 < argc) {
 			world_opts.time_of_day = std::atof(argv[++i]);
+			png_opts.has_time_override = true;
+			png_opts.time_override = world_opts.time_of_day;
 		} else if (arg == "--cam-x" && i + 1 < argc) {
 			world_opts.cam_x = std::atof(argv[++i]);
 		} else if (arg == "--cam-y" && i + 1 < argc) {
@@ -112,6 +114,7 @@ int main(int argc, char** argv) {
 			png_opts.dist_scale = std::atof(argv[++i]);
 		} else if (arg == "--fov" && i + 1 < argc) {
 			png_opts.fov_deg = std::atof(argv[++i]);
+			png_opts.has_fov_override = true;
 			world_opts.fov_deg = png_opts.fov_deg;
 		} else if (arg == "--light" && i + 1 < argc) {
 			png_opts.display.light_preset = std::clamp(std::atoi(argv[++i]), 0, 2);
@@ -183,10 +186,10 @@ int main(int argc, char** argv) {
 		png_opts.width = cfg.width;
 		png_opts.height = cfg.height;
 		png_opts.enable_sbvh = cfg.enable_sbvh;
-		return RunRenderToPng(entries, cfg.start_pos, png_opts);
+		return RunRenderToPng(entries, cfg.start_pos, paths.assets_dir, png_opts);
 	}
 	if (headless) {
-		return RunHeadlessVerify(entries, targets, cfg.enable_sbvh);
+		return RunHeadlessVerify(entries, targets, paths.assets_dir, cfg.enable_sbvh);
 	}
 
 	const std::string log_path = cli_log.empty()
@@ -198,6 +201,7 @@ int main(int argc, char** argv) {
 		"', shaders='", paths.shaders_dir, "', discovered=", entries.size(), ")");
 
 	PrintControlsLegend(entries);
+	cfg.assets_dir = paths.assets_dir;
 	cfg.shaders_dir = paths.shaders_dir;
 
 	int rc = 0;
