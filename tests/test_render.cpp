@@ -235,12 +235,33 @@ void TestSkyAndLandscape() {
 	EXPECT_TRUE(rgba_wall[mid_px + 0] > rgba_wall[mid_px + 2] + 10);
 	EXPECT_TRUE(rgba_wall[mid_px + 0] > 20);
 
-	// Cute 3D Celestial Sun keeps CONSTANT radius across all 24h (never shrinks/enlarges!).
-	// Sunrise & sunset happen physically by rising from / dropping behind the >90-deg curved ocean horizon.
-	for (float h : { 0.0f, 5.75f, 6.0f, 12.0f, 18.0f, 23.5f }) {
+	// Real planetary scale invariants:
+	//   - Horizontal ocean cylinder R = 6,371 km (axis parallel to X, constant across X)
+	//   - Concentric sun orbit at fixed H_sun = 1 AU (149.6M km) with constant GPU radius w = 100
+	//   - Symmetric 1:1 circle bent parallel on cylinder (-14.5 deg midnight .. +14.5 deg noon) for 50/50 day/night
+	for (float h : { 0.0f, 3.0f, 5.75f, 6.0f, 9.0f, 12.0f, 15.0f, 18.0f, 21.0f, 23.5f }) {
 		SkyState hs = noon;
 		sky::UpdateTimeOfDay(hs, h);
-		EXPECT_NEAR(hs.sun_sphere.w, sky::kSunConstantRadius, 1e-4);
+		EXPECT_NEAR(hs.sun_sphere.w, sky::kSunGpuRadius, 1e-4);
+
+		const double sea_y_d = static_cast<double>(hs.surface_y + sky::kSeaLevelOffset);
+		const Vec3d sp_d = sky::ComputeSunPositionD(hs.surface_y, h);
+		const double rad_cyl = std::hypot(sp_d.y - (sea_y_d - static_cast<double>(sky::kOceanCylinderRadius)), sp_d.z);
+		EXPECT_NEAR(rad_cyl / sky::kSunOrbitRadiusMeters, 1.0, 1e-6);
+	}
+	{
+		const Vec3f u_noon = sky::ComputeSunDirection(12.0f);
+		const Vec3f u_rise = sky::ComputeSunDirection(6.0f);
+		const Vec3f u_set  = sky::ComputeSunDirection(18.0f);
+		const Vec3f u_mid  = sky::ComputeSunDirection(0.0f);
+		EXPECT_TRUE(u_noon.y > 0.24f && u_noon.y < 0.26f); // +14.5 deg
+		EXPECT_NEAR(u_noon.x, 0.0, 1e-4);
+		EXPECT_NEAR(u_rise.y, 0.0, 1e-4);
+		EXPECT_TRUE(u_rise.x < -0.20f);
+		EXPECT_NEAR(u_set.y, 0.0, 1e-4);
+		EXPECT_TRUE(u_set.x > 0.20f);
+		EXPECT_NEAR(u_mid.y, -u_noon.y, 1e-4); // exact symmetric 50/50 day/night (-14.5 deg)
+		EXPECT_NEAR(u_mid.x, 0.0, 1e-4);
 	}
 
 	// Real 3D background terrain invariants: seamless shelf join, deterministic seed, peaks & coastal bays
@@ -255,46 +276,58 @@ void TestSkyAndLandscape() {
 			EXPECT_NEAR(sky::TerrainHeight(ts, x, ts.ground_far_z), ts.surface_y, 1e-3);
 		}
 		// Deterministic with fixed seed
-		EXPECT_NEAR(sky::TerrainHeight(ts, 146.0f, -520.0f), sky::TerrainHeight(ts, 146.0f, -520.0f), 1e-6);
-		// Genuine 3D massif height vs coastal ocean falloff at z = kOceanCurveZ
+		EXPECT_NEAR(sky::TerrainHeight(ts, 92.0f, -420.0f), sky::TerrainHeight(ts, 92.0f, -420.0f), 1e-6);
+		// Genuine 3D massif height vs coastal ocean falloff at z = kTerrainFarZ
 		float max_peak = -1e9f;
-		for (float z = -220.0f; z >= -860.0f; z -= 40.0f) {
-			for (float x = -220.0f; x <= 220.0f; x += 25.0f) {
+		for (float z = -220.0f; z >= -760.0f; z -= 40.0f) {
+			for (float x = -280.0f; x <= 280.0f; x += 25.0f) {
 				max_peak = std::max(max_peak, sky::TerrainHeight(ts, x, z));
 			}
 		}
-		EXPECT_TRUE(max_peak > ts.surface_y + 70.0f);
-		EXPECT_TRUE(sky::TerrainHeight(ts, 0.0f, sky::kOceanCurveZ) < sea_y);
-		EXPECT_TRUE(sky::TerrainHeight(ts, -290.0f, sky::kOceanCurveZ) < sea_y);
-		EXPECT_TRUE(sky::TerrainHeight(ts, 290.0f, sky::kOceanCurveZ) < sea_y);
+		EXPECT_TRUE(max_peak > ts.surface_y + 60.0f);
+		EXPECT_TRUE(sky::TerrainHeight(ts, -117.0f, sky::kTerrainFarZ) < sea_y);
+		EXPECT_TRUE(sky::TerrainHeight(ts,    0.0f, sky::kTerrainFarZ) < sea_y);
+		EXPECT_TRUE(sky::TerrainHeight(ts,  117.0f, sky::kTerrainFarZ) < sea_y);
 
-		// Curved ocean horizon (>90 deg cylinder) physically hides midnight sun from BOTH surface & high altitude
-		for (float cam_y : { -15.0f, 140.0f }) {
-			const Vec3f eye(3.0f, cam_y, 42.0f);
+		// Horizontal cylinder invariance across X (-50 km, 0, +50 km): identical horizon dip & distance!
+		const float dip_test = -0.0028f; // ~-0.16 deg (below 12.87 km ground horizon -0.1157 deg)
+		const Vec3f d_hor(0.0f, std::sin(dip_test), -std::cos(dip_test));
+		float t_neg = 0.0f, t_mid = 0.0f, t_pos = 0.0f;
+		bool c_neg = false, c_mid = false, c_pos = false;
+		EXPECT_TRUE(sky::IntersectCurvedOcean(ts, Vec3f(-50000.0f, -15.0f, 42.0f), d_hor, 1e6f, t_neg, c_neg));
+		EXPECT_TRUE(sky::IntersectCurvedOcean(ts, Vec3f(     0.0f, -15.0f, 42.0f), d_hor, 1e6f, t_mid, c_mid));
+		EXPECT_TRUE(sky::IntersectCurvedOcean(ts, Vec3f( 50000.0f, -15.0f, 42.0f), d_hor, 1e6f, t_pos, c_pos));
+		EXPECT_NEAR(t_neg, t_mid, 1.0);
+		EXPECT_NEAR(t_pos, t_mid, 1.0);
+
+		// 6,371 km ocean cylinder physically hides midnight sun from BOTH aerial & coastal surface views
+		{
 			SkyState mid = ts;
 			sky::UpdateTimeOfDay(mid, 0.0f);
-			const Vec3f msun(mid.sun_sphere.x, mid.sun_sphere.y, mid.sun_sphere.z);
-			const Vec3f to_msun = SafeNormalize(msun - eye);
-			const float dist_msun = Length(msun - eye);
-			float ot = 0.0f; bool ocurved = false;
-			EXPECT_TRUE(sky::IntersectCurvedOcean(mid, eye, to_msun, 1e6f, ot, ocurved));
-			EXPECT_TRUE(ot < dist_msun);
-			// Even looking near the lower hemisphere edge, curved cylinder catches rays cleanly
+			const Vec3f to_msun = sky::ComputeSunDirection(0.0f);
+			for (const Vec3f eye : { Vec3f(3.0f, 140.0f, 42.0f), Vec3f(3.0f, -15.0f, -36.0f) }) {
+				float dt = 0.0f; bool dcurved = false;
+				EXPECT_TRUE(sky::IntersectCurvedOcean(mid, eye, to_msun, 1e6f, dt, dcurved));
+				const Vec3f c_mid = sky::Backdrop(mid, eye, to_msun);
+				// Cool night ocean (may catch full-moon blue glitter path at mirror angle), never warm bright sun disk
+				EXPECT_TRUE(c_mid.x < 0.6f && c_mid.y < 0.6f && c_mid.z >= c_mid.x);
+			}
+			// Grazing ray just below the horizon hits the curved 6,371 km ocean cylinder behind z = -36
+			const Vec3f d_graze = SafeNormalize(Vec3f(0.0f, -0.015f, -0.9999f));
 			float dt = 0.0f; bool dcurved = false;
-			EXPECT_TRUE(sky::IntersectCurvedOcean(mid, eye, SafeNormalize(Vec3f(0.0f, -0.35f, -0.94f)), 1e6f, dt, dcurved));
+			EXPECT_TRUE(sky::IntersectCurvedOcean(mid, Vec3f(3.0f, -15.0f, 42.0f), d_graze, 1e6f, dt, dcurved));
 		}
 
-		// Sunrise (06:00) & Sunset (18:00): upper sun limb clears curved ocean horizon while lower limb is occluded!
+		// Sunrise (06:00) & Sunset (18:00): upper sun limb clears 12.87 km curved ocean horizon while lower limb is occluded!
 		for (float h : { 6.0f, 18.0f }) {
 			const Vec3f eye(3.0f, -15.0f, 42.0f);
 			SkyState hs = ts;
 			sky::UpdateTimeOfDay(hs, h);
-			const Vec3f sp(hs.sun_sphere.x, hs.sun_sphere.y, hs.sun_sphere.z);
-			const float sr_v = hs.sun_sphere.w;
+			const Vec3f su = sky::ComputeSunDirection(h);
 			float ot_hi = 0.0f, ot_lo = 0.0f;
 			bool c_hi = false, c_lo = false;
-			const Vec3f d_hi = SafeNormalize((sp + Vec3f(0.0f, sr_v * 0.90f, 0.0f)) - eye);
-			const Vec3f d_lo = SafeNormalize((sp - Vec3f(0.0f, sr_v * 0.90f, 0.0f)) - eye);
+			const Vec3f d_hi = SafeNormalize(su + Vec3f(0.0f, 0.042f, 0.0f)); // +2.4 deg (inside 2.75 deg radius)
+			const Vec3f d_lo = SafeNormalize(su - Vec3f(0.0f, 0.042f, 0.0f)); // -2.4 deg (below horizon)
 			EXPECT_TRUE(!sky::IntersectCurvedOcean(hs, eye, d_hi, 1e6f, ot_hi, c_hi));
 			EXPECT_TRUE(sky::IntersectCurvedOcean(hs, eye, d_lo, 1e6f, ot_lo, c_lo));
 		}
@@ -306,6 +339,7 @@ void TestSkyAndLandscape() {
 	sun_s.ground_far_z = -36.0f;
 	sun_s.seed = sky::kFixedTerrainSeed;
 	sky::UpdateTimeOfDay(sun_s, 15.0f);
+	const Vec3d sc_d = sky::ComputeSunPositionD(sun_s.surface_y, 15.0f);
 	const Vec3f sc(sun_s.sun_sphere.x, sun_s.sun_sphere.y, sun_s.sun_sphere.z);
 	const float sr = sun_s.sun_sphere.w;
 	const Vec3f b_fwd(0.0f, 0.0f, 1.0f);
@@ -318,8 +352,8 @@ void TestSkyAndLandscape() {
 		// Override roll/yaw/pitch to 0 so exact local (fx, fy) hits the intended feature
 		sun_s.sun_pose = Vec4f(0.0f, 0.0f, 0.0f, 0.5f);
 		const Vec3f n = SafeNormalize(b_right * fx + b_up * fy + b_fwd * std::sqrt(std::max(1.0f - fx * fx - fy * fy, 0.0f)));
-		const Vec3f pt = sc + n * sr;
-		return sky::Backdrop(sun_s, sun_eye, SafeNormalize(pt - sun_eye));
+		const Vec3f ray_d = SafeNormalize(sc + n * sr);
+		return sky::Backdrop(sun_s, sun_eye, ray_d);
 	};
 	const Vec3f c_forehead = sample_face(0.0f, 0.55f, static_cast<int>(CuteSunMode::IdleSmile));
 	const Vec3f c_eye      = sample_face(-0.25f, 0.10f, static_cast<int>(CuteSunMode::IdleSmile));
@@ -336,7 +370,7 @@ void TestSkyAndLandscape() {
 	uint32_t seen_mask = 0u;
 	for (int i = 0; i < 900; ++i) {
 		CuteSunInputs in;
-		in.sun_pos = sc;
+		in.sun_pos = sc_d;
 		in.surface_y = sun_s.surface_y;
 		in.time_of_day = 15.0f;
 		in.pod_pos = Vec3f(0.0f, -22.0f, 0.0f);
@@ -353,7 +387,7 @@ void TestSkyAndLandscape() {
 	uint32_t rng_l = 777u, rng_r = 777u;
 	for (int i = 0; i < 45; ++i) {
 		CuteSunInputs in_l, in_r;
-		in_l.sun_pos = in_r.sun_pos = sc;
+		in_l.sun_pos = in_r.sun_pos = sc_d;
 		in_l.surface_y = in_r.surface_y = sun_s.surface_y;
 		in_l.time_of_day = in_r.time_of_day = 15.0f;
 		in_l.pod_pos = Vec3f(-180.0f, -22.0f, 0.0f);
@@ -377,7 +411,7 @@ void TestSkyAndLandscape() {
 	const Vec3f pod_15(9.0f, -21.0f, 0.0f);
 	for (int i = 0; i < 65; ++i) {
 		CuteSunInputs in;
-		in.sun_pos = sc;
+		in.sun_pos = sc_d;
 		in.surface_y = sun_s.surface_y;
 		in.time_of_day = 15.0f;
 		in.pod_pos = pod_15;
@@ -389,18 +423,18 @@ void TestSkyAndLandscape() {
 		}
 	}
 	EXPECT_TRUE(react_15.reacting_to_pod);
-	EXPECT_TRUE(Dot(ctrl_fwd(react_15), SafeNormalize(pod_15 - sc)) > 0.999f);
+	EXPECT_TRUE(Dot(Vec3d(ctrl_fwd(react_15)), SafeNormalize(Vec3d(pod_15) - sc_d)) > 0.999);
 
 	// Pod-reactive facing at Noon 12:00 (pod left vs right of overhead sun)
 	sky::UpdateTimeOfDay(sun_s, 12.0f);
-	const Vec3f sc12(sun_s.sun_sphere.x, sun_s.sun_sphere.y, sun_s.sun_sphere.z);
+	const Vec3d sc12_d = sky::ComputeSunPositionD(sun_s.surface_y, 12.0f);
 	const Vec3f pod_l(-180.0f, -22.0f, 0.0f);
 	const Vec3f pod_r( 180.0f, -22.0f, 0.0f);
 	CuteSunController react_l, react_r;
 	rng_l = 888u; rng_r = 888u;
 	for (int i = 0; i < 65; ++i) {
 		CuteSunInputs in_l, in_r;
-		in_l.sun_pos = in_r.sun_pos = sc12;
+		in_l.sun_pos = in_r.sun_pos = sc12_d;
 		in_l.surface_y = in_r.surface_y = sun_s.surface_y;
 		in_l.time_of_day = in_r.time_of_day = 12.0f;
 		in_l.pod_pos = pod_l; in_r.pod_pos = pod_r;
@@ -409,9 +443,9 @@ void TestSkyAndLandscape() {
 		sky::UpdateCuteSun(react_r, 1.0f / 30.0f, in_r, rng_r);
 	}
 	EXPECT_TRUE(react_l.reacting_to_pod && react_r.reacting_to_pod);
-	EXPECT_TRUE(react_l.yaw < 0.0f && react_r.yaw > 0.0f);
-	EXPECT_TRUE(Dot(ctrl_fwd(react_l), SafeNormalize(pod_l - sc12)) > 0.999f);
-	EXPECT_TRUE(Dot(ctrl_fwd(react_r), SafeNormalize(pod_r - sc12)) > 0.999f);
+	// At real 1 AU (149.6M km), +-180 m on Earth differs by ~1.2e-9 rad: both face directly toward the pod!
+	EXPECT_TRUE(Dot(Vec3d(ctrl_fwd(react_l)), SafeNormalize(Vec3d(pod_l) - sc12_d)) > 0.999);
+	EXPECT_TRUE(Dot(Vec3d(ctrl_fwd(react_r)), SafeNormalize(Vec3d(pod_r) - sc12_d)) > 0.999);
 
 	// Distant sky spectacles (Rocket, Fireworks, Meteor): render visibly & sun turns to watch after delay
 	sky::UpdateTimeOfDay(sun_s, 15.0f);
@@ -429,7 +463,7 @@ void TestSkyAndLandscape() {
 			sky::UpdateSkyEvent(ev, 1.0f / 30.0f, sun_s.surface_y, sun_s.sun_sphere.x, ev_rng, fired);
 			sky::SyncSkyEventToSky(ev, ev_sky, &target_p);
 			CuteSunInputs in;
-			in.sun_pos = sc;
+			in.sun_pos = sc_d;
 			in.surface_y = sun_s.surface_y;
 			in.time_of_day = 15.0f;
 			in.pod_pos = pod_15;

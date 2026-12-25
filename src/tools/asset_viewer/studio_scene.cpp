@@ -452,12 +452,7 @@ int RunWorldRenderToPng(const WorldPngOptions& opts) {
 		cam.position = cam_pos;
 		cam.up = Vec3d(0.0, 1.0, 0.0);
 		if (aim_at_sun) {
-			SkyState tmp_sky;
-			tmp_sky.enabled = true;
-			tmp_sky.surface_y = static_cast<float>(surface_y);
-			sky::UpdateTimeOfDay(tmp_sky, static_cast<float>(hours));
-			const Vec3d sun_c(tmp_sky.sun_sphere.x, tmp_sky.sun_sphere.y, tmp_sky.sun_sphere.z);
-			cam.direction = SafeNormalize(sun_c - cam_pos, Vec3d(0.0, 0.0, -1.0));
+			cam.direction = Vec3d(sky::ComputeSunDirection(static_cast<float>(hours)));
 			cam.fov = 13.0 * constants::kDegToRad;
 		} else {
 			cam.direction = SafeNormalize(look_target - cam_pos, Vec3d(0.0, 0.0, -1.0));
@@ -477,7 +472,7 @@ int RunWorldRenderToPng(const WorldPngOptions& opts) {
 			const float total_t = ev_ctrl.duration * target_u;
 			const int steps = std::max(1, static_cast<int>(total_t * 30.0f));
 			const float step_dt = total_t / static_cast<float>(steps);
-			const Vec3f sp(scene.Sky().sun_sphere.x, scene.Sky().sun_sphere.y, scene.Sky().sun_sphere.z);
+			const Vec3d sp = sky::ComputeSunPositionD(static_cast<float>(surface_y), static_cast<float>(hours));
 			const Vec3f pp(world.PlayerPod().Body().position);
 			for (int i = 0; i < steps; ++i) {
 				bool fired = false;
@@ -501,7 +496,7 @@ int RunWorldRenderToPng(const WorldPngOptions& opts) {
 		} else if (opts.sun_react) {
 			CuteSunController react_ctrl;
 			uint32_t react_rng = 0x12345678u;
-			const Vec3f sp(scene.Sky().sun_sphere.x, scene.Sky().sun_sphere.y, scene.Sky().sun_sphere.z);
+			const Vec3d sp = sky::ComputeSunPositionD(static_cast<float>(surface_y), static_cast<float>(hours));
 			const Vec3f pp(world.PlayerPod().Body().position);
 			for (int i = 0; i < 45; ++i) {
 				CuteSunInputs in;

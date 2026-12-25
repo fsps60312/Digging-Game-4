@@ -178,7 +178,7 @@ StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, 
 	{
 		const float sim_dt = static_cast<float>(stats.simulated_seconds);
 		const float surface_y = static_cast<float>(-4.0 * constants::kBlockHeight);
-		const Vec3f sun_pos = sky::ComputeSunPosition(surface_y, static_cast<float>(time_of_day_));
+		const Vec3d sun_pos = sky::ComputeSunPositionD(surface_y, static_cast<float>(time_of_day_));
 		bool surface_exciting = (pod_.DiggingCell().has_value() && pod_.DiggingCell()->y >= -6);
 		for (const auto& ev : last_frame_events_.blocks_destroyed) {
 			if (ev.cell.y >= -6) { surface_exciting = true; break; }
@@ -190,7 +190,7 @@ StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, 
 		}
 		bool ev_just_happened = false;
 		if (sky_enabled_ && pod_.Body().position.y > surface_y - 12.0) {
-			sky::UpdateSkyEvent(sky_event_, sim_dt, surface_y, sun_pos.x, cute_sun_rng_, ev_just_happened);
+			sky::UpdateSkyEvent(sky_event_, sim_dt, surface_y, static_cast<float>(sun_pos.x), cute_sun_rng_, ev_just_happened);
 		}
 		SkyState tmp_ev_sky;
 		Vec3f ev_target(0.0f);

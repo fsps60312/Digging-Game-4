@@ -50,12 +50,13 @@ struct SkyState {
 	float seed = 42.17f;                 // fixed deterministic seed for 3D terrain generation
 	Vec3i soil_texture{ -1, -1, -1 };    // atlas info (w, h, offset) for the soil back wall
 
-	// Cute 3D Celestial Sun (constant radius at all 24h; hidden physically by curved ocean horizon)
-	//   sun_sphere: (x, y, z, radius); radius stays constant (kSunConstantRadius) day & night
+	// Cute 3D Celestial Sun (real 1 AU concentric orbit behind the 6,371 km ocean cylinder).
+	//   sun_sphere: normalized GPU coordinates (C_gpu = (P_sun - (0, sea_y, 0)) * (100 / R_sun), w = 100)
+	//               so float32 shaders stay 100% precision-safe at 1 AU with constant apparent size!
 	//   sun_pose:   (head_yaw, head_pitch, head_roll, anim_time)
 	//   sun_eyes:   (gaze_x, gaze_y, blink_l, blink_r); blink 0=open, (0..+1]=blink, [-1..0)=happy '^'
 	//   sun_face:   (mouth_smile, mouth_o, brow_asym, blush_perk)
-	Vec4f sun_sphere{ 792.0f, 375.0f, -2900.0f, 145.0f };
+	Vec4f sun_sphere{ 536.0f, 423.0f, -1970.0f, 100.0f };
 	Vec4f sun_pose{ 0.0f, 0.0f, 0.0f, 0.0f };
 	Vec4f sun_eyes{ 0.0f, 0.0f, 0.0f, 0.0f };
 	Vec4f sun_face{ 0.15f, 0.0f, 0.0f, 0.15f };
@@ -98,7 +99,7 @@ struct SkyEventController {
 };
 
 struct CuteSunInputs {
-	Vec3f sun_pos{ 792.0f, 375.0f, -2900.0f };
+	Vec3d sun_pos{ 38450000000.0, 30370000000.0, -141380000000.0 };
 	float surface_y = -24.0f;
 	float time_of_day = 15.0f;
 	Vec3f pod_pos{ 0.0f };
@@ -156,21 +157,38 @@ inline constexpr int kHitNone = 0;
 inline constexpr int kHitGround = 1;
 inline constexpr int kHitWall = 2;
 
-// Shared geometry constants for deterministic 3D terrain, curved ocean (>90 deg), and sun orbit.
-inline constexpr float kFixedTerrainSeed  = 42.17f;
-inline constexpr float kSeaLevelOffset    = -4.0f;
-inline constexpr float kOceanCurveZ       = -1150.0f;
-inline constexpr float kOceanCurveRadius  = 1400.0f; // 180-deg back half-cylinder extends to z = -2550
-inline constexpr float kSunOrbitZ         = -2900.0f; // strictly behind cylinder back (-2550 - 145)
-inline constexpr float kSunConstantRadius = 145.0f;
+// Real planetary scale constants (1 world unit = 1 meter):
+//   - Ocean is a horizontal Earth-radius cylinder (R_earth = 6,371 km) along X, keeping far land
+//     and horizon dip physically consistent for all horizontal world coordinates x in (-inf, +inf).
+//   - Sun orbits concentrically at fixed distance H_sun = 1 AU (149.6M km) above the ocean surface
+//     with constant radius (5.5 deg apparent diameter), following a symmetric 1:1 circle bent
+//     parallel onto the cylinder spanning [-14.5 deg, +14.5 deg] for exact 50/50 day/night and
+//     uniform orbital speed. The sun never artificially disappears (occluded purely by geometry).
+inline constexpr float  kFixedTerrainSeed     = 42.17f;
+inline constexpr float  kSeaLevelOffset       = -4.0f;
+inline constexpr float  kTerrainFarZ          = -1050.0f;
+inline constexpr float  kOceanCylinderRadius  = 6371000.0f;
+inline constexpr double kSunAltitudeMeters    = 149600000000.0;
+inline constexpr double kSunOrbitRadiusMeters = static_cast<double>(kOceanCylinderRadius) + kSunAltitudeMeters;
+inline constexpr double kSunOrbitHalfAngleDeg = 14.5;
+inline constexpr double kSunAngularRadiusRad  = 2.75 * 3.14159265358979323846 / 180.0;
+inline constexpr double kSunRadiusMeters      = 7177528027.0; // kSunAltitudeMeters * sin(2.75 deg)
+inline constexpr float  kSunGpuRadius         = 100.0f;       // normalized GPU radius unit (float32-safe)
+inline constexpr float  kSunOrbitInGpuUnits   = 2084.372f;    // (kSunOrbitRadiusMeters / kSunRadiusMeters) * 100
 
-// Deterministic sun center position orbiting behind the curved ocean horizon.
+// Exact unit direction along the symmetric 1:1 circle bent parallel on the ocean cylinder (-14.5..+14.5 deg).
+Vec3f ComputeSunDirection(float hours);
+
+// Exact double-precision sun center in real meters (1 AU from the ocean cylinder surface).
+Vec3d ComputeSunPositionD(float surface_y, float hours);
+
+// Convenience float wrapper (prefer ComputeSunPositionD for exact direction math at 1 AU).
 Vec3f ComputeSunPosition(float surface_y, float hours);
 
 // Deterministic continuous 3D background terrain heightfield h(x, z).
 float TerrainHeight(const SkyState& s, float x, float z);
 
-// Analytic intersection with flat coastal bay water + C1-tangent 180-deg curved ocean cylinder.
+// Analytically-cancelled intersection with the horizontal Earth-radius cylindrical ocean.
 bool IntersectCurvedOcean(const SkyState& s, const Vec3f& o, const Vec3f& d, float max_t, float& out_t, bool& out_curved);
 
 // Fills the time-dependent fields (sun / moon / palette / night / constant-radius sun_sphere).

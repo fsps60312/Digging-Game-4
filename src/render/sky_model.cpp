@@ -115,15 +115,15 @@ float EvalTerrainHeightRaw(float surface_y, float ground_far_z, float sd, float 
 	const float meadow_fade = SmoothStep(180.0f, 560.0f, depth_t + coast_n * 0.65f);
 	const float base_h = Mix(surface_y, sea_y - 10.0f, meadow_fade);
 
-	// Hero twin snow-capped alpine massifs framing the central valley + outer coastal islands.
-	// Wide ocean passes near x ~ +-228 stay low so sunrise (06:00) & sunset (18:00) visibly cross
-	// the gleaming curved ocean horizon right from ground level.
+	// Hero twin snow-capped alpine massifs framing the left/right edges (x ~ +-235, az ~ +-26 deg)
+	// with a modest central headland (x ~ -6). Wide ocean passes near x ~ +-117 (az ~ +-14.2 deg)
+	// stay low so sunrise (06:00) & sunset (18:00) visibly cross the 12.87 km curved ocean horizon!
 	float massifs =
-		1.02f * TerrainGauss(wx + 116.0f, wz + 410.0f, 76.0f, 165.0f) +
-		0.98f * TerrainGauss(wx - 110.0f, wz + 425.0f, 72.0f, 165.0f) +
-		0.88f * TerrainGauss(wx + 372.0f, wz + 485.0f, 98.0f, 190.0f) +
-		0.90f * TerrainGauss(wx - 385.0f, wz + 475.0f, 98.0f, 190.0f) +
-		0.22f * TerrainGauss(wx + 24.0f,  wz + 490.0f, 65.0f, 125.0f);
+		0.98f * TerrainGauss(wx + 235.0f, wz + 435.0f, 58.0f, 160.0f) +
+		0.96f * TerrainGauss(wx - 232.0f, wz + 440.0f, 58.0f, 160.0f) +
+		0.90f * TerrainGauss(wx + 430.0f, wz + 480.0f, 82.0f, 185.0f) +
+		0.90f * TerrainGauss(wx - 435.0f, wz + 475.0f, 82.0f, 185.0f) +
+		0.58f * TerrainGauss(wx + 6.0f,   wz + 475.0f, 40.0f, 125.0f);
 	if (std::abs(wx) > 520.0f) {
 		const float wrap_x = std::fmod(wx + 520.0f, 1040.0f);
 		const float wx_p = ((wrap_x < 0.0f) ? (wrap_x + 1040.0f) : wrap_x) - 520.0f;
@@ -143,10 +143,10 @@ float EvalTerrainHeightRaw(float surface_y, float ground_far_z, float sd, float 
 }
 
 bool IntersectTerrain3D(const SkyState& s, const Vec3f& o, const Vec3f& d, float max_t, float& out_t, Vec3f& out_p) {
-	if (d.z >= -1e-4f && (o.z > s.ground_far_z || o.z < kOceanCurveZ)) return false;
+	if (d.z >= -1e-4f && (o.z > s.ground_far_z || o.z < kTerrainFarZ)) return false;
 
 	const float z_near = s.ground_far_z;
-	const float z_far = kOceanCurveZ;
+	const float z_far = kTerrainFarZ;
 	float t_min = 0.0f;
 	float t_max = max_t;
 
@@ -227,7 +227,7 @@ float TerrainShadowFactor(const SkyState& s, const Vec3f& p) {
 	for (int i = 1; i <= 5; ++i) {
 		const float st = static_cast<float>(i) * (14.0f + 10.0f * static_cast<float>(i));
 		const Vec3f sp = p + s.sun_dir * st;
-		if (sp.z > s.ground_far_z || sp.z < kOceanCurveZ) break;
+		if (sp.z > s.ground_far_z || sp.z < kTerrainFarZ) break;
 		const float h = EvalTerrainHeightRaw(s.surface_y, s.ground_far_z, s.seed, sp.x, sp.z);
 		if (h > sp.y + 0.5f) {
 			const float occ = SmoothStep(0.0f, 18.0f, h - sp.y);
@@ -281,23 +281,20 @@ Vec3f ShadeTerrain3D(const SkyState& s, const Vec3f& p, float dist) {
 }
 
 Vec3f ShadeCurvedOcean(const SkyState& s, const Vec3f& o, const Vec3f& d, const Vec3f& p, float dist, bool curved) {
+	(void)curved;
 	const float sea_y = s.surface_y + kSeaLevelOffset;
-	const float yc = sea_y - kOceanCurveRadius;
-	const float zc = kOceanCurveZ;
+	const float R = kOceanCylinderRadius;
 
-	// True surface normal & continuous arc-length coordinate across flat bay -> curved cylinder.
-	Vec3f n(0.0f, 1.0f, 0.0f);
-	float arc_s = p.z - zc; // >= 0 in flat bay, < 0 on curved back half-cylinder
-	Vec3f t_arc(0.0f, 0.0f, 1.0f);
-	if (curved) {
-		n = SafeNormalize(Vec3f(0.0f, p.y - yc, p.z - zc), Vec3f(0.0f, 1.0f, 0.0f));
-		const float ang = std::atan2(zc - p.z, p.y - yc); // 0 at crest, +pi/2 at 90-deg drop
-		arc_s = -ang * kOceanCurveRadius;
-		t_arc = Vec3f(0.0f, n.z, -n.y);
-	}
+	// Exact zero-cancellation horizontal cylinder normal & continuous arc coordinate along X-axis cylinder.
+	const float inv_r = 1.0f / R;
+	const float ny_rel = 1.0f + (p.y - sea_y) * inv_r;
+	const float nz_rel = p.z * inv_r;
+	const Vec3f n = SafeNormalize(Vec3f(0.0f, ny_rel, nz_rel), Vec3f(0.0f, 1.0f, 0.0f));
+	const float arc_s = -R * std::atan2(-nz_rel, ny_rel);
+	const Vec3f t_arc(0.0f, n.z, -n.y);
 
-	// Distance-attenuated animated wave ripples so far horizon stays smooth & alias-free.
-	const float wave_fade = std::exp(-dist * 0.00055f);
+	// Distance-attenuated animated wave ripples across real km viewing distances.
+	const float wave_fade = std::exp(-dist * 0.00018f);
 	const float drift = s.cloud_time * 1.15f;
 	const float w0 = Fbm2(p.x * 0.036f + drift * 0.18f, arc_s * 0.052f - drift * 0.34f, 2);
 	const float wx = Fbm2((p.x + 2.5f) * 0.036f + drift * 0.18f, arc_s * 0.052f - drift * 0.34f, 2);
@@ -310,10 +307,10 @@ Vec3f ShadeCurvedOcean(const SkyState& s, const Vec3f& o, const Vec3f& d, const 
 	const float ndv = std::max(Dot(nw, v), 0.0f);
 	const float fresnel = 0.04f + 0.96f * std::pow(1.0f - ndv, 4.2f);
 
-	// Water depth tinting & white shoreline foam inside coastal bays.
+	// Coastal water depth tinting & white surf foam inside the 3D terrain zone.
 	Vec3f water_body = Mix(Vec3f(0.03f, 0.14f, 0.29f), Vec3f(0.05f, 0.22f, 0.40f), 0.35f + 0.65f * w0);
 	float foam = 0.0f;
-	if (!curved) {
+	if (p.z > kTerrainFarZ && p.z <= s.ground_far_z) {
 		const float th = EvalTerrainHeightRaw(s.surface_y, s.ground_far_z, s.seed, p.x, p.z);
 		const float depth = std::max(sea_y - th, 0.0f);
 		const float shallow = 1.0f - SmoothStep(0.0f, 9.0f, depth);
@@ -321,15 +318,14 @@ Vec3f ShadeCurvedOcean(const SkyState& s, const Vec3f& o, const Vec3f& d, const 
 		foam = (1.0f - SmoothStep(0.0f, 1.35f, depth)) * (0.65f + 0.35f * Noise2(p.x * 0.25f + drift, p.z * 0.25f));
 	}
 
-	// Sky reflection along reflected ray (biased above horizon for vibrant sunrise/sunset sheen).
+	// Sky reflection along reflected ray.
 	const Vec3f refl = d - nw * (2.0f * Dot(d, nw));
 	const float refl_up = std::max(refl.y, 0.0f);
 	Vec3f sky_refl = Mix(s.horizon, s.zenith, SmoothStep(0.0f, 1.0f, std::pow(refl_up, 0.55f)));
 
-	// Direct sun glitter path aligned with the physical 3D sun position (creates glowing ocean trail!).
-	const Vec3f sun_pos(s.sun_sphere.x, s.sun_sphere.y, s.sun_sphere.z);
-	const Vec3f l_sun = SafeNormalize(sun_pos - p, s.sun_dir);
-	const float sun_vis = SmoothStep(-0.18f, 0.05f, l_sun.y + 0.06f) * (1.0f - s.night * 0.92f);
+	// True parallel 1 AU sunlight glitter trail aligned directly with the planetary sun direction!
+	const Vec3f l_sun = SafeNormalize(Vec3f(s.sun_sphere.x, s.sun_sphere.y, s.sun_sphere.z), s.sun_dir);
+	const float sun_vis = SmoothStep(-0.14f, 0.03f, l_sun.y + 0.05f) * (1.0f - s.night * 0.92f);
 	const Vec3f h_sun = SafeNormalize(l_sun + v, nw);
 	const float spec_tight = std::pow(std::max(Dot(nw, h_sun), 0.0f), 110.0f);
 	const float spec_broad = std::pow(std::max(Dot(nw, h_sun), 0.0f), 16.0f);
@@ -344,9 +340,9 @@ Vec3f ShadeCurvedOcean(const SkyState& s, const Vec3f& o, const Vec3f& d, const 
 	Vec3f col = Mix(lit_body, sky_refl, Saturate(fresnel * 0.88f + 0.14f));
 	col += sun_glint + moon_glint;
 	col = Mix(col, Mix(Vec3f(0.88f, 0.93f, 0.98f), s.horizon, 0.25f), Saturate(foam * 0.82f));
-	// Gentle curve-edge atmospheric blend (softens very distant haze without hiding the horizon line).
-	const float haze_dist = std::min(dist, 2400.0f);
-	const float fog = (1.0f - std::exp(-haze_dist * 0.00052f)) * 0.62f;
+	// Real clear-day atmospheric haze tuned for 12-46 km ocean horizon visibility.
+	const float haze_dist = std::min(dist, 45000.0f);
+	const float fog = (1.0f - std::exp(-haze_dist * 0.000095f)) * 0.65f;
 	(void)o;
 	return Mix(col, s.horizon, fog);
 }
@@ -384,15 +380,23 @@ void EvalCuteSun(const SkyState& s, const Vec3f& o, const Vec3f& d, Vec3f& col, 
 	const float R = s.sun_sphere.w;
 	if (R <= 1.0f) return;
 
+	// Scale camera offset into normalized sun-radius units (~1e-8) so 1 AU ray-sphere math
+	// uses Lagrange cross products with ZERO float32 catastrophic cancellation.
+	const float sea_y = s.surface_y + kSeaLevelOffset;
+	constexpr float kScaleToGpu = kSunGpuRadius / static_cast<float>(kSunRadiusMeters);
+	const Vec3f o_gpu = (o - Vec3f(0.0f, sea_y, 0.0f)) * kScaleToGpu;
 	const Vec3f C(s.sun_sphere.x, s.sun_sphere.y, s.sun_sphere.z);
-	const Vec3f oc = o - C;
+	const Vec3f oc = o_gpu - C;
 	const float b = Dot(oc, d);
 	const float t_closest = -b;
 	if (t_closest <= 0.0f) return;
 
-	const float perp_sq = std::max(Dot(oc, oc) - b * b, 0.0f);
-	const float rho = std::sqrt(perp_sq) / R;
+	// Double cross product gives exact perpendicular vector q without (oc + d*t_closest) cancellation.
+	const Vec3f oc_cross_d = Cross(oc, d);
+	const float perp = Length(oc_cross_d);
+	const float rho = perp / R;
 	if (rho > 3.6f) return;
+	const Vec3f q = Cross(d, oc_cross_d);
 
 	const float yaw = s.sun_pose.x;
 	const float pitch = s.sun_pose.y;
@@ -426,7 +430,6 @@ void EvalCuteSun(const SkyState& s, const Vec3f& o, const Vec3f& d, Vec3f& col, 
 
 	// 12 animated scalloped golden sunbeam petals
 	if (rho < 1.55f) {
-		const Vec3f q = (o + d * t_closest) - C;
 		const float ang = std::atan2(Dot(q, face_up), Dot(q, face_right));
 		const float phase = ang + anim_time * 0.16f;
 		const float petal = std::pow(0.5f + 0.5f * std::cos(phase * 12.0f), 1.6f);
@@ -445,11 +448,10 @@ void EvalCuteSun(const SkyState& s, const Vec3f& o, const Vec3f& d, Vec3f& col, 
 	}
 
 	// Plump 3D shaded sun sphere + curved expressive face SDFs
-	if (perp_sq < R * R) {
-		const float t_hit = -b - std::sqrt(std::max(R * R - perp_sq, 0.0f));
-		if (t_hit > 0.0f) {
-			const Vec3f P = o + d * t_hit;
-			const Vec3f N = (P - C) * (1.0f / R);
+	if (rho < 1.0f) {
+		const float dz_n = std::sqrt(std::max(1.0f - rho * rho, 0.0f));
+		const Vec3f N = q * (1.0f / R) - d * dz_n;
+		{
 			const float ndv = std::max(Dot(N, -d), 0.0f);
 
 			const Vec3f key_dir = SafeNormalize(face_fwd * 0.75f + face_up * 0.48f - face_right * 0.42f, face_fwd);
@@ -836,7 +838,7 @@ Vec3f SkyDomeColor(const SkyState& s, const Vec3f& o, const Vec3f& d) {
 			const float lit = Saturate(0.55f + (n - n_sun) * 3.4f);
 			// Warm silver lining when clouds pass near the sun
 			const float silver_dot = (s.sun_sphere.w > 1.0f)
-				? std::max(Dot(d, SafeNormalize(Vec3f(s.sun_sphere.x, s.sun_sphere.y, s.sun_sphere.z) - o, s.sun_dir)), 0.0f)
+				? std::max(Dot(d, SafeNormalize(Vec3f(s.sun_sphere.x, s.sun_sphere.y, s.sun_sphere.z), s.sun_dir)), 0.0f)
 				: sd;
 			const float silver = std::pow(silver_dot, 10.0f) * sun_vis * (1.0f - density * 0.55f);
 			const Vec3f shadow_tint = Mix(s.zenith * 0.70f + s.horizon * 0.30f, s.cloud_color * 0.58f, 0.55f);
@@ -849,19 +851,38 @@ Vec3f SkyDomeColor(const SkyState& s, const Vec3f& o, const Vec3f& d) {
 	return col;
 }
 
+Vec3d EvalSunCylinderUnit(float hours) {
+	hours = std::fmod(hours, 24.0f);
+	if (hours < 0.0f) hours += 24.0f;
+	constexpr double kPi = 3.14159265358979323846;
+	constexpr double kHalfAngle = kSunOrbitHalfAngleDeg * kPi / 180.0;
+	const double th = (static_cast<double>(hours) - 6.0) / 12.0 * kPi;
+	const double phi = kHalfAngle * std::sin(th);
+	const double x_over_r = -kHalfAngle * std::cos(th);
+	return Vec3d(x_over_r, std::sin(phi), -std::cos(phi));
+}
+
 } // namespace
 
 // =====================================================================================
 
+Vec3f ComputeSunDirection(float hours) {
+	return SafeNormalize(Vec3f(EvalSunCylinderUnit(hours)), Vec3f(0.0f, 0.0f, -1.0f));
+}
+
+Vec3d ComputeSunPositionD(float surface_y, float hours) {
+	const Vec3d cyl = EvalSunCylinderUnit(hours);
+	const double sea_y = static_cast<double>(surface_y + kSeaLevelOffset);
+	const double r_earth = static_cast<double>(kOceanCylinderRadius);
+	// Exact concentric orbit around Earth cylinder center at fixed distance H_sun = 1 AU from ocean surface.
+	return Vec3d(
+		cyl.x * kSunOrbitRadiusMeters,
+		(sea_y - r_earth) + cyl.y * kSunOrbitRadiusMeters,
+		cyl.z * kSunOrbitRadiusMeters);
+}
+
 Vec3f ComputeSunPosition(float surface_y, float hours) {
-	hours = std::fmod(hours, 24.0f);
-	if (hours < 0.0f) hours += 24.0f;
-	constexpr float kPi = 3.14159265358979f;
-	const float th = (hours - 6.0f) / 12.0f * kPi;
-	return Vec3f(
-		-1240.0f * std::cos(th),
-		(surface_y - 25.0f) + 600.0f * std::sin(th),
-		kSunOrbitZ);
+	return Vec3f(ComputeSunPositionD(surface_y, hours));
 }
 
 float TerrainHeight(const SkyState& s, float x, float z) {
@@ -873,49 +894,33 @@ bool IntersectCurvedOcean(const SkyState& s, const Vec3f& o, const Vec3f& d, flo
 	out_curved = false;
 	if (!s.enabled) return false;
 
+	// Unified real-scale horizontal Earth-radius cylinder (R = 6,371 km, axis parallel to X,
+	// zenith tangent at y = sea_y, z = 0). Algebraically cancelled form eliminates R^2 loss!
 	const float sea_y = s.surface_y + kSeaLevelOffset;
-	bool hit = false;
-
-	// 1. Flat coastal bay water plane y = sea_y for z in [kOceanCurveZ, ground_far_z].
-	if (d.y < -1e-6f && o.y > sea_y) {
-		const float tf = (sea_y - o.y) / d.y;
-		if (tf > 1e-3f && tf < out_t) {
-			const float pz = o.z + d.z * tf;
-			if (pz <= s.ground_far_z && pz >= kOceanCurveZ) {
-				out_t = tf;
-				out_curved = false;
-				hit = true;
-			}
-		}
-	}
-
-	// 2. Curved Earth-ocean cylinder in YZ plane: C1-tangent at (y = sea_y, z = kOceanCurveZ),
-	//    wrapping downward through the full 180-deg back half-cylinder (pz <= kOceanCurveZ).
-	const float yc = sea_y - kOceanCurveRadius;
-	const float zc = kOceanCurveZ;
-	const float oy = o.y - yc;
-	const float oz = o.z - zc;
+	const float R = kOceanCylinderRadius;
+	const float h = o.y - sea_y;
 	const float a = d.y * d.y + d.z * d.z;
-	if (a > 1e-8f) {
-		const float b = oy * d.y + oz * d.z;
-		const float c = oy * oy + oz * oz - kOceanCurveRadius * kOceanCurveRadius;
-		const float disc = b * b - a * c;
-		if (disc >= 0.0f) {
-			const float sq = std::sqrt(disc);
-			const float t0 = (-b - sq) / a;
-			const float t1 = (-b + sq) / a;
-			if (t0 > 1e-3f && t0 < out_t && (o.z + d.z * t0) <= zc + 0.5f) {
-				out_t = t0;
-				out_curved = true;
-				hit = true;
-			} else if (t1 > 1e-3f && t1 < out_t && (o.z + d.z * t1) <= zc + 0.5f) {
-				out_t = t1;
-				out_curved = true;
-				hit = true;
-			}
-		}
+	if (a <= 1e-10f) return false;
+
+	const float b = R * d.y + (h * d.y + o.z * d.z);
+	const float c = o.z * o.z + 2.0f * R * h + h * h;
+	const float disc = b * b - a * c;
+	if (disc < 0.0f) return false;
+
+	const float sq = std::sqrt(disc);
+	const float t0 = (-b - sq) / a;
+	const float t1 = (-b + sq) / a;
+	if (t0 > 1e-3f && t0 < max_t && (o.z + d.z * t0) <= s.ground_far_z) {
+		out_t = t0;
+		out_curved = true;
+		return true;
 	}
-	return hit;
+	if (t1 > 1e-3f && t1 < max_t && (o.z + d.z * t1) <= s.ground_far_z) {
+		out_t = t1;
+		out_curved = true;
+		return true;
+	}
+	return false;
 }
 
 void UpdateTimeOfDay(SkyState& s, float hours) {
@@ -974,10 +979,15 @@ void UpdateTimeOfDay(SkyState& s, float hours) {
 	s.sun_dir = SafeNormalize(Vec3f(-s_cos, s_sin, 0.32f), Vec3f(0.0f, 1.0f, 0.0f));
 	s.sun_color = Mix(a.sun_direct, b.sun_direct, t) * SmoothStep(-0.02f, 0.08f, s.sun_dir.y);
 
-	// Cute 3D sun sphere ALWAYS keeps constant radius (kSunConstantRadius = 145.0).
-	// Sunrise & sunset happen physically by rising from / dropping behind the curved ocean horizon!
-	const Vec3f sun_pos = ComputeSunPosition(s.surface_y, hours);
-	s.sun_sphere = Vec4f(sun_pos.x, sun_pos.y, sun_pos.z, kSunConstantRadius);
+	// Cute 3D sun orbits concentrically at fixed 1 AU from Earth's surface (constant radius w=100 in GPU units),
+	// following a symmetric 1:1 circle bent parallel on the cylinder (-14.5..+14.5 deg) for 50/50 day/night.
+	const Vec3d sun_cyl = EvalSunCylinderUnit(hours);
+	constexpr float kEarthInGpuUnits = (kOceanCylinderRadius / static_cast<float>(kSunRadiusMeters)) * kSunGpuRadius;
+	s.sun_sphere = Vec4f(
+		static_cast<float>(sun_cyl.x) * kSunOrbitInGpuUnits,
+		static_cast<float>(sun_cyl.y) * kSunOrbitInGpuUnits - kEarthInGpuUnits,
+		static_cast<float>(sun_cyl.z) * kSunOrbitInGpuUnits,
+		kSunGpuRadius);
 
 	// Moon rises at 18:00, sets at 06:00, framed gracefully in the upper sky behind the landscape.
 	const float mh = std::fmod(hours + 12.0f, 24.0f);
@@ -1106,7 +1116,7 @@ Vec3f Backdrop(const SkyState& s, const Vec3f& o, const Vec3f& d) {
 	if (ocean_hit) {
 		return ShadeCurvedOcean(s, o, d, o + d * ocean_t, ocean_t, ocean_curved);
 	}
-	return (d.y >= 0.0f || d.z < -1e-4f) ? SkyDomeColor(s, o, d) : s.horizon * 0.6f;
+	return SkyDomeColor(s, o, d);
 }
 
 void TriggerSkyEvent(SkyEventController& ev, SkyEventKind kind, float surface_y, float sun_x, uint32_t& rng_state) {
@@ -1422,15 +1432,22 @@ void UpdateCuteSun(CuteSunController& ctrl, float dt, const CuteSunInputs& in, u
 		break;
 	}
 
-	// Turn face directly toward active look-at target (1 = pod exact dir, 2 = distant sky spectacle)
+	// Turn face directly toward active look-at target (1 = pod exact 1 AU double dir, 2 = sky spectacle)
 	if (ctrl.target_kind == 1) {
-		const Vec3f to_pod = SafeNormalize(in.pod_pos - in.sun_pos, Vec3f(0.0f, 0.0f, 1.0f));
-		t_yaw   = std::atan2(to_pod.x, std::max(to_pod.z, 1e-4f));
-		t_pitch = std::asin(std::clamp(to_pod.y, -0.95f, 0.95f));
+		const Vec3d diff = Vec3d(in.pod_pos) - in.sun_pos;
+		const Vec3d to_pod_d = SafeNormalize(diff, Vec3d(0.0, 0.0, 1.0));
+		t_yaw   = static_cast<float>(std::atan2(to_pod_d.x, std::max(to_pod_d.z, 1e-4)));
+		t_pitch = static_cast<float>(std::asin(std::clamp(to_pod_d.y, -0.95, 0.95)));
 		t_gx    = std::clamp((t_yaw - ctrl.yaw) * 2.5f, -0.75f, 0.75f);
 		t_gy    = std::clamp((t_pitch - ctrl.pitch) * 2.5f, -0.65f, 0.65f);
 	} else if (ctrl.target_kind == 2 && in.sky_event_active) {
-		const Vec3f to_ev = SafeNormalize(in.sky_event_pos - in.sun_pos, Vec3f(0.0f, 0.0f, 1.0f));
+		// Compare spectacle's foreground sky direction against sun's sky direction so the sun
+		// turns expressively across the horizon toward rockets, fireworks, and meteors.
+		const Vec3f su = ComputeSunDirection(in.time_of_day);
+		const Vec3f rel_ev(in.sky_event_pos.x - su.x * 1600.0f,
+		                   (in.sky_event_pos.y - in.surface_y) - su.y * 1600.0f,
+		                   1600.0f);
+		const Vec3f to_ev = SafeNormalize(rel_ev, Vec3f(0.0f, 0.0f, 1.0f));
 		t_yaw   = std::clamp(std::atan2(to_ev.x, std::max(to_ev.z, 1e-4f)), -0.62f, 0.62f);
 		t_pitch = std::clamp(std::asin(std::clamp(to_ev.y, -0.95f, 0.95f)), -0.46f, 0.42f);
 		t_gx    = std::clamp((t_yaw - ctrl.yaw) * 2.8f, -0.82f, 0.82f);

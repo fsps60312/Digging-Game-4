@@ -517,9 +517,10 @@ vec3 SkyApplyAerialHaze(in vec3 col, in float dist) {
 	return mix(col, u_sky_horizon, fog);
 }
 
-const float SKY_SEA_LEVEL_OFFSET   = -4.0f;
-const float SKY_OCEAN_CURVE_Z      = -1150.0f;
-const float SKY_OCEAN_CURVE_RADIUS = 1400.0f;
+const float SKY_SEA_LEVEL_OFFSET    = -4.0f;
+const float SKY_TERRAIN_FAR_Z       = -1050.0f;
+const float SKY_OCEAN_CYL_RADIUS    = 6371000.0f;
+const float SKY_SUN_SCALE_TO_GPU    = 100.0f / 7177528027.0f;
 
 float SkyTerrainGauss(in float dx, in float dz, in float rx, in float rz) {
 	float u = dx / rx;
@@ -545,11 +546,11 @@ float SkyEvalTerrainHeight(in float x, in float z) {
 	float base_h = mix(surface_y, sea_y - 10.0f, meadow_fade);
 
 	float massifs =
-		1.02f * SkyTerrainGauss(wx + 116.0f, wz + 410.0f, 76.0f, 165.0f) +
-		0.98f * SkyTerrainGauss(wx - 110.0f, wz + 425.0f, 72.0f, 165.0f) +
-		0.88f * SkyTerrainGauss(wx + 372.0f, wz + 485.0f, 98.0f, 190.0f) +
-		0.90f * SkyTerrainGauss(wx - 385.0f, wz + 475.0f, 98.0f, 190.0f) +
-		0.22f * SkyTerrainGauss(wx + 24.0f,  wz + 490.0f, 65.0f, 125.0f);
+		0.98f * SkyTerrainGauss(wx + 235.0f, wz + 435.0f, 58.0f, 160.0f) +
+		0.96f * SkyTerrainGauss(wx - 232.0f, wz + 440.0f, 58.0f, 160.0f) +
+		0.90f * SkyTerrainGauss(wx + 430.0f, wz + 480.0f, 82.0f, 185.0f) +
+		0.90f * SkyTerrainGauss(wx - 435.0f, wz + 475.0f, 82.0f, 185.0f) +
+		0.58f * SkyTerrainGauss(wx + 6.0f,   wz + 475.0f, 40.0f, 125.0f);
 	if (abs(wx) > 520.0f) {
 		float wrap_x = mod(wx + 520.0f, 1040.0f) - 520.0f;
 		massifs += 0.80f * SkyTerrainGauss(wrap_x, wz + 495.0f, 120.0f, 185.0f);
@@ -569,53 +570,31 @@ bool SkyIntersectCurvedOcean(in vec3 o, in vec3 d, in float max_t, out float out
 	out_t = max_t;
 	out_curved = false;
 	const float sea_y = u_sky_geom.x + SKY_SEA_LEVEL_OFFSET;
-	const float ground_far_z = u_sky_geom.z;
-	bool hit = false;
-
-	if (d.y < -1e-6f && o.y > sea_y) {
-		float tf = (sea_y - o.y) / d.y;
-		if (tf > 1e-3f && tf < out_t) {
-			float pz = o.z + d.z * tf;
-			if (pz <= ground_far_z && pz >= SKY_OCEAN_CURVE_Z) {
-				out_t = tf;
-				out_curved = false;
-				hit = true;
-			}
-		}
-	}
-
-	float yc = sea_y - SKY_OCEAN_CURVE_RADIUS;
-	float zc = SKY_OCEAN_CURVE_Z;
-	float oy = o.y - yc;
-	float oz = o.z - zc;
+	const float R = SKY_OCEAN_CYL_RADIUS;
+	const float h = o.y - sea_y;
 	float a = d.y * d.y + d.z * d.z;
-	if (a > 1e-8f) {
-		float b = oy * d.y + oz * d.z;
-		float c = oy * oy + oz * oz - SKY_OCEAN_CURVE_RADIUS * SKY_OCEAN_CURVE_RADIUS;
-		float disc = b * b - a * c;
-		if (disc >= 0.0f) {
-			float sq = sqrt(disc);
-			float t0 = (-b - sq) / a;
-			float t1 = (-b + sq) / a;
-			if (t0 > 1e-3f && t0 < out_t && (o.z + d.z * t0) <= zc + 0.5f) {
-				out_t = t0;
-				out_curved = true;
-				hit = true;
-			} else if (t1 > 1e-3f && t1 < out_t && (o.z + d.z * t1) <= zc + 0.5f) {
-				out_t = t1;
-				out_curved = true;
-				hit = true;
-			}
-		}
+	if (a <= 1e-10f) return false;
+	float b = R * d.y + (h * d.y + o.z * d.z);
+	float c = o.z * o.z + 2.0f * R * h + h * h;
+	float disc = b * b - a * c;
+	if (disc < 0.0f) return false;
+	float sq = sqrt(disc);
+	float t0 = (-b - sq) / a;
+	float t1 = (-b + sq) / a;
+	if (t0 > 1e-3f && t0 < max_t && (o.z + d.z * t0) <= u_sky_geom.z) {
+		out_t = t0; out_curved = true; return true;
 	}
-	return hit;
+	if (t1 > 1e-3f && t1 < max_t && (o.z + d.z * t1) <= u_sky_geom.z) {
+		out_t = t1; out_curved = true; return true;
+	}
+	return false;
 }
 
 bool SkyIntersectTerrain3D(in vec3 o, in vec3 d, in float max_t, out float out_t, out vec3 out_p) {
 	out_t = max_t;
 	out_p = o;
 	const float z_near = u_sky_geom.z;
-	const float z_far = SKY_OCEAN_CURVE_Z;
+	const float z_far = SKY_TERRAIN_FAR_Z;
 	if (d.z >= -1e-4f && (o.z > z_near || o.z < z_far)) return false;
 
 	float t_min = 0.0f;
@@ -692,7 +671,7 @@ float SkyTerrainShadow(in vec3 p) {
 	for (int i = 1; i <= 5; ++i) {
 		float st = float(i) * (14.0f + 10.0f * float(i));
 		vec3 sp = p + u_sky_sun_dir * st;
-		if (sp.z > u_sky_geom.z || sp.z < SKY_OCEAN_CURVE_Z) break;
+		if (sp.z > u_sky_geom.z || sp.z < SKY_TERRAIN_FAR_Z) break;
 		float h = SkyEvalTerrainHeight(sp.x, sp.z);
 		if (h > sp.y + 0.5f) {
 			shade = min(shade, 1.0f - 0.62f * smoothstep(0.0f, 18.0f, h - sp.y));
@@ -739,21 +718,17 @@ vec3 SkyShadeTerrain3D(in vec3 p, in float dist) {
 
 vec3 SkyShadeCurvedOcean(in vec3 d, in vec3 p, in float dist, in bool curved) {
 	float sea_y = u_sky_geom.x + SKY_SEA_LEVEL_OFFSET;
-	float yc = sea_y - SKY_OCEAN_CURVE_RADIUS;
-	float zc = SKY_OCEAN_CURVE_Z;
+	float R = SKY_OCEAN_CYL_RADIUS;
+	float inv_r = 1.0f / R;
+	float ny_rel = 1.0f + (p.y - sea_y) * inv_r;
+	float nz_rel = p.z * inv_r;
+	vec3 raw = vec3(0.0f, ny_rel, nz_rel);
+	float rl = length(raw);
+	vec3 n = (rl > 1e-6f) ? (raw / rl) : vec3(0.0f, 1.0f, 0.0f);
+	float arc_s = -R * atan(-nz_rel, ny_rel);
+	vec3 t_arc = vec3(0.0f, n.z, -n.y);
 
-	vec3 n = vec3(0.0f, 1.0f, 0.0f);
-	float arc_s = p.z - zc;
-	vec3 t_arc = vec3(0.0f, 0.0f, 1.0f);
-	if (curved) {
-		vec3 raw = vec3(0.0f, p.y - yc, p.z - zc);
-		float rl = length(raw);
-		n = (rl > 1e-6f) ? (raw / rl) : vec3(0.0f, 1.0f, 0.0f);
-		arc_s = -atan(zc - p.z, p.y - yc) * SKY_OCEAN_CURVE_RADIUS;
-		t_arc = vec3(0.0f, n.z, -n.y);
-	}
-
-	float wave_fade = exp(-dist * 0.00055f);
+	float wave_fade = exp(-dist * 0.00018f);
 	float drift = u_sky_params.y * 1.15f;
 	float w0 = SkyFbm2(p.x * 0.036f + drift * 0.18f, arc_s * 0.052f - drift * 0.34f, 2);
 	float wx = SkyFbm2((p.x + 2.5f) * 0.036f + drift * 0.18f, arc_s * 0.052f - drift * 0.34f, 2);
@@ -766,7 +741,7 @@ vec3 SkyShadeCurvedOcean(in vec3 d, in vec3 p, in float dist, in bool curved) {
 
 	vec3 water_body = mix(vec3(0.03f, 0.14f, 0.29f), vec3(0.05f, 0.22f, 0.40f), 0.35f + 0.65f * w0);
 	float foam = 0.0f;
-	if (!curved) {
+	if (p.z > SKY_TERRAIN_FAR_Z && p.z <= u_sky_geom.z) {
 		float th = SkyEvalTerrainHeight(p.x, p.z);
 		float depth = max(sea_y - th, 0.0f);
 		float shallow = 1.0f - smoothstep(0.0f, 9.0f, depth);
@@ -777,10 +752,9 @@ vec3 SkyShadeCurvedOcean(in vec3 d, in vec3 p, in float dist, in bool curved) {
 	vec3 refl = d - nw * (2.0f * dot(d, nw));
 	vec3 sky_refl = mix(u_sky_horizon, u_sky_zenith, smoothstep(0.0f, 1.0f, pow(max(refl.y, 0.0f), 0.55f)));
 
-	vec3 l_raw = u_sky_sun_sphere.xyz - p;
-	float ll = length(l_raw);
-	vec3 l_sun = (ll > 1e-6f) ? (l_raw / ll) : u_sky_sun_dir;
-	float sun_vis = smoothstep(-0.18f, 0.05f, l_sun.y + 0.06f) * (1.0f - u_sky_params.x * 0.92f);
+	float ll = length(u_sky_sun_sphere.xyz);
+	vec3 l_sun = (ll > 1e-6f) ? (u_sky_sun_sphere.xyz / ll) : u_sky_sun_dir;
+	float sun_vis = smoothstep(-0.14f, 0.03f, l_sun.y + 0.05f) * (1.0f - u_sky_params.x * 0.92f);
 	vec3 h_sun = normalize(l_sun + v);
 	float sd_h = max(dot(nw, h_sun), 0.0f);
 	vec3 sun_glint = u_sky_sun_tint * (sun_vis * (pow(sd_h, 110.0f) * 2.15f + pow(sd_h, 16.0f) * 0.34f));
@@ -793,7 +767,7 @@ vec3 SkyShadeCurvedOcean(in vec3 d, in vec3 p, in float dist, in bool curved) {
 	vec3 col = mix(lit_body, sky_refl, clamp(fresnel * 0.88f + 0.14f, 0.0f, 1.0f));
 	col += sun_glint + moon_glint;
 	col = mix(col, mix(vec3(0.88f, 0.93f, 0.98f), u_sky_horizon, 0.25f), clamp(foam * 0.82f, 0.0f, 1.0f));
-	float fog = (1.0f - exp(-min(dist, 2400.0f) * 0.00052f)) * 0.62f;
+	float fog = (1.0f - exp(-min(dist, 45000.0f) * 0.000095f)) * 0.65f;
 	return mix(col, u_sky_horizon, fog);
 }
 
@@ -828,15 +802,17 @@ void SkyEvalCuteSun(in vec3 o, in vec3 d, inout vec3 col, out float sun_mask) {
 	float R = u_sky_sun_sphere.w;
 	if (R <= 1.0f) return;
 
+	vec3 o_gpu = (o - vec3(0.0f, u_sky_geom.x + SKY_SEA_LEVEL_OFFSET, 0.0f)) * SKY_SUN_SCALE_TO_GPU;
 	vec3 C = u_sky_sun_sphere.xyz;
-	vec3 oc = o - C;
+	vec3 oc = o_gpu - C;
 	float b = dot(oc, d);
 	float t_closest = -b;
 	if (t_closest <= 0.0f) return;
 
-	float perp_sq = max(dot(oc, oc) - b * b, 0.0f);
-	float rho = sqrt(perp_sq) / R;
+	vec3 oc_cross_d = cross(oc, d);
+	float rho = length(oc_cross_d) / R;
 	if (rho > 3.6f) return;
+	vec3 q = cross(d, oc_cross_d);
 
 	float yaw = u_sky_sun_pose.x;
 	float pitch = u_sky_sun_pose.y;
@@ -867,7 +843,6 @@ void SkyEvalCuteSun(in vec3 o, in vec3 d, inout vec3 col, out float sun_mask) {
 	vec3 face_up = u1 * crl - r1 * srl;
 
 	if (rho < 1.55f) {
-		vec3 q = (o + d * t_closest) - C;
 		float ang = atan(dot(q, face_up), dot(q, face_right));
 		float phase = ang + anim_time * 0.16f;
 		float petal = pow(0.5f + 0.5f * cos(phase * 12.0f), 1.6f);
@@ -885,11 +860,10 @@ void SkyEvalCuteSun(in vec3 o, in vec3 d, inout vec3 col, out float sun_mask) {
 		}
 	}
 
-	if (perp_sq < R * R) {
-		float t_hit = -b - sqrt(max(R * R - perp_sq, 0.0f));
-		if (t_hit > 0.0f) {
-			vec3 P = o + d * t_hit;
-			vec3 N = (P - C) / R;
+	if (rho < 1.0f) {
+		float dz_n = sqrt(max(1.0f - rho * rho, 0.0f));
+		vec3 N = q / R - d * dz_n;
+		{
 			float ndv = max(dot(N, -d), 0.0f);
 
 			vec3 key_raw = face_fwd * 0.75f + face_up * 0.48f - face_right * 0.42f;
@@ -1211,9 +1185,8 @@ vec3 SkyDomeColor(in vec3 o, in vec3 d) {
 			float lit = clamp(0.55f + (n - n_sun) * 3.4f, 0.0f, 1.0f);
 			float silver_dot = sd;
 			if (u_sky_sun_sphere.w > 1.0f) {
-				vec3 to_sun = u_sky_sun_sphere.xyz - o;
-				float tl = length(to_sun);
-				if (tl > 1e-6f) silver_dot = max(dot(d, to_sun / tl), 0.0f);
+				float tl = length(u_sky_sun_sphere.xyz);
+				if (tl > 1e-6f) silver_dot = max(dot(d, u_sky_sun_sphere.xyz / tl), 0.0f);
 			}
 			float silver = pow(silver_dot, 10.0f) * sun_vis * (1.0f - density * 0.55f);
 			vec3 shadow_tint = mix(u_sky_zenith * 0.70f + u_sky_horizon * 0.30f, u_sky_cloud_color * 0.58f, 0.55f);
@@ -1237,7 +1210,7 @@ vec3 SkyBackdrop(in vec3 o, in vec3 d) {
 
 	if (terr_hit) return SkyShadeTerrain3D(terr_p, terr_t);
 	if (ocean_hit) return SkyShadeCurvedOcean(d, o + d * ocean_t, ocean_t, ocean_curved);
-	return (d.y >= 0.0f || d.z < -1e-4f) ? SkyDomeColor(o, d) : u_sky_horizon * 0.6f;
+	return SkyDomeColor(o, d);
 }
 
 vec3 ShadeDirectional(in vec3 pos, in vec3 dir, in vec3 n, in int skip_obj,

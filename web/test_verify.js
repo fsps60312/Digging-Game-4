@@ -84,7 +84,7 @@ const srcFiles = [
 ];
 const bundle = srcFiles.map(f => fs.readFileSync(path.join(srcDir, f), "utf8")).join("\n") +
   "\nmodule.exports = { World, WorldGrid, MaterialManager, parseObjModel, generatePodLiveryTextures, " +
-  "DiggingGame2WorldGenerator, createSkyState, updateTimeOfDay, createCuteSunController, updateCuteSun, " +
+  "DiggingGame2WorldGenerator, createSkyState, updateTimeOfDay, computeSunDirection, computeSunPosition, createCuteSunController, updateCuteSun, " +
   "createSkyEventController, triggerSkyEvent, updateSkyEvent, syncSkyEventToSky, mat4Identity, CONST, POD_LIVERIES };";
 const sandbox = { module: { exports: {} }, console, Math, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, Map, Set, BigInt, Promise, URLSearchParams, setTimeout };
 vm.runInNewContext(bundle, sandbox);
@@ -146,14 +146,24 @@ assert.ok(dawn.sun_dir[0] < 0, "Dawn sun should be in east (-X)");
 assert.ok(noon.sun_dir[1] > 0.8 && noon.night < 0.05, "Noon sun high, night ~0");
 assert.ok(sunset.sun_dir[0] > 0, "Sunset sun should be in west (+X)");
 assert.ok(night.sun_color[0] === 0 && night.night > 0.9 && night.moon_dir[1] > 0, "Night state OK");
-assert.strictEqual(dawn.sun_sphere[3], 145.0, "Dawn sun radius must stay constant 145");
-assert.strictEqual(noon.sun_sphere[3], 145.0, "Noon sun radius must stay constant 145");
-assert.strictEqual(sunset.sun_sphere[3], 145.0, "Sunset sun radius must stay constant 145");
-assert.strictEqual(night.sun_sphere[3], 145.0, "Night sun radius must stay constant 145 (hidden by curved ocean)");
-assert.ok(night.sun_sphere[1] < -500.0, "Night sun must sit far below the curved ocean horizon");
+assert.strictEqual(dawn.sun_sphere[3], 100.0, "Dawn sun GPU radius must stay constant 100");
+assert.strictEqual(noon.sun_sphere[3], 100.0, "Noon sun GPU radius must stay constant 100");
+assert.strictEqual(sunset.sun_sphere[3], 100.0, "Sunset sun GPU radius must stay constant 100");
+assert.strictEqual(night.sun_sphere[3], 100.0, "Night sun GPU radius must stay constant 100 (hidden by 6371km ocean cylinder)");
+const uNoon = api.computeSunDirection(12.0), uMid = api.computeSunDirection(0.0);
+assert.ok(uNoon[1] > 0.24 && uNoon[1] < 0.26, "Noon sun elevation should be +14.5 deg");
+assert.ok(Math.abs(uMid[1] + uNoon[1]) < 1e-4, "Midnight sun must be exact symmetric -14.5 deg for 50/50 day/night");
+const seaYTest = -24.0 + -4.0;
+const rEarthTest = 6371000.0;
+const rOrbitTest = rEarthTest + 149600000000.0;
+for (const h of [0.0, 3.0, 6.0, 9.0, 12.0, 15.0, 18.0, 21.0]) {
+  const sp = api.computeSunPosition(-24.0, h);
+  const radCyl = Math.hypot(sp[1] - (seaYTest - rEarthTest), sp[2]);
+  assert.ok(Math.abs(radCyl / rOrbitTest - 1.0) < 1e-6, "Radial distance from ocean cylinder must stay 1 AU at h=" + h);
+}
 const sunTestWorld = new api.World();
 sunTestWorld.setTimeOfDay(15.0);
-assert.strictEqual(sunTestWorld.sky.sun_sphere[3], 145.0, "Afternoon cute sun constant radius 145");
+assert.strictEqual(sunTestWorld.sky.sun_sphere[3], 100.0, "Afternoon cute sun constant GPU radius 100");
 for (let i = 0; i < 600; i++) sunTestWorld.advance(1 / 30, { thrust: false, brake: false, left: false, right: false });
 for (const arr of [sunTestWorld.sky.sun_pose, sunTestWorld.sky.sun_eyes, sunTestWorld.sky.sun_face]) {
   for (const v of arr) assert.ok(Number.isFinite(v), "Cute sun state finite");
@@ -181,7 +191,7 @@ for (let i = 0; i < 65; i++) {
   if (i === 1) assert.ok(react15.has_pending && !react15.reacting_to_pod, "Reaction must have a natural notice delay");
 }
 assert.ok(react15.reacting_to_pod, "Excited sun at 15:00 must react to pod");
-assert.ok(dotFwdToPod(react15, sky15.sun_sphere, [9, -21, 0]) > 0.999,
+assert.ok(dotFwdToPod(react15, api.computeSunPosition(sky15.surface_y, 15.0), [9, -21, 0]) > 0.999,
   "15:00 sun face_fwd must align directly along dir(pod - sun)");
 
 const sky12 = api.createSkyState();
@@ -192,9 +202,8 @@ for (let i = 0; i < 65; i++) {
   api.updateCuteSun(reactR, sky12, 1 / 30, [ 180, -22, 0], [0, 0, 0], i === 0);
 }
 assert.ok(reactL.reacting_to_pod && reactR.reacting_to_pod, "Excited noon sun must react to pod");
-assert.ok(reactL.yaw < 0 && reactR.yaw > 0, "Noon sun yaw sign should match pod side");
-assert.ok(dotFwdToPod(reactL, sky12.sun_sphere, [-180, -22, 0]) > 0.999, "Noon sun must face left pod exactly");
-assert.ok(dotFwdToPod(reactR, sky12.sun_sphere, [ 180, -22, 0]) > 0.999, "Noon sun must face right pod exactly");
+assert.ok(dotFwdToPod(reactL, api.computeSunPosition(sky12.surface_y, 12.0), [-180, -22, 0]) > 0.999, "Noon sun must face left pod exactly");
+assert.ok(dotFwdToPod(reactR, api.computeSunPosition(sky12.surface_y, 12.0), [ 180, -22, 0]) > 0.999, "Noon sun must face right pod exactly");
 
 // Distant sky spectacles (Rocket=1, Fireworks=2, Meteor=3) with delayed sun tracking
 for (const ek of [1, 2, 3]) {
