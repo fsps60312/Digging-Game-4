@@ -77,7 +77,7 @@
       <label for="dg4-time">Time:</label>
       <input id="dg4-time" type="range" min="0" max="24" step="0.05" value="15" />
       <span id="dg4-time-lbl">15:00</span>
-      <button id="dg4-pause" type="button">Sun (P)</button>
+      <button id="dg4-pause" type="button">Sun (\)</button>
     </div>
     <div class="dg4-actions">
       <label for="dg4-livery">Livery:</label>
@@ -99,7 +99,7 @@
         <option value="1.0" selected>100%</option>
       </select>
       <button id="dg4-touch-toggle" type="button">Touch</button>
-      <button id="dg4-power" type="button" title="Pause or resume rendering &amp; simulation to save battery">Pause</button>
+      <button id="dg4-power" type="button" title="Pause or resume rendering &amp; simulation to save battery">Pause (P)</button>
       <button id="dg4-reset" type="button">Reset</button>
       <button id="dg4-log-btn" type="button" title="View or export diagnostic log">Log</button>
       <button id="dg4-fs" type="button">Fullscreen</button>
@@ -111,7 +111,7 @@
     <ul>
       <li><kbd>W</kbd>/<kbd>&uarr;</kbd> Propeller thrust (fly) &middot; <kbd>S</kbd>/<kbd>&darr;</kbd> Brake / Dig down &middot; <kbd>A</kbd><kbd>D</kbd>/<kbd>&larr;</kbd><kbd>&rarr;</kbd> Drive, tilt &amp; dig left/right</li>
       <li><kbd>T</kbd><kbd>G</kbd><kbd>F</kbd><kbd>H</kbd><kbd>R</kbd><kbd>Y</kbd> Camera zoom &amp; pan &middot; <kbd>Z</kbd><kbd>X</kbd> FoV &middot; <kbd>F1</kbd> Reset camera</li>
-      <li><kbd>[</kbd>/<kbd>]</kbd> Rewind / fast-forward day-night cycle &middot; <kbd>P</kbd> Hold sun &middot; <kbd>F8</kbd> Livery &middot; <strong>Pause</strong>: stop loop (battery saver) &middot; <strong>Log</strong>: view/download diagnostic log</li>
+      <li><kbd>[</kbd>/<kbd>]</kbd>/<kbd>\</kbd> Rewind / forward / hold sun &middot; <kbd>P</kbd> Pause/resume game (battery saver) &middot; <kbd>F8</kbd> Livery &middot; <strong>Log</strong>: view/download diagnostic log</li>
       <li><strong>Surface Stations (park along the meadow):</strong> Gas Station (x=-177), Ore Processing Zone (x=-87), Maintenance Plant (x=+3), Upgrade Plant (x=+93), Grocery Store (x=+183).</li>
       <li><strong>Source:</strong> <a href="https://github.com/fsps60312/Digging-Game-4" target="_blank" rel="noopener">github.com/fsps60312/Digging-Game-4</a> (native C++23 / OpenGL 4.3 + WebGPU/WebGL2 port, zero external dependencies).</li>
     </ul>
@@ -1797,7 +1797,7 @@ async function bootDiggingGame4(defaultAssetBases) {
   const syncOverlay = () => {
     if (ovTitle && ovSub) {
       ovTitle.textContent = gamePaused ? "Paused (Battery Saver)" : defOvTitle;
-      ovSub.textContent = gamePaused ? "Click stage or Resume to continue" : defOvSub;
+      ovSub.textContent = gamePaused ? "Click stage or press P to resume" : defOvSub;
     }
     overlay.classList.toggle("hidden", !gamePaused && (focused || touchVisible));
   };
@@ -1940,7 +1940,7 @@ async function bootDiggingGame4(defaultAssetBases) {
   };
   const setGamePaused = (p) => {
     gamePaused = !!p;
-    if (powerBtn) { powerBtn.textContent = gamePaused ? "Resume" : "Pause"; powerBtn.classList.toggle("dg4-on", gamePaused); }
+    if (powerBtn) { powerBtn.textContent = gamePaused ? "Resume (P)" : "Pause (P)"; powerBtn.classList.toggle("dg4-on", gamePaused); }
     if (gamePaused) {
       clearInputs(); stopLoop();
       hud.textContent = `v${verStr} PAUSED (Battery Saver)`;
@@ -1974,25 +1974,28 @@ async function bootDiggingGame4(defaultAssetBases) {
   touchToggleBtn.addEventListener("click", () => setTouchVisible(!touchVisible));
   const GAME_KEYS = new Set([
     "KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight",
-    "KeyT","KeyG","KeyF","KeyH","KeyR","KeyY","KeyZ","KeyX","BracketLeft","BracketRight","F1","F8","KeyP","Slash"
+    "KeyT","KeyG","KeyF","KeyH","KeyR","KeyY","KeyZ","KeyX","BracketLeft","BracketRight","Backslash","F1","F8","KeyP","Slash"
   ]);
   const toggleHelp = () => { const show = helpBox.style.display !== "block"; helpBox.style.display = show ? "block" : "none"; helpBtn.classList.toggle("dg4-on", show); };
-  const syncPauseBtn = () => { pauseBtn.classList.toggle("dg4-on", world.dayCyclePaused); pauseBtn.textContent = world.dayCyclePaused ? "Sun: Hold" : "Sun (P)"; };
+  const syncPauseBtn = () => { pauseBtn.classList.toggle("dg4-on", world.dayCyclePaused); pauseBtn.textContent = world.dayCyclePaused ? "Sun: Hold" : "Sun (\\)"; };
   const onStageActivate = () => { if (gamePaused) setGamePaused(false); focusStage(); };
   stage.addEventListener("pointerdown", onStageActivate);
   stage.addEventListener("click", onStageActivate);
   window.addEventListener("keydown", (e) => {
-    if (gamePaused) return;
     if (document.activeElement === stage) focused = true;
     const ae = document.activeElement;
     const typing = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable);
+    if (e.code === "KeyP" && !e.repeat && !typing && (focused || gamePaused)) {
+      e.preventDefault(); const next = !gamePaused; setGamePaused(next); if (!next) focusStage(); return;
+    }
+    if (gamePaused) return;
     if (!typing && !focused && touchVisible && (e.code === "KeyW" || e.code === "KeyA" || e.code === "KeyS" || e.code === "KeyD")) focusStage();
     if (!focused || !GAME_KEYS.has(e.code)) return;
     e.preventDefault();
     if (!e.repeat) {
       if (e.code === "F1") world.resetCamera();
       else if (e.code === "F8") { const next = (world.pod.liveryIndex + 1) % world.liveryCount; world.setLivery(next); if (liverySel) liverySel.value = String(next); }
-      else if (e.code === "KeyP") { world.setDayCyclePaused(!world.dayCyclePaused); syncPauseBtn(); }
+      else if (e.code === "Backslash") { world.setDayCyclePaused(!world.dayCyclePaused); syncPauseBtn(); }
       else if (e.code === "Slash") toggleHelp();
     }
     keys.add(e.code);

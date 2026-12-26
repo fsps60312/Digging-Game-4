@@ -94,7 +94,7 @@ function checkWebSkyBudgets(label, srcText, startTok, endTok, oceanSig, noiseTok
     assert.ok(blogHtml.includes(`id="${id}"`), "web/blogspot-post.html missing UI #" + id);
   }
   const appSrc = fs.readFileSync(path.join(srcDir, "07-app.js"), "utf8");
-  for (const tok of ["cancelAnimationFrame", "visibilitychange", "document.activeElement === stage"]) {
+  for (const tok of ["cancelAnimationFrame", "visibilitychange", "document.activeElement === stage", "Backslash"]) {
     assert.ok(appSrc.includes(tok), "web/src/07-app.js missing required token: " + tok);
   }
   assert.ok(indexHtml.includes("cross(dx, u_view)") && !indexHtml.includes("cross(u_view, dx)"), "WebGL2 upright dy");

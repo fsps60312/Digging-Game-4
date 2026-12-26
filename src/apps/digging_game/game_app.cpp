@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdio>
 #include <random>
+#include <thread>
 
 namespace dg4 {
 
@@ -27,8 +28,8 @@ std::string BuildGameHelpOverlay() {
 		"Z / X              Decrease / increase FoV\n"
 		"F1                 Reset camera to default\n"
 		"---\n"
-		"[ / ]              Rewind / fast-forward time of day\n"
-		"P                  Pause / resume day-night cycle\n"
+		"[ / ] / \\          Rewind / forward / pause sun cycle\n"
+		"P                  Pause / resume game\n"
 		"---\n"
 		"? (or /)           Toggle this help overlay\n"
 		"Esc                Close help / Quit game\n"
@@ -94,6 +95,8 @@ int GameApp::Run(const AppConfig& config) {
 	int frame_count = 0;
 	bool first_frame_logged = false;
 	bool show_help = false;
+	bool game_paused = false;
+	bool force_paused_render = false;
 
 	DG4_LOG_INFO("APP", "Entering main loop (SBVH=", config.enable_sbvh, ")");
 
@@ -103,23 +106,47 @@ int GameApp::Run(const AppConfig& config) {
 		const auto t1 = Clock::now();
 		if (window_.Input().WasPressed(Key::Slash)) {
 			show_help = !show_help;
-			renderer_.SetOverlayText(show_help ? BuildGameHelpOverlay() : "");
+			renderer_.SetOverlayText(show_help ? BuildGameHelpOverlay() : (game_paused ? "# PAUSED\n* Press P to resume" : ""));
+			if (game_paused) force_paused_render = true;
 			if (show_help) {
-				DG4_LOG_INFO("HELP", "Controls: W/A/S/D or Arrows = Fly/Drive/Dig | T/G/F/H/R/Y = Camera | Z/X = FoV | F1 = Reset Camera | ? = Help | Esc = Quit");
+				DG4_LOG_INFO("HELP", "Controls: W/A/S/D or Arrows = Fly/Drive/Dig | T/G/F/H/R/Y = Camera | Z/X = FoV | F1 = Reset Camera | [ / ] / \\ = Sun | P = Pause | ? = Help | Esc = Quit");
 			}
 		}
 		if (window_.Input().WasPressed(Key::Escape)) {
 			if (show_help) {
 				show_help = false;
-				renderer_.SetOverlayText("");
+				renderer_.SetOverlayText(game_paused ? "# PAUSED\n* Press P to resume" : "");
+				if (game_paused) force_paused_render = true;
 			} else {
 				DG4_LOG_INFO("APP", "Escape pressed; closing window");
 				window_.RequestClose();
 				break;
 			}
 		}
+		if (window_.Input().WasPressed(Key::P)) {
+			game_paused = !game_paused;
+			if (game_paused) {
+				DG4_LOG_INFO("APP", "Game paused");
+				renderer_.SetOverlayText(show_help ? BuildGameHelpOverlay() : "# PAUSED\n* Press P to resume");
+				force_paused_render = true;
+			} else {
+				DG4_LOG_INFO("APP", "Game resumed");
+				renderer_.SetOverlayText(show_help ? BuildGameHelpOverlay() : "");
+				last_time = Clock::now();
+			}
+		}
 		if (window_.ConsumeResized()) {
 			renderer_.Resize(window_.Width(), window_.Height());
+			if (game_paused) force_paused_render = true;
+		}
+		if (game_paused) {
+			if (force_paused_render) {
+				renderer_.Render(scene_, world_.Random().NextU32());
+				window_.SwapBuffers();
+				force_paused_render = false;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(30));
+			continue;
 		}
 
 		const auto now = Clock::now();
@@ -128,7 +155,7 @@ int GameApp::Run(const AppConfig& config) {
 
 		const PodControlInput pod_ctrl = MapPodControls(window_.Input());
 		camera_.ApplyManualInput(window_.Input(), dt);
-		if (window_.Input().WasPressed(Key::P)) {
+		if (window_.Input().WasPressed(Key::Backslash)) {
 			world_.SetDayCyclePaused(!world_.IsDayCyclePaused());
 		}
 		if (window_.Input().IsDown(Key::LeftBracket)) {

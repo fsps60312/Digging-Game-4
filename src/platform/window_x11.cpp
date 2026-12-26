@@ -72,6 +72,7 @@ Key TranslateX11KeySym(KeySym ks) {
 	case XK_Control_L: return Key::LeftCtrl;
 	case XK_bracketleft: return Key::LeftBracket;
 	case XK_bracketright: return Key::RightBracket;
+	case XK_backslash: case XK_bar: return Key::Backslash;
 	case XK_slash: case XK_question: return Key::Slash;
 	case XK_Page_Up: return Key::PageUp;
 	case XK_Page_Down: return Key::PageDown;

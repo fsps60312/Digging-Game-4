@@ -41,7 +41,7 @@ async function bootDiggingGame4(defaultAssetBases) {
   const syncOverlay = () => {
     if (ovTitle && ovSub) {
       ovTitle.textContent = gamePaused ? "Paused (Battery Saver)" : defOvTitle;
-      ovSub.textContent = gamePaused ? "Click stage or Resume to continue" : defOvSub;
+      ovSub.textContent = gamePaused ? "Click stage or press P to resume" : defOvSub;
     }
     overlay.classList.toggle("hidden", !gamePaused && (focused || touchVisible));
   };
@@ -192,7 +192,7 @@ async function bootDiggingGame4(defaultAssetBases) {
   };
   const setGamePaused = (p) => {
     gamePaused = !!p;
-    if (powerBtn) { powerBtn.textContent = gamePaused ? "Resume" : "Pause"; powerBtn.classList.toggle("dg4-on", gamePaused); }
+    if (powerBtn) { powerBtn.textContent = gamePaused ? "Resume (P)" : "Pause (P)"; powerBtn.classList.toggle("dg4-on", gamePaused); }
     if (gamePaused) {
       clearInputs(); stopLoop();
       hud.textContent = `v${verStr} PAUSED (Battery Saver)`;
@@ -228,26 +228,29 @@ async function bootDiggingGame4(defaultAssetBases) {
 
   const GAME_KEYS = new Set([
     "KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight",
-    "KeyT","KeyG","KeyF","KeyH","KeyR","KeyY","KeyZ","KeyX","BracketLeft","BracketRight","F1","F8","KeyP","Slash"
+    "KeyT","KeyG","KeyF","KeyH","KeyR","KeyY","KeyZ","KeyX","BracketLeft","BracketRight","Backslash","F1","F8","KeyP","Slash"
   ]);
   const toggleHelp = () => { const show = helpBox.style.display !== "block"; helpBox.style.display = show ? "block" : "none"; helpBtn.classList.toggle("dg4-on", show); };
-  const syncPauseBtn = () => { pauseBtn.classList.toggle("dg4-on", world.dayCyclePaused); pauseBtn.textContent = world.dayCyclePaused ? "Sun: Hold" : "Sun (P)"; };
+  const syncPauseBtn = () => { pauseBtn.classList.toggle("dg4-on", world.dayCyclePaused); pauseBtn.textContent = world.dayCyclePaused ? "Sun: Hold" : "Sun (\\)"; };
 
   const onStageActivate = () => { if (gamePaused) setGamePaused(false); focusStage(); };
   stage.addEventListener("pointerdown", onStageActivate);
   stage.addEventListener("click", onStageActivate);
   window.addEventListener("keydown", (e) => {
-    if (gamePaused) return;
     if (document.activeElement === stage) focused = true;
     const ae = document.activeElement;
     const typing = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable);
+    if (e.code === "KeyP" && !e.repeat && !typing && (focused || gamePaused)) {
+      e.preventDefault(); const next = !gamePaused; setGamePaused(next); if (!next) focusStage(); return;
+    }
+    if (gamePaused) return;
     if (!typing && !focused && touchVisible && (e.code === "KeyW" || e.code === "KeyA" || e.code === "KeyS" || e.code === "KeyD")) focusStage();
     if (!focused || !GAME_KEYS.has(e.code)) return;
     e.preventDefault();
     if (!e.repeat) {
       if (e.code === "F1") world.resetCamera();
       else if (e.code === "F8") { const next = (world.pod.liveryIndex + 1) % world.liveryCount; world.setLivery(next); if (liverySel) liverySel.value = String(next); }
-      else if (e.code === "KeyP") { world.setDayCyclePaused(!world.dayCyclePaused); syncPauseBtn(); }
+      else if (e.code === "Backslash") { world.setDayCyclePaused(!world.dayCyclePaused); syncPauseBtn(); }
       else if (e.code === "Slash") toggleHelp();
     }
     keys.add(e.code);
