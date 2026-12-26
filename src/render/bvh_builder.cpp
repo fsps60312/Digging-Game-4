@@ -138,17 +138,21 @@ void BVHBuilder::Build(std::vector<Triangle>& triangles) {
 	int spatial_budget = enable_sbvh ? std::max(64, n / 3) : 0;
 	const int max_refs = n + spatial_budget;
 	const int max_nodes = std::max(2, 2 * max_refs + 4);
-	bvh2_nodes_.resize(static_cast<size_t>(max_nodes));
+	bvh2_nodes_.clear();
+	bvh2_nodes_.reserve(static_cast<size_t>(max_nodes));
+	bvh2_nodes_.resize(2);
 	node_count_ = 2; // 0 = root, 1 = padding so sibling pairs are even/odd aligned
 
-	std::vector<TriRef> root_refs(static_cast<size_t>(n));
+	ref_stack_.clear();
+	ref_stack_.reserve(static_cast<size_t>(max_refs));
+	ref_stack_.resize(static_cast<size_t>(n));
 	Vec3f root_mn(FLT_MAX), root_mx(-FLT_MAX);
 	for (int i = 0; i < n; ++i) {
 		AABB box;
 		box.Expand(Vec3f(triangles[static_cast<size_t>(i)].v[0]));
 		box.Expand(Vec3f(triangles[static_cast<size_t>(i)].v[1]));
 		box.Expand(Vec3f(triangles[static_cast<size_t>(i)].v[2]));
-		root_refs[static_cast<size_t>(i)] = { box.mn, box.mx, i };
+		ref_stack_[static_cast<size_t>(i)] = { box.mn, box.mx, i };
 		root_mn = Min(root_mn, box.mn);
 		root_mx = Max(root_mx, box.mx);
 	}
@@ -157,9 +161,8 @@ void BVHBuilder::Build(std::vector<Triangle>& triangles) {
 	leaf_tri_ids_.clear();
 	leaf_tri_ids_.reserve(static_cast<size_t>(max_refs));
 
-	BuildNode(0, root_refs, triangles, 0, root_area, spatial_budget);
-
-	bvh2_nodes_.resize(static_cast<size_t>(node_count_));
+	BuildNode(0, 0, n, triangles, 0, root_area, spatial_budget);
+	assert(ref_stack_.empty());
 
 	sorted_triangles_.clear();
 	sorted_triangles_.reserve(leaf_tri_ids_.size());
@@ -175,21 +178,23 @@ void BVHBuilder::Build(std::vector<Triangle>& triangles) {
 
 void BVHBuilder::BuildNode(
 	int32_t id,
-	std::vector<TriRef>& refs,
+	int32_t ref_begin,
+	int32_t ref_count,
 	const std::vector<Triangle>& src_triangles,
 	int depth,
 	float root_area,
 	int& spatial_budget) {
 
-	const int count = static_cast<int>(refs.size());
-	assert(count > 0);
+	assert(ref_count > 0);
+	assert(static_cast<size_t>(ref_begin + ref_count) == ref_stack_.size());
+	TriRef* refs = ref_stack_.data() + ref_begin;
 
 	Vec3f b_mn(FLT_MAX), b_mx(-FLT_MAX);
 	Vec3f c_mn(FLT_MAX), c_mx(-FLT_MAX);
-	for (int i = 0; i < count; ++i) {
-		b_mn = Min(b_mn, refs[static_cast<size_t>(i)].mn);
-		b_mx = Max(b_mx, refs[static_cast<size_t>(i)].mx);
-		const Vec3f c = (refs[static_cast<size_t>(i)].mn + refs[static_cast<size_t>(i)].mx) * 0.5f;
+	for (int32_t i = 0; i < ref_count; ++i) {
+		b_mn = Min(b_mn, refs[i].mn);
+		b_mx = Max(b_mx, refs[i].mx);
+		const Vec3f c = (refs[i].mn + refs[i].mx) * 0.5f;
 		c_mn = Min(c_mn, c);
 		c_mx = Max(c_mx, c);
 	}
@@ -199,18 +204,19 @@ void BVHBuilder::BuildNode(
 		node.mn = b_mn;
 		node.mx = b_mx;
 		node.left_first = static_cast<int32_t>(leaf_tri_ids_.size());
-		node.count = count;
-		for (int i = 0; i < count; ++i) {
-			leaf_tri_ids_.push_back(refs[static_cast<size_t>(i)].tri_id);
+		node.count = ref_count;
+		for (int32_t i = 0; i < ref_count; ++i) {
+			leaf_tri_ids_.push_back(refs[i].tri_id);
 		}
+		ref_stack_.resize(static_cast<size_t>(ref_begin));
 	};
 
-	if (count <= 4 || depth >= kMaxDepth) {
+	if (ref_count <= 4 || depth >= kMaxDepth) {
 		make_leaf();
 		return;
 	}
 
-	// 1. Evaluate Binned Object Split (SAH on centroids)
+	// 1. Evaluate Binned Object Split (single-pass 3-axis binning on centroids)
 	int obj_axis = -1;
 	int obj_split_bin = -1;
 	float obj_cost = FLT_MAX;
@@ -219,60 +225,76 @@ void BVHBuilder::BuildNode(
 	Vec3f obj_l_mn(FLT_MAX), obj_l_mx(-FLT_MAX);
 	Vec3f obj_r_mn(FLT_MAX), obj_r_mx(-FLT_MAX);
 
+	bool active[3]{};
+	float axis_scale[3]{};
+	float axis_c_min[3]{};
+	ObjectBin bins[3][kNumObjectBins];
+	bool any_active = false;
 	for (int axis = 0; axis < 3; ++axis) {
 		const float extent = c_mx[axis] - c_mn[axis];
-		if (extent <= 1e-6f) continue;
+		if (extent > 1e-6f) {
+			active[axis] = true;
+			axis_scale[axis] = static_cast<float>(kNumObjectBins) / extent;
+			axis_c_min[axis] = c_mn[axis];
+			any_active = true;
+		}
+	}
 
-		const float scale = static_cast<float>(kNumObjectBins) / extent;
-		const float c_min = c_mn[axis];
-
-		ObjectBin bins[kNumObjectBins];
-		for (int i = 0; i < count; ++i) {
-			const float c = 0.5f * (refs[static_cast<size_t>(i)].mn[axis] + refs[static_cast<size_t>(i)].mx[axis]);
-			int b = Clamp(static_cast<int>((c - c_min) * scale), 0, kNumObjectBins - 1);
-			bins[b].Add(refs[static_cast<size_t>(i)].mn, refs[static_cast<size_t>(i)].mx);
+	if (any_active) {
+		for (int32_t i = 0; i < ref_count; ++i) {
+			const Vec3f& rmn = refs[i].mn;
+			const Vec3f& rmx = refs[i].mx;
+			const Vec3f c = (rmn + rmx) * 0.5f;
+			for (int axis = 0; axis < 3; ++axis) {
+				if (!active[axis]) continue;
+				const int b = Clamp(static_cast<int>((c[axis] - axis_c_min[axis]) * axis_scale[axis]), 0, kNumObjectBins - 1);
+				bins[axis][b].Add(rmn, rmx);
+			}
 		}
 
-		Vec3f left_mn[kNumObjectBins - 1];
-		Vec3f left_mx[kNumObjectBins - 1];
-		float left_area[kNumObjectBins - 1];
-		int left_count[kNumObjectBins - 1];
-		Vec3f l_mn(FLT_MAX), l_mx(-FLT_MAX);
-		int l_cnt = 0;
-		for (int b = 0; b < kNumObjectBins - 1; ++b) {
-			if (bins[b].count > 0) {
-				l_mn = Min(l_mn, bins[b].mn);
-				l_mx = Max(l_mx, bins[b].mx);
-				l_cnt += bins[b].count;
+		for (int axis = 0; axis < 3; ++axis) {
+			if (!active[axis]) continue;
+			Vec3f left_mn[kNumObjectBins - 1];
+			Vec3f left_mx[kNumObjectBins - 1];
+			float left_area[kNumObjectBins - 1];
+			int left_count[kNumObjectBins - 1];
+			Vec3f l_mn(FLT_MAX), l_mx(-FLT_MAX);
+			int l_cnt = 0;
+			for (int b = 0; b < kNumObjectBins - 1; ++b) {
+				if (bins[axis][b].count > 0) {
+					l_mn = Min(l_mn, bins[axis][b].mn);
+					l_mx = Max(l_mx, bins[axis][b].mx);
+					l_cnt += bins[axis][b].count;
+				}
+				left_mn[b] = l_mn;
+				left_mx[b] = l_mx;
+				left_count[b] = l_cnt;
+				left_area[b] = l_cnt > 0 ? AABB::SurfaceArea(l_mn, l_mx) : 0.0f;
 			}
-			left_mn[b] = l_mn;
-			left_mx[b] = l_mx;
-			left_count[b] = l_cnt;
-			left_area[b] = l_cnt > 0 ? AABB::SurfaceArea(l_mn, l_mx) : 0.0f;
-		}
 
-		Vec3f r_mn(FLT_MAX), r_mx(-FLT_MAX);
-		int r_cnt = 0;
-		for (int b = kNumObjectBins - 1; b > 0; --b) {
-			if (bins[b].count > 0) {
-				r_mn = Min(r_mn, bins[b].mn);
-				r_mx = Max(r_mx, bins[b].mx);
-				r_cnt += bins[b].count;
-			}
-			const int split = b - 1;
-			if (left_count[split] > 0 && r_cnt > 0) {
-				const float cost = static_cast<float>(left_count[split]) * left_area[split] +
-				                   static_cast<float>(r_cnt) * AABB::SurfaceArea(r_mn, r_mx);
-				if (cost < obj_cost) {
-					obj_cost = cost;
-					obj_axis = axis;
-					obj_split_bin = split;
-					obj_scale = scale;
-					obj_c_min = c_min;
-					obj_l_mn = left_mn[split];
-					obj_l_mx = left_mx[split];
-					obj_r_mn = r_mn;
-					obj_r_mx = r_mx;
+			Vec3f r_mn(FLT_MAX), r_mx(-FLT_MAX);
+			int r_cnt = 0;
+			for (int b = kNumObjectBins - 1; b > 0; --b) {
+				if (bins[axis][b].count > 0) {
+					r_mn = Min(r_mn, bins[axis][b].mn);
+					r_mx = Max(r_mx, bins[axis][b].mx);
+					r_cnt += bins[axis][b].count;
+				}
+				const int split = b - 1;
+				if (left_count[split] > 0 && r_cnt > 0) {
+					const float cost = static_cast<float>(left_count[split]) * left_area[split] +
+					                   static_cast<float>(r_cnt) * AABB::SurfaceArea(r_mn, r_mx);
+					if (cost < obj_cost) {
+						obj_cost = cost;
+						obj_axis = axis;
+						obj_split_bin = split;
+						obj_scale = axis_scale[axis];
+						obj_c_min = axis_c_min[axis];
+						obj_l_mn = left_mn[split];
+						obj_l_mx = left_mx[split];
+						obj_r_mn = r_mn;
+						obj_r_mx = r_mx;
+					}
 				}
 			}
 		}
@@ -298,8 +320,8 @@ void BVHBuilder::BuildNode(
 				const float a_min = b_mn[axis];
 
 				SpatialBin sbins[kNumSpatialBins];
-				for (int i = 0; i < count; ++i) {
-					const TriRef& ref = refs[static_cast<size_t>(i)];
+				for (int32_t i = 0; i < ref_count; ++i) {
+					const TriRef& ref = refs[i];
 					int b0 = Clamp(static_cast<int>((ref.mn[axis] - a_min) * inv_bin_width), 0, kNumSpatialBins - 1);
 					int b1 = Clamp(static_cast<int>((ref.mx[axis] - a_min) * inv_bin_width), b0, kNumSpatialBins - 1);
 
@@ -353,8 +375,8 @@ void BVHBuilder::BuildNode(
 					const int split = b - 1;
 					const int lc = left_count[split];
 					const int rc = r_cnt;
-					const int extra_refs = lc + rc - count;
-					if (lc > 0 && rc > 0 && (lc < count || rc < count) && extra_refs <= spatial_budget) {
+					const int extra_refs = lc + rc - ref_count;
+					if (lc > 0 && rc > 0 && (lc < ref_count || rc < ref_count) && extra_refs <= spatial_budget) {
 						const float r_area = (r_mn.x <= r_mx.x) ? AABB::SurfaceArea(r_mn, r_mx) : 0.0f;
 						const float cost = static_cast<float>(lc) * left_area[split] + static_cast<float>(rc) * r_area;
 						if (cost < sp_cost) {
@@ -378,29 +400,31 @@ void BVHBuilder::BuildNode(
 	const float best_cost = use_spatial ? sp_cost : obj_cost;
 
 	const float parent_area = AABB::SurfaceArea(b_mn, b_mx);
-	if (count <= 8 && ((obj_axis == -1 && sp_axis == -1) || best_cost >= static_cast<float>(count) * parent_area)) {
+	if (ref_count <= 8 && ((obj_axis == -1 && sp_axis == -1) || best_cost >= static_cast<float>(ref_count) * parent_area)) {
 		make_leaf();
 		return;
 	}
 
-	std::vector<TriRef> left_refs;
-	std::vector<TriRef> right_refs;
+	// Partition so RIGHT sits in [ref_begin .. ref_begin + r_cnt) and LEFT sits on top of ref_stack_
+	// in [ref_begin + r_cnt .. ref_begin + r_cnt + l_cnt).
+	int32_t l_cnt = 0;
+	int32_t r_cnt = 0;
 
 	if (use_spatial) {
-		left_refs.reserve(static_cast<size_t>(sp_l_cnt));
-		right_refs.reserve(static_cast<size_t>(sp_r_cnt));
+		scratch_left_.clear();
+		scratch_right_.clear();
 
 		Vec3f cur_l_mn = sp_l_mn, cur_l_mx = sp_l_mx;
 		Vec3f cur_r_mn = sp_r_mn, cur_r_mx = sp_r_mx;
 		int cur_lc = sp_l_cnt, cur_rc = sp_r_cnt;
 		int dups_used = 0;
 
-		for (int i = 0; i < count; ++i) {
-			const TriRef& ref = refs[static_cast<size_t>(i)];
+		for (int32_t i = 0; i < ref_count; ++i) {
+			const TriRef& ref = refs[i];
 			if (ref.mx[sp_axis] <= sp_plane) {
-				left_refs.push_back(ref);
+				scratch_left_.push_back(ref);
 			} else if (ref.mn[sp_axis] >= sp_plane) {
-				right_refs.push_back(ref);
+				scratch_right_.push_back(ref);
 			} else {
 				const Vec3f ul_mn = Min(cur_l_mn, ref.mn);
 				const Vec3f ul_mx = Max(cur_l_mx, ref.mx);
@@ -414,12 +438,12 @@ void BVHBuilder::BuildNode(
 				const float c_right = area_l * static_cast<float>(cur_lc - 1) + AABB::SurfaceArea(ur_mn, ur_mx) * static_cast<float>(cur_rc);
 
 				if (c_left <= c_both && c_left <= c_right) {
-					left_refs.push_back(ref);
+					scratch_left_.push_back(ref);
 					cur_l_mn = ul_mn;
 					cur_l_mx = ul_mx;
 					--cur_rc;
 				} else if (c_right <= c_both) {
-					right_refs.push_back(ref);
+					scratch_right_.push_back(ref);
 					cur_r_mn = ur_mn;
 					cur_r_mx = ur_mx;
 					--cur_lc;
@@ -427,57 +451,62 @@ void BVHBuilder::BuildNode(
 					Vec3f l_mn, l_mx, r_mn, r_mx;
 					SplitTriangleBox(src_triangles[static_cast<size_t>(ref.tri_id)], ref.mn, ref.mx,
 						sp_axis, sp_plane, l_mn, l_mx, r_mn, r_mx);
-					left_refs.push_back({ l_mn, l_mx, ref.tri_id });
-					right_refs.push_back({ r_mn, r_mx, ref.tri_id });
+					scratch_left_.push_back({ l_mn, l_mx, ref.tri_id });
+					scratch_right_.push_back({ r_mn, r_mx, ref.tri_id });
 					++dups_used;
 				} else {
 					if (0.5f * (ref.mn[sp_axis] + ref.mx[sp_axis]) <= sp_plane) {
-						left_refs.push_back(ref);
+						scratch_left_.push_back(ref);
 					} else {
-						right_refs.push_back(ref);
+						scratch_right_.push_back(ref);
 					}
 				}
 			}
 		}
 
-		if (left_refs.empty() || right_refs.empty() ||
-		    (static_cast<int>(left_refs.size()) >= count && static_cast<int>(right_refs.size()) >= count)) {
-			left_refs.clear();
-			right_refs.clear();
-			const int half = count / 2;
-			left_refs.assign(refs.begin(), refs.begin() + half);
-			right_refs.assign(refs.begin() + half, refs.end());
+		const int32_t sl = static_cast<int32_t>(scratch_left_.size());
+		const int32_t sr = static_cast<int32_t>(scratch_right_.size());
+		if (sl == 0 || sr == 0 || (sl >= ref_count && sr >= ref_count)) {
+			l_cnt = ref_count / 2;
+			r_cnt = ref_count - l_cnt;
 		} else {
-			const int net_dups = std::max(0, static_cast<int>(left_refs.size() + right_refs.size()) - count);
+			l_cnt = sl;
+			r_cnt = sr;
+			const int net_dups = std::max(0, (l_cnt + r_cnt) - ref_count);
 			spatial_budget = std::max(0, spatial_budget - net_dups);
+			ref_stack_.resize(static_cast<size_t>(ref_begin + r_cnt + l_cnt));
+			std::copy(scratch_right_.begin(), scratch_right_.end(), ref_stack_.begin() + ref_begin);
+			std::copy(scratch_left_.begin(), scratch_left_.end(), ref_stack_.begin() + ref_begin + r_cnt);
 		}
 	} else {
-		left_refs.reserve(static_cast<size_t>(count / 2 + 1));
-		right_refs.reserve(static_cast<size_t>(count / 2 + 1));
 		if (obj_axis != -1) {
-			for (int i = 0; i < count; ++i) {
-				const float c = 0.5f * (refs[static_cast<size_t>(i)].mn[obj_axis] + refs[static_cast<size_t>(i)].mx[obj_axis]);
+			// In-place Hoare partition: RIGHT (b > obj_split_bin) at low indices, LEFT at high indices.
+			int32_t i = 0;
+			int32_t j = ref_count - 1;
+			while (i <= j) {
+				const float c = 0.5f * (refs[i].mn[obj_axis] + refs[i].mx[obj_axis]);
 				const int b = Clamp(static_cast<int>((c - obj_c_min) * obj_scale), 0, kNumObjectBins - 1);
-				if (b <= obj_split_bin) left_refs.push_back(refs[static_cast<size_t>(i)]);
-				else right_refs.push_back(refs[static_cast<size_t>(i)]);
+				if (b > obj_split_bin) {
+					++i;
+				} else {
+					std::swap(refs[i], refs[j]);
+					--j;
+				}
 			}
+			r_cnt = i;
+			l_cnt = ref_count - i;
 		}
-		if (left_refs.empty() || right_refs.empty()) {
-			left_refs.clear();
-			right_refs.clear();
-			const int half = count / 2;
-			left_refs.assign(refs.begin(), refs.begin() + half);
-			right_refs.assign(refs.begin() + half, refs.end());
+		if (l_cnt == 0 || r_cnt == 0) {
+			l_cnt = ref_count / 2;
+			r_cnt = ref_count - l_cnt;
 		}
 	}
-
-	std::vector<TriRef>().swap(refs);
 
 	const int32_t lch_id = node_count_;
 	node_count_ += 2;
 	const int32_t rch_id = lch_id + 1;
 	assert((lch_id & 1) == 0);
-	assert(static_cast<size_t>(rch_id) < bvh2_nodes_.size());
+	bvh2_nodes_.resize(static_cast<size_t>(node_count_));
 
 	BVHNodeData& node = bvh2_nodes_[static_cast<size_t>(id)];
 	node.mn = b_mn;
@@ -485,8 +514,9 @@ void BVHBuilder::BuildNode(
 	node.left_first = lch_id;
 	node.count = 0;
 
-	BuildNode(lch_id, left_refs, src_triangles, depth + 1, root_area, spatial_budget);
-	BuildNode(rch_id, right_refs, src_triangles, depth + 1, root_area, spatial_budget);
+	// Recurse LEFT first (top of ref_stack_), then RIGHT.
+	BuildNode(lch_id, ref_begin + r_cnt, l_cnt, src_triangles, depth + 1, root_area, spatial_budget);
+	BuildNode(rch_id, ref_begin, r_cnt, src_triangles, depth + 1, root_area, spatial_budget);
 }
 
 int32_t BVHBuilder::CollapseToBVH4(int32_t bvh2_id) {

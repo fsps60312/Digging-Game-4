@@ -141,10 +141,23 @@ fn triangle_intersect(r: ptr<function, Ray>, obj_id: i32, skip_smoke: bool) {
   }
 }
 
-fn bvh_intersect(r: ptr<function, Ray>, skip_smoke: bool) {
+var<workgroup> s_stack: array<array<i32, 64>, 4>;
+var<workgroup> s_stack_aux: array<array<u32, 64>, 4>;
+fn push_bvh(c: i32, t: f32, sp: ptr<function, i32>, lid: u32, oc: ptr<function, array<i32, 20>>, ot: ptr<function, array<f32, 20>>) {
+  let s = *sp;
+  if (s < 4) { s_stack[s][lid] = c; s_stack_aux[s][lid] = bitcast<u32>(t); *sp = s + 1; }
+  else if (s < 24) { (*oc)[s - 4] = c; (*ot)[s - 4] = t; *sp = s + 1; }
+}
+fn push_hit(c: i32, sp: ptr<function, i32>, lid: u32, oc: ptr<function, array<i32, 16>>) {
+  let s = *sp;
+  if (s < 4) { s_stack[s][lid] = c; *sp = s + 1; }
+  else if (s < 8) { s_stack_aux[s - 4][lid] = bitcast<u32>(c); *sp = s + 1; }
+  else if (s < 24) { (*oc)[s - 8] = c; *sp = s + 1; }
+}
+fn bvh_intersect(r: ptr<function, Ray>, skip_smoke: bool, lid: u32) {
   let inv_dir = safe_inv_dir((*r).dir);
-  var stack: array<i32, 24>;
-  var stack_t: array<f32, 24>;
+  var oc: array<i32, 20>;
+  var ot: array<f32, 20>;
   var sp: i32 = 0;
   var cur: i32 = 0;
   loop {
@@ -152,60 +165,57 @@ fn bvh_intersect(r: ptr<function, Ray>, skip_smoke: bool) {
       let packed = ~bitcast<u32>(cur);
       let first = i32(packed & 0xFFFFFFu);
       let end_idx = first + i32(packed >> 24u);
-      for (var i: i32 = first; i < end_idx; i++) {
-        triangle_intersect(r, i, skip_smoke);
-      }
+      for (var i: i32 = first; i < end_idx; i++) { triangle_intersect(r, i, skip_smoke); }
     } else {
       let idx = u32(cur);
       var b = buf_bvh[idx].bx;
       var t1 = (vec4<f32>(unpack2x16float(b.x), unpack2x16float(b.y)) - (*r).pos.x) * inv_dir.x;
       var t2 = (vec4<f32>(unpack2x16float(b.z), unpack2x16float(b.w)) - (*r).pos.x) * inv_dir.x;
       var tmin = min(t1, t2); var tmax = max(t1, t2);
-
       b = buf_bvh[idx].by;
       t1 = (vec4<f32>(unpack2x16float(b.x), unpack2x16float(b.y)) - (*r).pos.y) * inv_dir.y;
       t2 = (vec4<f32>(unpack2x16float(b.z), unpack2x16float(b.w)) - (*r).pos.y) * inv_dir.y;
       tmin = max(tmin, min(t1, t2)); tmax = min(tmax, max(t1, t2));
-
       b = buf_bvh[idx].bz;
       t1 = (vec4<f32>(unpack2x16float(b.x), unpack2x16float(b.y)) - (*r).pos.z) * inv_dir.z;
       t2 = (vec4<f32>(unpack2x16float(b.z), unpack2x16float(b.w)) - (*r).pos.z) * inv_dir.z;
       tmin = max(tmin, min(t1, t2)); tmax = min(tmax, max(t1, t2));
-
-      tmin = max(tmin, vec4<f32>(0.0));
-      tmax = min(tmax, vec4<f32>((*r).t));
-
+      tmin = max(tmin, vec4<f32>(0.0)); tmax = min(tmax, vec4<f32>((*r).t));
       let ch = buf_bvh[idx].child;
-      var best_c: i32 = 0; var best_t: f32 = MISS_T;
-
-      if (ch.x != 0 && tmin.x <= tmax.x) { best_c = ch.x; best_t = tmin.x; }
+      var bc: i32 = 0; var bt: f32 = MISS_T;
+      if (ch.x != 0 && tmin.x <= tmax.x) { bc = ch.x; bt = tmin.x; }
       if (ch.y != 0 && tmin.y <= tmax.y) {
-        if (tmin.y < best_t) { if (best_c != 0 && sp < 24) { stack[sp] = best_c; stack_t[sp] = best_t; sp++; } best_c = ch.y; best_t = tmin.y; }
-        else if (sp < 24) { stack[sp] = ch.y; stack_t[sp] = tmin.y; sp++; }
+        if (tmin.y < bt) { if (bc != 0) { push_bvh(bc, bt, &sp, lid, &oc, &ot); } bc = ch.y; bt = tmin.y; }
+        else { push_bvh(ch.y, tmin.y, &sp, lid, &oc, &ot); }
       }
       if (ch.z != 0 && tmin.z <= tmax.z) {
-        if (tmin.z < best_t) { if (best_c != 0 && sp < 24) { stack[sp] = best_c; stack_t[sp] = best_t; sp++; } best_c = ch.z; best_t = tmin.z; }
-        else if (sp < 24) { stack[sp] = ch.z; stack_t[sp] = tmin.z; sp++; }
+        if (tmin.z < bt) { if (bc != 0) { push_bvh(bc, bt, &sp, lid, &oc, &ot); } bc = ch.z; bt = tmin.z; }
+        else { push_bvh(ch.z, tmin.z, &sp, lid, &oc, &ot); }
       }
       if (ch.w != 0 && tmin.w <= tmax.w) {
-        if (tmin.w < best_t) { if (best_c != 0 && sp < 24) { stack[sp] = best_c; stack_t[sp] = best_t; sp++; } best_c = ch.w; best_t = tmin.w; }
-        else if (sp < 24) { stack[sp] = ch.w; stack_t[sp] = tmin.w; sp++; }
+        if (tmin.w < bt) { if (bc != 0) { push_bvh(bc, bt, &sp, lid, &oc, &ot); } bc = ch.w; bt = tmin.w; }
+        else { push_bvh(ch.w, tmin.w, &sp, lid, &oc, &ot); }
       }
-      if (best_c != 0) { cur = best_c; continue; }
+      if (bc != 0) { cur = bc; continue; }
     }
     var popped = false;
     while (sp > 0) {
       sp--;
-      if (stack_t[sp] < (*r).t) { cur = stack[sp]; popped = true; break; }
+      var st: f32;
+      if (sp < 4) { st = bitcast<f32>(s_stack_aux[sp][lid]); } else { st = ot[sp - 4]; }
+      if (st < (*r).t) {
+        if (sp < 4) { cur = s_stack[sp][lid]; } else { cur = oc[sp - 4]; }
+        popped = true; break;
+      }
     }
     if (!popped) { break; }
   }
 }
 
-fn hit_test(r_in: Ray) -> bool {
+fn hit_test(r_in: Ray, lid: u32) -> bool {
   var r = r_in;
   let inv_dir = safe_inv_dir(r.dir);
-  var stack: array<i32, 24>;
+  var oc: array<i32, 16>;
   var sp: i32 = 0;
   let init_t = r.t;
   var cur: i32 = 0;
@@ -236,22 +246,24 @@ fn hit_test(r_in: Ray) -> bool {
       let ch = buf_bvh[idx].child;
       var next: i32 = 0;
       if (ch.x != 0 && tmin.x <= tmax.x) { next = ch.x; }
-      if (ch.y != 0 && tmin.y <= tmax.y) { if (next != 0 && sp < 24) { stack[sp] = ch.y; sp++; } else { next = ch.y; } }
-      if (ch.z != 0 && tmin.z <= tmax.z) { if (next != 0 && sp < 24) { stack[sp] = ch.z; sp++; } else { next = ch.z; } }
-      if (ch.w != 0 && tmin.w <= tmax.w) { if (next != 0 && sp < 24) { stack[sp] = ch.w; sp++; } else { next = ch.w; } }
+      if (ch.y != 0 && tmin.y <= tmax.y) { if (next != 0) { push_hit(ch.y, &sp, lid, &oc); } else { next = ch.y; } }
+      if (ch.z != 0 && tmin.z <= tmax.z) { if (next != 0) { push_hit(ch.z, &sp, lid, &oc); } else { next = ch.z; } }
+      if (ch.w != 0 && tmin.w <= tmax.w) { if (next != 0) { push_hit(ch.w, &sp, lid, &oc); } else { next = ch.w; } }
       if (next != 0) { cur = next; continue; }
     }
     if (sp == 0) { return false; }
     sp--;
-    cur = stack[sp];
+    if (sp < 4) { cur = s_stack[sp][lid]; }
+    else if (sp < 8) { cur = bitcast<i32>(s_stack_aux[sp - 4][lid]); }
+    else { cur = oc[sp - 8]; }
   }
 }
 
-fn intersect_scene(r: ptr<function, Ray>, skip_smoke: bool) {
+fn intersect_scene(r: ptr<function, Ray>, skip_smoke: bool, lid: u32) {
   (*r).t = MISS_T;
   (*r).pre_obj = (*r).obj;
   (*r).obj = -1;
-  bvh_intersect(r, skip_smoke);
+  bvh_intersect(r, skip_smoke, lid);
   if ((*r).obj != -1) {
     let base = u32((*r).obj) * 9u;
     let e1 = vec3<f32>(buf_tri_geom[base + 3u], buf_tri_geom[base + 4u], buf_tri_geom[base + 5u]);
@@ -271,7 +283,7 @@ fn intersect_scene(r: ptr<function, Ray>, skip_smoke: bool) {
   }
 }
 
-fn shade_dir(pos: vec3<f32>, dir: vec3<f32>, n: vec3<f32>, gn: vec3<f32>, skip_obj: i32, diff: vec3<f32>, spec: vec3<f32>, ke: f32, shadows: bool) -> vec3<f32> {
+fn shade_dir(pos: vec3<f32>, dir: vec3<f32>, n: vec3<f32>, gn: vec3<f32>, skip_obj: i32, diff: vec3<f32>, spec: vec3<f32>, ke: f32, shadows: bool, lid: u32) -> vec3<f32> {
   if (!SkySunReaches(pos)) { return vec3<f32>(0.0); }
   let mc = max(abs(pos.x), max(abs(pos.y), abs(pos.z)));
   let bias = max(1e-3, 2e-4 * length(pos - u.eye) + 2e-6 * mc);
@@ -281,7 +293,7 @@ fn shade_dir(pos: vec3<f32>, dir: vec3<f32>, n: vec3<f32>, gn: vec3<f32>, skip_o
     if (ndl > 0.0) {
       let h = normalize(-dir + u.sun_dir.xyz);
       let c = (diff * min(ndl, 1.0) + spec * pow(clamp(dot(n, h), 0.0, 1.0), ke)) * u.sun_color.xyz;
-      if (!shadows || !hit_test(Ray(-1, skip_obj, 2000.0, 0.0, pos + (gn + u.sun_dir.xyz) * bias, u.sun_dir.xyz, vec3<f32>(0.0), vec3<f32>(0.0), vec2<f32>(0.0)))) {
+      if (!shadows || !hit_test(Ray(-1, skip_obj, 2000.0, 0.0, pos + (gn + u.sun_dir.xyz) * bias, u.sun_dir.xyz, vec3<f32>(0.0), vec3<f32>(0.0), vec2<f32>(0.0)), lid)) {
         ret += c;
       }
     }
@@ -291,7 +303,7 @@ fn shade_dir(pos: vec3<f32>, dir: vec3<f32>, n: vec3<f32>, gn: vec3<f32>, skip_o
     if (ndl > 0.0) {
       let h = normalize(-dir + u.moon_dir.xyz);
       let c = (diff * min(ndl, 1.0) + spec * pow(clamp(dot(n, h), 0.0, 1.0), ke)) * u.moon_color.xyz;
-      if (!shadows || !hit_test(Ray(-1, skip_obj, 2000.0, 0.0, pos + (gn + u.moon_dir.xyz) * bias, u.moon_dir.xyz, vec3<f32>(0.0), vec3<f32>(0.0), vec2<f32>(0.0)))) {
+      if (!shadows || !hit_test(Ray(-1, skip_obj, 2000.0, 0.0, pos + (gn + u.moon_dir.xyz) * bias, u.moon_dir.xyz, vec3<f32>(0.0), vec3<f32>(0.0), vec2<f32>(0.0)), lid)) {
         ret += c;
       }
     }
@@ -307,7 +319,7 @@ fn sample_mtl_tex(tex_id: i32, uv: vec2<f32>) -> vec3<f32> {
   return sample_terrain_tile(tex_id - 19, uv);
 }
 
-fn shade_phong(r: Ray, attr: TriangleAttr, shadows: bool) -> vec3<f32> {
+fn shade_phong(r: Ray, attr: TriangleAttr, shadows: bool, lid: u32) -> vec3<f32> {
   let mtl = buf_mtl[u32(max(attr.material_id, 0))];
   var amb = mtl.m0.xyz; var diff = mtl.m1.xyz; let spec = mtl.m2.xyz; let ke = mtl.m2.w;
   let tex_id = i32(floor(mtl.m1.w + 0.5));
@@ -317,7 +329,7 @@ fn shade_phong(r: Ray, attr: TriangleAttr, shadows: bool) -> vec3<f32> {
     amb = diff * 0.5;
   }
   let hemi = mix(0.76, 1.12, r.n.y * 0.5 + 0.5);
-  var ret = amb * SkyAmbientScale(r.pos) * hemi + shade_dir(r.pos, r.dir, r.n, r.geom_n, r.obj, diff, spec, ke, shadows);
+  var ret = amb * SkyAmbientScale(r.pos) * hemi + shade_dir(r.pos, r.dir, r.n, r.geom_n, r.obj, diff, spec, ke, shadows, lid);
   let mc = max(abs(r.pos.x), max(abs(r.pos.y), abs(r.pos.z)));
   let pt_bias = max(1e-3, 1e-4 * length(r.pos - u.eye) + 2e-6 * mc);
   for (var i: u32 = 0u; i < u.light_count; i++) {
@@ -330,15 +342,11 @@ fn shade_phong(r: Ray, attr: TriangleAttr, shadows: bool) -> vec3<f32> {
     let c = (diff * min(ndtl / dist, 1.0) + spec * pow(clamp(dot(r.n, h), 0.0, 1.0), ke)) * (u.lights[i].w / max(d2, 1e-4));
     if (max(c.x, max(c.y, c.z)) < 0.01) { continue; }
     if (!shadows) { ret += c; }
-    else {
-      if (!hit_test(Ray(-1, r.obj, max(dist - pt_bias, 1e-4), 0.0, r.pos + r.geom_n * pt_bias, ld, vec3<f32>(0.0), vec3<f32>(0.0), vec2<f32>(0.0)))) {
-        ret += c;
-      }
+    else if (!hit_test(Ray(-1, r.obj, max(dist - pt_bias, 1e-4), 0.0, r.pos + r.geom_n * pt_bias, ld, vec3<f32>(0.0), vec3<f32>(0.0), vec2<f32>(0.0)), lid)) {
+      ret += c;
     }
   }
-  if (sky_enabled() && r.pos.z < u.sky_geom.y - 0.5) {
-    ret = SkyApplyAerialHaze(ret, length(r.pos - u.eye));
-  }
+  if (sky_enabled() && r.pos.z < u.sky_geom.y - 0.5) { ret = SkyApplyAerialHaze(ret, length(r.pos - u.eye)); }
   return ret;
 }
 
@@ -348,10 +356,9 @@ fn subpixel_jitter(px: vec2<f32>, f: f32) -> vec2<f32> {
 }
 
 @compute @workgroup_size(8, 8)
-fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_index) lid: u32) {
   let w = u32(u.dims.x); let h = u32(u.dims.y);
   if (gid.x >= w || gid.y >= h) { return; }
-
   let jit = subpixel_jitter(vec2<f32>(f32(gid.x), f32(gid.y)), u.sky_params.w);
   let dx = normalize(cross(u.view, u.up));
   let dy = normalize(cross(dx, u.view));
@@ -359,39 +366,26 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let px = (f32(gid.x) + jit.x) - u.dims.x * 0.5;
   let py = u.dims.y * 0.5 - (f32(gid.y) + jit.y);
   let rd = normalize(center + px * dx + py * dy - u.eye);
-
   var r = Ray(-1, -1, MISS_T, 1.0, u.eye, rd, vec3<f32>(0.0), vec3<f32>(0.0), vec2<f32>(0.0));
   var rgb = vec3<f32>(0.0);
-
   for (var layer: i32 = 0; layer < 8; layer++) {
     if (r.i <= 0.1) { break; }
     let orig = r.pos;
-    intersect_scene(&r, false);
-    if (r.obj == -1) {
-      if (sky_enabled()) { rgb += SkyBackdrop(orig, r.dir) * r.i; }
-      r.i = 0.0;
-      break;
-    }
+    intersect_scene(&r, false, lid);
+    if (r.obj == -1) { if (sky_enabled()) { rgb += SkyBackdrop(orig, r.dir) * r.i; } r.i = 0.0; break; }
     let attr = buf_tri_attr[u32(r.obj)];
     let alpha = clamp(buf_mtl[u32(max(attr.material_id, 0))].m0.w * attr.alpha_scale, 0.0, 1.0);
     let weight = r.i * alpha;
-    let shadows = (alpha >= 0.25) && (weight >= 0.05);
-    rgb += shade_phong(r, attr, shadows) * weight;
+    rgb += shade_phong(r, attr, (alpha >= 0.25) && (weight >= 0.05), lid) * weight;
     r.i *= (1.0 - alpha);
-    let cont_eps = max(1e-3, 2e-6 * max(abs(r.pos.x), max(abs(r.pos.y), abs(r.pos.z))));
-    r.pos += cont_eps * r.dir;
+    r.pos += max(1e-3, 2e-6 * max(abs(r.pos.x), max(abs(r.pos.y), abs(r.pos.z)))) * r.dir;
   }
-
   if (r.i > 0.1) {
     let orig = r.pos;
-    intersect_scene(&r, true);
-    if (r.obj != -1) {
-      rgb += shade_phong(r, buf_tri_attr[u32(r.obj)], true) * r.i;
-    } else if (sky_enabled()) {
-      rgb += SkyBackdrop(orig, r.dir) * r.i;
-    }
+    intersect_scene(&r, true, lid);
+    if (r.obj != -1) { rgb += shade_phong(r, buf_tri_attr[u32(r.obj)], true, lid) * r.i; }
+    else if (sky_enabled()) { rgb += SkyBackdrop(orig, r.dir) * r.i; }
   }
-
   rgb += vec3<f32>((jit.x + jit.y - 1.0) * (0.5 / 255.0));
   textureStore(img_output, vec2<i32>(i32(gid.x), i32(gid.y)), vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0));
 }
@@ -630,36 +624,20 @@ class WebGPURenderer {
     if (bvh.triCount > 0)   device.queue.writeBuffer(this.bufAttr, 0, bvh.triAttr80Raw.buffer, bvh.triAttr80Raw.byteOffset, attrBytes);
     if (world.mtlCount > 0) device.queue.writeBuffer(this.bufMtl,  0, world.mtlFlat.buffer,    world.mtlFlat.byteOffset,    mtlBytes);
 
-    const f = this.uniformF32, u32 = this.uniformU32;
-    const cam = world.camera, sky = world.sky, ls = world.lights;
-    f[0] = world.width; f[1] = world.height; f[2] = cam.fov; u32[3] = Math.min(8, ls.length) >>> 0;
-    f[4] = cam.position[0];  f[5] = cam.position[1];  f[6] = cam.position[2];  f[7] = 0;
-    f[8] = cam.direction[0]; f[9] = cam.direction[1]; f[10]= cam.direction[2]; f[11]= 0;
-    f[12]= cam.up[0];        f[13]= cam.up[1];        f[14]= cam.up[2];        f[15]= 0;
-    for (let i = 0; i < 8; i++) {
-      const o = 16 + i * 4;
-      if (i < ls.length) { f[o] = ls[i][0]; f[o+1] = ls[i][1]; f[o+2] = ls[i][2]; f[o+3] = ls[i][3]; }
-      else { f[o] = f[o+1] = f[o+2] = f[o+3] = 0; }
-    }
-    // Offset 48 floats (192 bytes)
-    f[48] = sky.sun_dir[0];     f[49] = sky.sun_dir[1];     f[50] = sky.sun_dir[2];     f[51] = sky.enabled ? 1.0 : 0.0;
-    f[52] = sky.sun_color[0];   f[53] = sky.sun_color[1];   f[54] = sky.sun_color[2];   f[55] = 0;
-    f[56] = sky.sun_tint[0];    f[57] = sky.sun_tint[1];    f[58] = sky.sun_tint[2];    f[59] = 0;
-    f[60] = sky.moon_dir[0];    f[61] = sky.moon_dir[1];    f[62] = sky.moon_dir[2];    f[63] = 0;
-    f[64] = sky.moon_color[0];  f[65] = sky.moon_color[1];  f[66] = sky.moon_color[2];  f[67] = 0;
-    f[68] = sky.ambient[0];     f[69] = sky.ambient[1];     f[70] = sky.ambient[2];     f[71] = 0;
-    f[72] = sky.zenith[0];      f[73] = sky.zenith[1];      f[74] = sky.zenith[2];      f[75] = 0;
-    f[76] = sky.horizon[0];     f[77] = sky.horizon[1];     f[78] = sky.horizon[2];     f[79] = 0;
-    f[80] = sky.cloud_color[0]; f[81] = sky.cloud_color[1]; f[82] = sky.cloud_color[2]; f[83] = 0;
-    this.frameIndex = (this.frameIndex + 1) & 0xFFFF;
-    f[84] = sky.night;          f[85] = sky.cloud_time;     f[86] = sky.seed;           f[87] = this.frameIndex;
-    f[88] = sky.surface_y;      f[89] = sky.slab_back_z;    f[90] = sky.ground_far_z;   f[91] = 0;
-    f[92] = sky.sun_sphere[0];  f[93] = sky.sun_sphere[1];  f[94] = sky.sun_sphere[2];  f[95] = sky.sun_sphere[3];
-    f[96] = sky.sun_pose[0];    f[97] = sky.sun_pose[1];    f[98] = sky.sun_pose[2];    f[99] = sky.sun_pose[3];
-    f[100]= sky.sun_eyes[0];    f[101]= sky.sun_eyes[1];    f[102]= sky.sun_eyes[2];    f[103]= sky.sun_eyes[3];
-    f[104]= sky.sun_face[0];    f[105]= sky.sun_face[1];    f[106]= sky.sun_face[2];    f[107]= sky.sun_face[3];
-    f[108]= sky.sky_event_a[0]; f[109]= sky.sky_event_a[1]; f[110]= sky.sky_event_a[2]; f[111]= sky.sky_event_a[3];
-    f[112]= sky.sky_event_b[0]; f[113]= sky.sky_event_b[1]; f[114]= sky.sky_event_b[2]; f[115]= sky.sky_event_b[3];
+    const f=this.uniformF32, u32=this.uniformU32, cam=world.camera, sky=world.sky, ls=world.lights;
+    f[0]=world.width; f[1]=world.height; f[2]=cam.fov; u32[3]=Math.min(8,ls.length)>>>0;
+    f.set(cam.position,4); f[7]=0; f.set(cam.direction,8); f[11]=0; f.set(cam.up,12); f[15]=0;
+    for (let i=0;i<8;i++) { const o=16+i*4; if (i<ls.length) f.set(ls[i],o); else f[o]=f[o+1]=f[o+2]=f[o+3]=0; }
+    f.set(sky.sun_dir,48); f[51]=sky.enabled?1:0;
+    f.set(sky.sun_color,52); f[55]=0; f.set(sky.sun_tint,56); f[59]=0;
+    f.set(sky.moon_dir,60); f[63]=0; f.set(sky.moon_color,64); f[67]=0;
+    f.set(sky.ambient,68); f[71]=0; f.set(sky.zenith,72); f[75]=0;
+    f.set(sky.horizon,76); f[79]=0; f.set(sky.cloud_color,80); f[83]=0;
+    this.frameIndex=(this.frameIndex+1)&0xFFFF;
+    f[84]=sky.night; f[85]=sky.cloud_time; f[86]=sky.seed; f[87]=this.frameIndex;
+    f[88]=sky.surface_y; f[89]=sky.slab_back_z; f[90]=sky.ground_far_z; f[91]=0;
+    f.set(sky.sun_sphere,92); f.set(sky.sun_pose,96); f.set(sky.sun_eyes,100);
+    f.set(sky.sun_face,104); f.set(sky.sky_event_a,108); f.set(sky.sky_event_b,112);
     device.queue.writeBuffer(this.bufUniform, 0, this.uniformRaw);
 
     const enc = device.createCommandEncoder();

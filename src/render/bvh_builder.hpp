@@ -62,7 +62,8 @@ private:
 
 	void BuildNode(
 		int32_t id,
-		std::vector<TriRef>& refs,
+		int32_t ref_begin,
+		int32_t ref_count,
 		const std::vector<Triangle>& src_triangles,
 		int depth,
 		float root_area,
@@ -75,6 +76,9 @@ private:
 
 	std::vector<BVHNodeData> bvh2_nodes_;
 	std::vector<BVH4NodeData> bvh4_nodes_;
+	std::vector<TriRef> ref_stack_;
+	std::vector<TriRef> scratch_left_;
+	std::vector<TriRef> scratch_right_;
 	std::vector<int32_t> leaf_tri_ids_;
 	std::vector<Triangle> sorted_triangles_;
 	int32_t node_count_ = 0;

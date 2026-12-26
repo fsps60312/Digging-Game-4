@@ -162,7 +162,8 @@ async function bootDiggingGame4(defaultAssetBases) {
   world.loadAssetsAsync(loader, null);
 
   let scrubbingTime = false, lastTime = performance.now(), fpsAcc = 0, fpsFrames = 0;
-  let perfAcc = 0, perfFrames = 0, perfMaxMs = 0, lastStallMs = 0;
+  let perfAcc=0, perfFrames=0, perfMaxMs=0, lastStallMs=0;
+  let perfAdv=0, perfBvh=0, perfSub=0, lastAdv=0, lastBvh=0, lastSub=0;
   const clearInputs = () => {
     keys.clear(); activePointers.clear(); touchKeys.clear();
     for (const btn of touchLayer.querySelectorAll(".dg4-tbtn")) btn.classList.remove("active");
@@ -318,7 +319,7 @@ async function bootDiggingGame4(defaultAssetBases) {
     lastTime = now;
     if (rawMs > 120 && !document.hidden && (now - lastStallMs) >= 2000) {
       lastStallMs = now;
-      dg4Log.warn("STALL", `Frame gap=${rawMs.toFixed(1)} ms (${world.width}x${world.height}, tris=${world.bvh.triCount})`);
+      dg4Log.warn("STALL", `Frame gap=${rawMs.toFixed(1)} ms (prev adv=${lastAdv.toFixed(1)} bvh=${lastBvh.toFixed(1)} sub=${lastSub.toFixed(1)} | ${world.width}x${world.height}, tris=${world.bvh.triCount})`);
     }
     updateResolution();
     world.applyManualCameraInput(keys, dt);
@@ -331,8 +332,11 @@ async function bootDiggingGame4(defaultAssetBases) {
       right: keys.has("KeyD") || keys.has("ArrowRight") || touchKeys.has("KeyD")
     };
     try {
-      world.advance(dt, input);
-      if (renderer) { world.buildFrame(renderer.isWebGPU); renderer.render(world); }
+      const t0=performance.now(); world.advance(dt,input); const t1=performance.now();
+      let t2=t1, t3=t1;
+      if (renderer) { world.buildFrame(renderer.isWebGPU); t2=performance.now(); renderer.render(world); t3=performance.now(); }
+      lastAdv=t1-t0; lastBvh=t2-t1; lastSub=t3-t2;
+      perfAdv+=lastAdv; perfBvh+=lastBvh; perfSub+=lastSub;
     } catch (err) {
       fatalHalted = true;
       dg4Log.fatal("CRASH", `Render loop exception: ${err?.message || err}${err?.stack ? " | " + err.stack : ""}`);
@@ -345,9 +349,9 @@ async function bootDiggingGame4(defaultAssetBases) {
     fpsAcc += dt; fpsFrames++; perfAcc += rawMs; perfFrames++;
     if (rawMs > perfMaxMs) perfMaxMs = rawMs;
     if (perfAcc >= 10000) {
-      const avgMs = perfAcc / perfFrames, fps = 1000 / Math.max(0.01, avgMs);
-      dg4Log.info("PERF", `[${renderer ? renderer.name : "none"}] avg=${avgMs.toFixed(1)} ms max=${perfMaxMs.toFixed(1)} ms (${fps.toFixed(1)} FPS) | ${world.width}x${world.height} | tris=${world.bvh.triCount} bvh4=${world.bvh.node4Count} | pod=(${world.pod.position.map(v => v.toFixed(1)).join(",")}) | assets=${loader.doneJobs}/${loader.totalJobs}`);
-      perfAcc = 0; perfFrames = 0; perfMaxMs = 0;
+      const n=Math.max(1,perfFrames), avgMs=perfAcc/n, fps=1000/Math.max(0.01,avgMs);
+      dg4Log.info("PERF", `[${renderer?renderer.name:"none"}] avg=${avgMs.toFixed(1)} max=${perfMaxMs.toFixed(1)} ms (${fps.toFixed(1)} FPS) | adv=${(perfAdv/n).toFixed(1)} bvh=${(perfBvh/n).toFixed(1)} sub=${(perfSub/n).toFixed(1)} ms | ${world.width}x${world.height} | tris=${world.bvh.triCount} bvh4=${world.bvh.node4Count} | pod=(${world.pod.position.map(v=>v.toFixed(1)).join(",")}) | assets=${loader.doneJobs}/${loader.totalJobs}`);
+      perfAcc=0; perfFrames=0; perfMaxMs=0; perfAdv=0; perfBvh=0; perfSub=0;
     }
     if (fpsAcc >= 0.5) {
       const ms = (fpsAcc / fpsFrames) * 1000, fps = fpsFrames / fpsAcc, loadTxt = loader.progressText();

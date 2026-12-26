@@ -215,7 +215,7 @@ wasm: build/wasm/dg4_engine.wasm
 
 build/wasm/dg4_engine.wasm: $(WASM_SRCS)
 	@mkdir -p build/wasm
-	$(WASI_CXX) --target=wasm32-wasi -std=c++23 -Oz -fno-exceptions -fno-rtti -flto \
+	$(WASI_CXX) --target=wasm32-wasi -std=c++23 -O2 -fno-exceptions -fno-rtti -flto \
 		-mexec-model=reactor -Isrc -DDG4_VERSION_STRING=\"$(DG4_VERSION)\" \
 		-Wl,--gc-sections -Wl,--strip-all $(WASM_SRCS) -o $@
 
