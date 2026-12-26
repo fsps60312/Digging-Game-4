@@ -74,6 +74,12 @@ public:
 	bool HasBlock(const Vec2i& cell) const override;
 	bool IsDrillable(const Vec2i& cell) const override;
 	bool GetBlockSolidBounds(const Vec2i& cell, Vec2d& out_min, Vec2d& out_max) const override;
+	void CollectStaticObstacles(const Vec2d& query_min, const Vec2d& query_max,
+		std::vector<StaticBox2D>& out_boxes) const override;
+	void ClearStaticObstacles() { static_obstacles_.clear(); }
+	void AddStaticObstacle(const Vec2d& min_pt, const Vec2d& max_pt) {
+		static_obstacles_.push_back(StaticBox2D{ min_pt, max_pt });
+	}
 	bool SetBlockDigState(const Vec2i& cell, DigDirection dir, double progress) override;
 	double GetBlockDigProgress(const Vec2i& cell) const override;
 	DigDirection GetBlockDigDirection(const Vec2i& cell) const override;
@@ -105,6 +111,7 @@ private:
 	std::vector<BlockDef> block_defs_;
 	GeneratorFn generator_;
 	mutable std::unordered_map<ChunkCoord, Chunk, ChunkCoordHash> chunks_;
+	std::vector<StaticBox2D> static_obstacles_;
 };
 
 } // namespace dg4

@@ -446,7 +446,8 @@ double TrafficConeSystem::GetMaxSafeDt(double max_dt) const {
 	return std::max(std::min(best, max_dt), 1e-4);
 }
 
-void TrafficConeSystem::Step(double dt, Pod& pod, const ICollisionWorld& terrain) {
+void TrafficConeSystem::Step(double dt, Pod& pod, const ICollisionWorld& terrain,
+	const std::vector<GuardRailSystem::Box3D>& extra_colliders) {
 	if (cones_.empty() || dt <= 0.0) return;
 
 	const PodCollider pod_col = BuildPodCollider(pod);
@@ -545,6 +546,24 @@ void TrafficConeSystem::Step(double dt, Pod& pod, const ICollisionWorld& terrain
 				Vec3d hit_n, hit_cp;
 				double hit_pen = 0.0;
 				if (PointVsAabbPenetration(wp, 0.02, sc.bmin, sc.bmax, hit_n, hit_pen, hit_cp)) {
+					Contact ct;
+					ct.idx_a = static_cast<int>(i);
+					ct.idx_b = -1;
+					ct.point = hit_cp;
+					ct.normal = hit_n;
+					ct.penetration = hit_pen;
+					ct.restitution = kConeRestitutionWorld;
+					ct.friction = sp.friction;
+					BuildTangentBasis(ct.normal, ct.t1, ct.t2);
+					contacts.push_back(ct);
+				}
+			}
+
+			// L-shaped boundary guardrail 3D AABB colliders
+			for (const GuardRailSystem::Box3D& ec : extra_colliders) {
+				Vec3d hit_n, hit_cp;
+				double hit_pen = 0.0;
+				if (PointVsAabbPenetration(wp, 0.02, ec.min, ec.max, hit_n, hit_pen, hit_cp)) {
 					Contact ct;
 					ct.idx_a = static_cast<int>(i);
 					ct.idx_b = -1;

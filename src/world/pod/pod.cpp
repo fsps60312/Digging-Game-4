@@ -506,6 +506,22 @@ void Pod::ResolveBodyBlockCollisions(const ICollisionWorld& world, WorldEvents& 
 			}
 		}
 
+		// Indestructible non-grid static obstacles (e.g. L-shaped boundary guardrails)
+		std::vector<StaticBox2D> static_boxes;
+		world.CollectStaticObstacles(center - Vec2d(ext), center + Vec2d(ext), static_boxes);
+		for (const StaticBox2D& box : static_boxes) {
+			Contact2D c;
+			if (!IntersectRoundedTopBodyAabb(center, r, theta, box.min, box.max, c, 4u)) {
+				continue;
+			}
+			const double score = c.penetration + (c.is_corner ? 0.0 : 1e-4);
+			if (!found || score > best_score) {
+				found = true;
+				best_score = score;
+				best_contact = c;
+			}
+		}
+
 		if (!found || best_contact.penetration <= 1e-9) {
 			break;
 		}

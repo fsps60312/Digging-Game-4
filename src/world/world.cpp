@@ -35,7 +35,13 @@ World::World(uint64_t rng_seed)
 	  landscape_seed_(sky::CloudSeedFromWorldSeed(rng_seed)),
 	  rng_(rng_seed) {
 	terrain_.SetDefaultDiggingGame2Generator(rng_seed);
-	traffic_cones_.SpawnDefaultBoundaryCones(-4.0 * constants::kBlockHeight);
+	const double ground_y = -4.0 * constants::kBlockHeight;
+	traffic_cones_.SpawnDefaultBoundaryCones(ground_y);
+	guard_rails_.SpawnDefaultBoundaryGuardRails(ground_y);
+	terrain_.ClearStaticObstacles();
+	for (const StaticBox2D& box : guard_rails_.BlockingObstacles2D()) {
+		terrain_.AddStaticObstacle(box.min, box.max);
+	}
 }
 
 void World::SetTimeOfDay(double hours) {
@@ -58,6 +64,7 @@ void World::InitRenderResources(RenderScene& scene, const std::string& asset_dir
 	gravels_.RegisterMaterials(scene);
 	fumes_.RegisterMaterials(scene);
 	traffic_cones_.RegisterMaterials(scene);
+	guard_rails_.RegisterMaterials(scene);
 
 	// Load all 5 Digging Game 2 surface stations onto their exact Ground foundations:
 	//   gx=-30: GasStation, gx=-15: OreProcessingZone, gx=0: MaintenancePlant,
@@ -187,7 +194,13 @@ void World::ResetSimulation(uint64_t rng_seed) {
 	far_landscape_.SetSeed(rng_seed);
 	gravels_.Clear();
 	fumes_.Clear();
-	traffic_cones_.SpawnDefaultBoundaryCones(-4.0 * constants::kBlockHeight);
+	const double ground_y = -4.0 * constants::kBlockHeight;
+	traffic_cones_.SpawnDefaultBoundaryCones(ground_y);
+	guard_rails_.SpawnDefaultBoundaryGuardRails(ground_y);
+	terrain_.ClearStaticObstacles();
+	for (const StaticBox2D& box : guard_rails_.BlockingObstacles2D()) {
+		terrain_.AddStaticObstacle(box.min, box.max);
+	}
 	chimney_fume_accum_ = 0.0;
 	has_camera_pos_ = false;
 	step_events_.Clear();
@@ -233,7 +246,7 @@ StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, 
 		pod_.UpdatePosition(dt, input, terrain_, step_events_, rng_);
 		gravels_.UpdatePosition(dt, cull_bounds);
 		fumes_.UpdatePosition(dt);
-		traffic_cones_.Step(dt, pod_, terrain_);
+		traffic_cones_.Step(dt, pod_, terrain_, guard_rails_.Colliders3D());
 
 		// Consume emitted events to spawn genuine 3D particles & forward events to callers
 		for (const auto& ev : step_events_.gravel_spawns) {
@@ -359,6 +372,7 @@ void World::ExtractRenderScene(RenderScene& scene, const CameraState& camera, in
 		}
 	}
 	pod_.EmitTriangles(tris);
+	guard_rails_.EmitTriangles(tris, visible);
 	traffic_cones_.EmitTriangles(tris, visible);
 	gravels_.EmitTriangles(tris);
 	fumes_.EmitTriangles(tris);

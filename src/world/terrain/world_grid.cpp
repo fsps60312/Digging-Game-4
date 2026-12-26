@@ -185,6 +185,17 @@ bool WorldGrid::GetBlockSolidBounds(const Vec2i& cell, Vec2d& out_min, Vec2d& ou
 	return out_min.x < out_max.x && out_min.y < out_max.y;
 }
 
+void WorldGrid::CollectStaticObstacles(const Vec2d& query_min, const Vec2d& query_max,
+	std::vector<StaticBox2D>& out_boxes) const {
+	for (const StaticBox2D& box : static_obstacles_) {
+		if (box.max.x < query_min.x || box.min.x > query_max.x ||
+		    box.max.y < query_min.y || box.min.y > query_max.y) {
+			continue;
+		}
+		out_boxes.push_back(box);
+	}
+}
+
 bool WorldGrid::IsCollidable(const Vec3d& world_pos) const {
 	const Vec2i cell = WorldToCell(world_pos);
 	const BlockCell* c = GetCell(cell);

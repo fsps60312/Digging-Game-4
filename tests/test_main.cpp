@@ -19,6 +19,7 @@ int main() {
 	TestPerformanceRegressionBudgets();
 	TestDemoRecorderAndAgent();
 	TestTrafficCones3DPhysics();
+	TestGuardRailsLShapeAndFlightPass();
 
 	if (FailureCount() == 0) {
 		std::cout << "\nALL HEADLESS TESTS PASSED!\n";

@@ -164,24 +164,29 @@ void PodTrack::ResolveGearCollisions(Gear& g, const PodPoseRef& pose, const ICol
 	bool had_contact = false;
 	g.last_contact_normal = Vec3d(0.0);
 
-	auto apply_contact = [&](const Vec2i& cell, const Contact2D& c) {
+	auto apply_contact = [&](const Vec2i& cell, const Contact2D& c, bool record_cell) {
 		Vec2d n = c.normal;
 
 		// Internal-edge guard for corner contacts shared with an adjacent solid block
 		if (c.is_corner) {
-			Vec2d nb_min, nb_max;
-			if (n.x < -1e-6 && world.GetBlockSolidBounds(Vec2i(cell.x - 1, cell.y), nb_min, nb_max) &&
-			    c.point.y >= nb_min.y - 1e-6 && c.point.y <= nb_max.y + 1e-6) {
-				n.x = 0.0;
-			} else if (n.x > 1e-6 && world.GetBlockSolidBounds(Vec2i(cell.x + 1, cell.y), nb_min, nb_max) &&
-			           c.point.y >= nb_min.y - 1e-6 && c.point.y <= nb_max.y + 1e-6) {
-				n.x = 0.0;
-			}
-			if (n.y < -1e-6 && world.GetBlockSolidBounds(Vec2i(cell.x, cell.y - 1), nb_min, nb_max) &&
-			    c.point.x >= nb_min.x - 1e-6 && c.point.x <= nb_max.x + 1e-6) {
-				n.y = 0.0;
-			} else if (n.y > 1e-6 && world.GetBlockSolidBounds(Vec2i(cell.x, cell.y + 1), nb_min, nb_max) &&
-			           c.point.x >= nb_min.x - 1e-6 && c.point.x <= nb_max.x + 1e-6) {
+			if (record_cell) {
+				Vec2d nb_min, nb_max;
+				if (n.x < -1e-6 && world.GetBlockSolidBounds(Vec2i(cell.x - 1, cell.y), nb_min, nb_max) &&
+				    c.point.y >= nb_min.y - 1e-6 && c.point.y <= nb_max.y + 1e-6) {
+					n.x = 0.0;
+				} else if (n.x > 1e-6 && world.GetBlockSolidBounds(Vec2i(cell.x + 1, cell.y), nb_min, nb_max) &&
+				           c.point.y >= nb_min.y - 1e-6 && c.point.y <= nb_max.y + 1e-6) {
+					n.x = 0.0;
+				}
+				if (n.y < -1e-6 && world.GetBlockSolidBounds(Vec2i(cell.x, cell.y - 1), nb_min, nb_max) &&
+				    c.point.x >= nb_min.x - 1e-6 && c.point.x <= nb_max.x + 1e-6) {
+					n.y = 0.0;
+				} else if (n.y > 1e-6 && world.GetBlockSolidBounds(Vec2i(cell.x, cell.y + 1), nb_min, nb_max) &&
+				           c.point.x >= nb_min.x - 1e-6 && c.point.x <= nb_max.x + 1e-6) {
+					n.y = 0.0;
+				}
+			} else if (n.y < -1e-6) {
+				// Suppress downward normal on static ground-seated obstacles
 				n.y = 0.0;
 			}
 			const double nlen = std::sqrt(n.x * n.x + n.y * n.y);
@@ -190,11 +195,13 @@ void PodTrack::ResolveGearCollisions(Gear& g, const PodPoseRef& pose, const ICol
 		}
 
 		// Record strongest horizontal contact for front-gear horizontal digging detection
-		const double abs_nx = std::abs(n.x);
-		if (!had_contact || abs_nx > best_front_nx) {
-			g.collided_cell = cell;
-			best_front_nx = abs_nx;
-			had_contact = true;
+		if (record_cell) {
+			const double abs_nx = std::abs(n.x);
+			if (!had_contact || abs_nx > best_front_nx) {
+				g.collided_cell = cell;
+				best_front_nx = abs_nx;
+				had_contact = true;
+			}
 		}
 
 		// Project circle cleanly out to exact perimeter touch
@@ -229,6 +236,12 @@ void PodTrack::ResolveGearCollisions(Gear& g, const PodPoseRef& pose, const ICol
 		}
 	};
 
+	std::vector<StaticBox2D> static_boxes;
+	world.CollectStaticObstacles(
+		Vec2d(g.rb.position.x - g.radius, g.rb.position.y - g.radius),
+		Vec2d(g.rb.position.x + g.radius, g.rb.position.y + g.radius),
+		static_boxes);
+
 	// Pass 1: Resolve flat face contacts first so flat tiled floors never snag on internal seams
 	for (int32_t cy = cell_min.y; cy <= cell_max.y; ++cy) {
 		for (int32_t cx = cell_min.x; cx <= cell_max.x; ++cx) {
@@ -238,8 +251,15 @@ void PodTrack::ResolveGearCollisions(Gear& g, const PodPoseRef& pose, const ICol
 			Contact2D contact;
 			if (IntersectCircleAabb(Vec2d(g.rb.position.x, g.rb.position.y), g.radius, bmin, bmax, contact) &&
 			    !contact.is_corner) {
-				apply_contact(cell, contact);
+				apply_contact(cell, contact, true);
 			}
+		}
+	}
+	for (const StaticBox2D& box : static_boxes) {
+		Contact2D contact;
+		if (IntersectCircleAabb(Vec2d(g.rb.position.x, g.rb.position.y), g.radius, box.min, box.max, contact) &&
+		    !contact.is_corner) {
+			apply_contact(Vec2i(0, 0), contact, false);
 		}
 	}
 
@@ -252,8 +272,15 @@ void PodTrack::ResolveGearCollisions(Gear& g, const PodPoseRef& pose, const ICol
 			Contact2D contact;
 			if (IntersectCircleAabb(Vec2d(g.rb.position.x, g.rb.position.y), g.radius, bmin, bmax, contact) &&
 			    contact.is_corner) {
-				apply_contact(cell, contact);
+				apply_contact(cell, contact, true);
 			}
+		}
+	}
+	for (const StaticBox2D& box : static_boxes) {
+		Contact2D contact;
+		if (IntersectCircleAabb(Vec2d(g.rb.position.x, g.rb.position.y), g.radius, box.min, box.max, contact) &&
+		    contact.is_corner) {
+			apply_contact(Vec2i(0, 0), contact, false);
 		}
 	}
 }

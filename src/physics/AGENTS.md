@@ -13,7 +13,7 @@ Part of `dg4_sim` (zero OpenGL, zero OS input, zero rendering dependencies).
 - `collision2d.{hpp,cpp}`: Exact analytical full-perimeter 2D intersection solvers:
   - `IntersectCircleAabb()`: Closest-point-on-AABB test across the full 360° circle perimeter (faces and diagonal corners).
   - `IntersectObbAabb()`: 4-axis SAT + incident edge clipping across the full oriented-rectangle perimeter (vertex-vs-face, edge-vs-edge, and block-corner-vs-OBB-edge-interior), with `blocked_face_mask` internal-edge suppression.
-- `collision_world.hpp`: Abstract `ICollisionWorld` spatial query & digging contract (`IsCollidable`, `WorldToCell`, `CellCenter`, `HasBlock`, `GetBlockSolidBounds`, `SetBlockDigState`, `DestroyBlock`).
+- `collision_world.hpp`: Abstract `ICollisionWorld` spatial query & digging contract (`IsCollidable`, `WorldToCell`, `CellCenter`, `HasBlock`, `GetBlockSolidBounds`, `CollectStaticObstacles` for indestructible non-grid `StaticBox2D` props like boundary guardrails, `SetBlockDigState`, `DestroyBlock`).
 
 ## Numerical Stability Invariants
 

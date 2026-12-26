@@ -5,6 +5,7 @@
 #include "render/render_scene.hpp"
 #include "world/particles/particle_systems.hpp"
 #include "world/pod/pod.hpp"
+#include "world/props/guard_rail_system.hpp"
 #include "world/props/static_prop.hpp"
 #include "world/props/traffic_cone_system.hpp"
 #include "world/terrain/far_landscape_mesh.hpp"
@@ -35,7 +36,13 @@ public:
 	void ResetSimulation(uint64_t rng_seed = 0x20261223CAFEBABEULL);
 	// Updates the terrain/sky generation seed in-place without resetting pod pose or active particles.
 	void SetWorldSeed(uint64_t rng_seed);
-	void ClearProps() { props_.clear(); chimney_emitters_.clear(); traffic_cones_.Clear(); }
+	void ClearProps() {
+		props_.clear();
+		chimney_emitters_.clear();
+		traffic_cones_.Clear();
+		guard_rails_.Clear();
+		terrain_.ClearStaticObstacles();
+	}
 
 	// Advances physics using CSRT's 4-phase adaptive substep loop.
 	StepStats Advance(double frame_dt_seconds, const PodControlInput& input, const XYBounds& cull_bounds);
@@ -53,6 +60,8 @@ public:
 	const FumeSystem& Fumes() const { return fumes_; }
 	TrafficConeSystem& TrafficCones() { return traffic_cones_; }
 	const TrafficConeSystem& TrafficCones() const { return traffic_cones_; }
+	GuardRailSystem& GuardRails() { return guard_rails_; }
+	const GuardRailSystem& GuardRails() const { return guard_rails_; }
 
 	const WorldEvents& LastFrameEvents() const { return last_frame_events_; }
 	Rng& Random() { return rng_; }
@@ -82,6 +91,7 @@ private:
 	GravelSystem gravels_;
 	FumeSystem fumes_;
 	TrafficConeSystem traffic_cones_;
+	GuardRailSystem guard_rails_;
 	std::vector<StaticProp> props_;
 	std::vector<Vec3d> chimney_emitters_;
 	double chimney_fume_accum_ = 0.0;

@@ -30,6 +30,7 @@ SIM_SRCS := \
 	src/world/terrain/world_grid.cpp \
 	src/world/terrain/far_landscape_mesh.cpp \
 	src/world/particles/particle_systems.cpp \
+	src/world/props/guard_rail_system.cpp \
 	src/world/props/traffic_cone_system.cpp \
 	src/world/pod/pod_propeller.cpp \
 	src/world/pod/pod_drill.cpp \
@@ -102,6 +103,7 @@ TEST_SRCS := \
 	tests/test_perf_budget.cpp \
 	tests/test_demo_recorder.cpp \
 	tests/test_traffic_cones.cpp \
+	tests/test_guard_rails.cpp \
 	tests/test_main.cpp
 
 CORE_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(CORE_SRCS))

@@ -5,6 +5,7 @@
 #include "physics/collision_world.hpp"
 #include "physics/rigid_body_3d.hpp"
 #include "render/render_scene.hpp"
+#include "world/props/guard_rail_system.hpp"
 #include "world/terrain/world_grid.hpp"
 
 #include <cstdint>
@@ -53,7 +54,8 @@ public:
 	double GetMaxSafeDt(double max_dt) const;
 
 	// Advances all 3D traffic cones for one synchronized substep.
-	void Step(double dt, Pod& pod, const ICollisionWorld& terrain);
+	void Step(double dt, Pod& pod, const ICollisionWorld& terrain,
+		const std::vector<GuardRailSystem::Box3D>& extra_colliders = {});
 
 	void EmitTriangles(std::vector<Triangle>& dst, const XYBounds& visible) const;
 

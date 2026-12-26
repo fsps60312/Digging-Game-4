@@ -34,6 +34,7 @@ void TestAllPhysicsScenarios();
 void TestPerformanceRegressionBudgets();
 void TestDemoRecorderAndAgent();
 void TestTrafficCones3DPhysics();
+void TestGuardRailsLShapeAndFlightPass();
 
 } // namespace dg4_test
 
