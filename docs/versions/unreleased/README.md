@@ -1,10 +1,10 @@
 # Unreleased Changes
 
-Upcoming work planned for the next release after `v0.7.0`.
+Upcoming work planned for the next release after `v0.9.1`.
 
 - [`CHANGELOG.md`](CHANGELOG.md): Running changelog notes awaiting promotion to the next SemVer 2.0.0 release folder.
 
 ## Planned Focus
 
-- Native arbitrary-X, non-repeating seed-driven 3D background terrain (no wrapping/tiling) streamed through a bounded LRU chunk cache with fresh random startup seeds (`--seed` / `?seed=` overrideable for future save files).
-- Bilinear sampling or higher-resolution close-range meadow biome textures to smooth faint nearest-neighbor texels.
+- Cap fullscreen internal resolution / pixel budget in the web preview (`dpr <= 1.0` or ~1.0–1.2M px cap) to avoid `1920x1280` GPU overload on HiDPI displays.
+- Two-level / cached static BVH separating static far-terrain, stations, grid, and guardrails from dynamic pod, particles, and traffic cones to push per-frame CPU BVH rebuild well below `3 ms`.
