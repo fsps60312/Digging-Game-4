@@ -2,12 +2,31 @@
 
 #include "core/constants.hpp"
 #include "core/log.hpp"
+#include "world/terrain/world_generator.hpp"
 
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
 
 namespace dg4 {
+
+namespace {
+
+inline double StationCenterX(int32_t gx) {
+	return (static_cast<double>(gx) + 0.5) * constants::kBlockWidth;
+}
+
+inline Mat4d DangerSignLeftTransform(double ground_y) {
+	return Translate(Vec3d(StationCenterX(DiggingGame2WorldGenerator::kWorldMinX - 1), ground_y, -5.0)) *
+		Rotate(Vec3d(0.0, 1.0, 0.0), 10.0 * constants::kDegToRad);
+}
+
+inline Mat4d DangerSignRightTransform(double ground_y) {
+	return Translate(Vec3d(StationCenterX(DiggingGame2WorldGenerator::kWorldMaxX + 1), ground_y, -5.0)) *
+		Rotate(Vec3d(0.0, 1.0, 0.0), -10.0 * constants::kDegToRad);
+}
+
+} // namespace
 
 World::World(uint64_t rng_seed)
 	: terrain_(Vec3d(0.0, 0.0, -constants::kBlockDepth * 0.5)),
@@ -87,6 +106,12 @@ void World::InitRenderResources(RenderScene& scene, const std::string& asset_dir
 		// 5. Grocery Store (gx = +30, x = +183.0)
 		load_station("GroceryStore", "models/grocery_store/GroceryStore.obj",
 			Translate(Vec3d(station_x(30), ground_y, -10.5)), true);
+
+		// 6. Boundary Danger Signs at both ends of the main map (gx = -51 / x = -303.0, gx = +50 / x = +303.0)
+		load_station("DangerSign", "models/danger_sign/DangerSign.obj",
+			DangerSignLeftTransform(ground_y), true);
+		load_station("DangerSign", "models/danger_sign/DangerSign.obj",
+			DangerSignRightTransform(ground_y), true);
 	}
 
 	// Build genuine 3D triangle mesh for rear meadow shelf, arbitrary-X terrain & recessed soil wall.
@@ -123,6 +148,18 @@ bool World::LoadStationFromMemory(int station_index, std::string_view obj_text, 
 		label = "GroceryStore";
 		xform = Translate(Vec3d(station_x(30), ground_y, -10.5));
 		break;
+	case 5: {
+		StaticProp left_sign;
+		StaticProp right_sign;
+		std::string err;
+		if (!left_sign.LoadFromMemory("DangerSign", obj_text, mtl_text, DangerSignLeftTransform(ground_y), 0, &scene, true, &err) ||
+		    !right_sign.LoadFromMemory("DangerSign", obj_text, mtl_text, DangerSignRightTransform(ground_y), 0, &scene, true, &err)) {
+			return false;
+		}
+		props_.push_back(std::move(left_sign));
+		props_.push_back(std::move(right_sign));
+		return true;
+	}
 	default:
 		return false;
 	}

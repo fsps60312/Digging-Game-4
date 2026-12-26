@@ -11,3 +11,4 @@ description: Static 3D OBJ prop wrappers in src/world/props/.
   - `gx =   0`: `MaintenancePlant.obj`
   - `gx = +15`: `UpgradePlant.obj`
   - `gx = +30`: `GroceryStore.obj`
+- Also hosts twin boundary `DangerSign.obj` props at both ends of the main map (`gx = -51` / `x = -303.0` and `gx = +50` / `x = +303.0`, `z = -5.0`, rotated `±10°` around Y).

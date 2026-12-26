@@ -106,7 +106,8 @@ function checkWebSkyBudgets(label, srcText, startTok, endTok, oceanSig, noiseTok
     ["OreProcessingZone", "assets/models/ore_processing_zone/OreProcessingZone.obj", "assets/models/ore_processing_zone/OreProcessingZone.mtl"],
     ["MaintenancePlant", "assets/models/maintenance_plant/MaintenancePlant.obj", "assets/models/maintenance_plant/MaintenancePlant.mtl"],
     ["UpgradePlant", "assets/models/upgrade_plant/UpgradePlant.obj", "assets/models/upgrade_plant/UpgradePlant.mtl"],
-    ["GroceryStore", "assets/models/grocery_store/GroceryStore.obj", "assets/models/grocery_store/GroceryStore.mtl"]
+    ["GroceryStore", "assets/models/grocery_store/GroceryStore.obj", "assets/models/grocery_store/GroceryStore.mtl"],
+    ["DangerSign", "assets/models/danger_sign/DangerSign.obj", "assets/models/danger_sign/DangerSign.mtl"]
   ];
   for (const [name, obj, mtl] of stationPaths) {
     assert.ok(fs.existsSync(path.join(rootDir, obj)), "Missing OBJ for " + name);
@@ -138,8 +139,8 @@ function checkWebSkyBudgets(label, srcText, startTok, endTok, oceanSig, noiseTok
     const mtlTxt = fs.readFileSync(path.join(rootDir, stationPaths[i][2]), "utf8");
     assert.strictEqual(world.loadStationText(i, objTxt, mtlTxt), true, "Station load failed: " + stationPaths[i][0]);
   }
-  assert.strictEqual(world.stationsLoaded, 5, "All 5 stations must load into WASM");
-  console.log("[PASS] WASM World initialized & loaded all 5 OBJ/MTL stations (init=" + initMs + " ms)");
+  assert.strictEqual(world.stationsLoaded, 6, "All 5 stations + DangerSign must load into WASM");
+  console.log("[PASS] WASM World initialized & loaded all 5 OBJ/MTL stations + DangerSign (init=" + initMs + " ms)");
 
   // 5a. Procedural Pod liveries (0..2) from native C++
   const liverySamples = [];

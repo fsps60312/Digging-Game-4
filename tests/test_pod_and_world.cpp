@@ -226,6 +226,34 @@ void TestPhysicsLandingFlightDiggingAnd3DParticles() {
 	          << " | propeller omega=" << world.PlayerPod().PropellerOmega()
 	          << " | scene tris=" << scene.Triangles().size()
 	          << " | translucent 3D fume tris=" << translucent_fume_tris << "\n";
+
+	// Verify boundary Danger Signs at both ends of the main map (gx = -51 / x = -303, gx = +50 / x = +303)
+	{
+		const int32_t red_id = scene.FindMaterial("prop_DangerSign_sign_red");
+		const int32_t yellow_id = scene.FindMaterial("prop_DangerSign_sign_yellow");
+		EXPECT_TRUE(red_id >= 0);
+		EXPECT_TRUE(yellow_id >= 0);
+
+		auto count_sign_tris = [&](double cam_x, double cam_y, double cam_z, int& out_red, int& out_yellow) {
+			CameraState c;
+			c.position = Vec3d(cam_x, cam_y, cam_z);
+			world.ExtractRenderScene(scene, c, 1280, 720);
+			out_red = 0;
+			out_yellow = 0;
+			for (const Triangle& t : scene.Triangles()) {
+				if (t.material_id == red_id) ++out_red;
+				if (t.material_id == yellow_id) ++out_yellow;
+			}
+		};
+
+		int red_n = 0, yellow_n = 0;
+		count_sign_tris(-303.0, -16.0, 34.0, red_n, yellow_n);
+		EXPECT_TRUE(red_n > 0 && yellow_n > 0);
+		count_sign_tris(303.0, -16.0, 34.0, red_n, yellow_n);
+		EXPECT_TRUE(red_n > 0 && yellow_n > 0);
+		count_sign_tris(3.0, -16.0, 34.0, red_n, yellow_n);
+		EXPECT_TRUE(red_n == 0 && yellow_n == 0);
+	}
 }
 
 } // namespace dg4_test

@@ -16,7 +16,8 @@ const DG4_STATION_SPECS = [
   { obj: "models/ore_processing_zone/OreProcessingZone.obj",mtl: "models/ore_processing_zone/OreProcessingZone.mtl" },
   { obj: "models/maintenance_plant/MaintenancePlant.obj",   mtl: "models/maintenance_plant/MaintenancePlant.mtl" },
   { obj: "models/upgrade_plant/UpgradePlant.obj",           mtl: "models/upgrade_plant/UpgradePlant.mtl" },
-  { obj: "models/grocery_store/GroceryStore.obj",           mtl: "models/grocery_store/GroceryStore.mtl" }
+  { obj: "models/grocery_store/GroceryStore.obj",           mtl: "models/grocery_store/GroceryStore.mtl" },
+  { obj: "models/danger_sign/DangerSign.obj",               mtl: "models/danger_sign/DangerSign.mtl" }
 ];
 
 function decodeBase64(b64) {

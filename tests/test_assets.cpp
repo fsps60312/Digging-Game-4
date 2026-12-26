@@ -68,6 +68,7 @@ void TestPngAndObjLoaders() {
 		{ "assets/models/maintenance_plant/MaintenancePlant.obj",    1500, 10, 500 },
 		{ "assets/models/upgrade_plant/UpgradePlant.obj",            1000, 15, 200 },
 		{ "assets/models/grocery_store/GroceryStore.obj",            1500, 18, 100 },
+		{ "assets/models/danger_sign/DangerSign.obj",                1000, 10, 500 },
 	};
 	for (const StationSpec& st : stations) {
 		ObjMesh mesh;
