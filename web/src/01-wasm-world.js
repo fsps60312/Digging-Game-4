@@ -17,6 +17,7 @@ class Dg4Logger {
       if (this.ringEntries.length >= Math.max(1, this.maxEntries - this.pinnedBoot)) { this.ringEntries.shift(); this.droppedCount++; }
       this.ringEntries.push(line);
     }
+    if(this.onChange)this.onChange();
     return line;
   }
   debug(t, m) { return this.log("DEBUG", t, m); }
@@ -25,7 +26,7 @@ class Dg4Logger {
   error(t, m) { return this.log("ERROR", t, m); }
   fatal(t, m) { return this.log("FATAL", t, m); }
   count() { return this.bootEntries.length + this.ringEntries.length; }
-  clear() { this.bootEntries.length = 0; this.ringEntries.length = 0; this.droppedCount = 0; }
+  clear(){this.bootEntries.length=0;this.ringEntries.length=0;this.droppedCount=0;if(this.onChange)this.onChange();}
   exportText(snap) {
     const out = [`=== Digging Game 4 Web Log (v${typeof DG4_VERSION !== "undefined" ? DG4_VERSION : "dev"}) ===`,
       `Exported: ${new Date().toISOString()}`, `Entries: ${this.count()} (bootPinned=${this.bootEntries.length}, dropped=${this.droppedCount})`];

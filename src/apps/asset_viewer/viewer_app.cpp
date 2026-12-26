@@ -376,27 +376,29 @@ int RunAssetViewerGui(const ViewerConfig& cfg, std::vector<AssetEntry>& entries)
 		++frame_count;
 		const double report_dt = std::chrono::duration<double>(now - last_report).count();
 		if (report_dt >= 0.5) {
-			char title[256];
+			char title[288];
 			if (active.kind == AssetKind::WorldScenario) {
 				const std::string t_str = FormatTimeHours(world_session.TimeOfDay());
 				char seed_short[16];
 				std::snprintf(seed_short, sizeof(seed_short), "%08X",
 					static_cast<unsigned>(world_session.WorldSeed() & 0xFFFFFFFFULL));
 				std::snprintf(title, sizeof(title),
-					"DG4 v%s [#%d/%zu Scenario: %s] %.1f FPS | %d tris | %d BVH4 | T=%s %s | Sun:%s Ev:%s | Seed:%s | ?=Help",
+					"DG4 v%s [#%d/%zu Scenario: %s] %.1f FPS | %dx%d | %d tris | %d BVH4 | T=%s %s | Sun:%s Ev:%s | Seed:%s | ?=Help",
 					EngineVersionString().data(),
 					active.id, total, active.name.c_str(),
-					frame_count / report_dt, rstats.triangle_count, rstats.bvh4_node_count,
+					frame_count / report_dt, window.Width(), window.Height(),
+					rstats.triangle_count, rstats.bvh4_node_count,
 					t_str.c_str(), world_session.IsLivePlay() ? "PLAY" : "HOLD",
 					SunExprName(world_session.SunExpression()),
 					SkyEventName(world_session.CurrentSkyEvent()),
 					seed_short);
 			} else {
 				std::snprintf(title, sizeof(title),
-					"DG4 v%s [#%d/%zu %s: %s] %.1f FPS | %d tris | %d BVH4 | Light:%s %s | %s | ?=Help",
+					"DG4 v%s [#%d/%zu %s: %s] %.1f FPS | %dx%d | %d tris | %d BVH4 | Light:%s %s | %s | ?=Help",
 					EngineVersionString().data(),
 					active.id, total, active.category.c_str(), active.name.c_str(),
-					frame_count / report_dt, rstats.triangle_count, rstats.bvh4_node_count,
+					frame_count / report_dt, window.Width(), window.Height(),
+					rstats.triangle_count, rstats.bvh4_node_count,
 					kLightNames[opts.light_preset], auto_turntable ? "SPIN" : "HOLD",
 					(active.kind == AssetKind::Pod) ? PodLiveryName(studio.CurrentPodLivery()) : "F8=Livery");
 			}

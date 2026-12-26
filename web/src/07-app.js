@@ -68,18 +68,24 @@ async function bootDiggingGame4(defaultAssetBases) {
   });
   const exportLogText = () => dg4Log.exportText(getSnapshot());
   window.DG4_EXPORT_LOG = exportLogText;
-  const refreshLogView = () => {
-    if (!logView || !logMeta) return;
-    logView.value = exportLogText();
-    logMeta.textContent = `${dg4Log.count()} entries (dropped=${dg4Log.droppedCount})`;
-    logView.scrollTop = logView.scrollHeight;
+  let logTimer=0;
+  const refreshLogView=(force=false)=>{
+    if(!logView||!logMeta)return;
+    const prev=logView.scrollTop,atBot=force||(logView.scrollHeight-prev-logView.clientHeight<=24);
+    logView.value=exportLogText();
+    logMeta.textContent=`${dg4Log.count()} entries (dropped=${dg4Log.droppedCount})`;
+    logView.scrollTop=atBot?logView.scrollHeight:prev;
   };
-  const showLog = () => { if (logPanel) { logPanel.style.display = "block"; logBtn?.classList.add("dg4-on"); refreshLogView(); } };
-  logBtn?.addEventListener("click", () => {
-    const show = logPanel.style.display !== "block";
-    logPanel.style.display = show ? "block" : "none";
-    logBtn.classList.toggle("dg4-on", show);
-    if (show) refreshLogView();
+  dg4Log.onChange=()=>{
+    if(!logPanel||logPanel.style.display!=="block"||logTimer)return;
+    logTimer=setTimeout(()=>{logTimer=0;refreshLogView(false);},100);
+  };
+  const showLog=()=>{if(logPanel){logPanel.style.display="block";logBtn?.classList.add("dg4-on");refreshLogView(true);}};
+  logBtn?.addEventListener("click",()=>{
+    const show=logPanel.style.display!=="block";
+    logPanel.style.display=show?"block":"none";
+    logBtn.classList.toggle("dg4-on",show);
+    if(show)refreshLogView(true);
   });
   logDlBtn?.addEventListener("click", () => {
     const d = new Date(), p2 = (v) => String(v).padStart(2, "0");
@@ -96,7 +102,7 @@ async function bootDiggingGame4(defaultAssetBases) {
     logCopyBtn.textContent = copied ? "Copied!" : "Failed";
     setTimeout(() => { logCopyBtn.textContent = "Copy"; }, 1200);
   });
-  logClearBtn?.addEventListener("click", () => { dg4Log.clear(); dg4Log.info("LOG", "Cleared by user"); refreshLogView(); });
+  logClearBtn?.addEventListener("click",()=>{dg4Log.clear();dg4Log.info("LOG","Cleared by user");refreshLogView(true);});
   window.addEventListener("error", (ev) => {
     dg4Log.fatal("CRASH", `window.error: ${ev.message} (${ev.filename}:${ev.lineno}:${ev.colno})${ev.error?.stack ? " | " + ev.error.stack : ""}`);
     if (logPanel?.style.display === "block") refreshLogView();

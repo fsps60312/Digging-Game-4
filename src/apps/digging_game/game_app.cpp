@@ -214,11 +214,11 @@ int GameApp::Run(const AppConfig& config) {
 			const int tod_mins = static_cast<int>(world_.TimeOfDay() * 60.0) % (24 * 60);
 			const int tod_h = tod_mins / 60;
 			const int tod_m = tod_mins % 60;
-			char title_buf[224];
+			char title_buf[256];
 			std::snprintf(title_buf, sizeof(title_buf),
-				"Digging Game 4 v%s | %.2f ms (%.1f FPS) | %02d:%02d%s | %d tris | %d BVH4 | ?=Help",
+				"Digging Game 4 v%s | %.2f ms (%.1f FPS) | %dx%d | %02d:%02d%s | %d tris | %d BVH4 | ?=Help",
 				EngineVersionString().data(),
-				ms, frame_count / report_dt, tod_h, tod_m,
+				ms, frame_count / report_dt, window_.Width(), window_.Height(), tod_h, tod_m,
 				world_.IsDayCyclePaused() ? " [PAUSED]" : "",
 				rstats.triangle_count, rstats.bvh4_node_count);
 			window_.SetTitle(title_buf);

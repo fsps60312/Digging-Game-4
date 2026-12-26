@@ -272,14 +272,15 @@ int RunPhysicsVisualizerGui(const VisualizerConfig& cfg, const std::vector<size_
 			const auto& sc = runner.ActiveScenario();
 			const char* status_str = manual_mode ? "MANUAL"
 				: (evaluated ? (eval_passed ? "PASS" : "FAIL") : "RUN");
-			char title[256];
+			char title[288];
 			std::snprintf(title, sizeof(title),
-				"DG4 v%s [#%d/%zu %s: %s] %s | t=%.2fs/%.1fs | %.2fx %s | %.1f FPS | %d tris | %d sub | %s %s | ?=Help",
+				"DG4 v%s [#%d/%zu %s: %s] %s | t=%.2fs/%.1fs | %.2fx %s | %.1f FPS | %dx%d | %d tris | %d sub | %s %s | ?=Help",
 				EngineVersionString().data(),
 				sc.id, total, sc.category.c_str(), sc.name.c_str(), status_str,
 				runner.Metrics().elapsed, sc.default_duration,
 				kTimeScales[scale_idx], paused ? "PAUSED" : "",
-				frame_count / report_dt, rstats.triangle_count, step_stats.substeps,
+				frame_count / report_dt, window.Width(), window.Height(),
+				rstats.triangle_count, step_stats.substeps,
 				debug_overlay ? "DBG:ON" : "DBG:OFF",
 				orbit_mode ? "ORBIT" : "FOLLOW");
 			window.SetTitle(title);

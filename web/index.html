@@ -163,6 +163,7 @@ class Dg4Logger {
       if (this.ringEntries.length >= Math.max(1, this.maxEntries - this.pinnedBoot)) { this.ringEntries.shift(); this.droppedCount++; }
       this.ringEntries.push(line);
     }
+    if(this.onChange)this.onChange();
     return line;
   }
   debug(t, m) { return this.log("DEBUG", t, m); }
@@ -171,7 +172,7 @@ class Dg4Logger {
   error(t, m) { return this.log("ERROR", t, m); }
   fatal(t, m) { return this.log("FATAL", t, m); }
   count() { return this.bootEntries.length + this.ringEntries.length; }
-  clear() { this.bootEntries.length = 0; this.ringEntries.length = 0; this.droppedCount = 0; }
+  clear(){this.bootEntries.length=0;this.ringEntries.length=0;this.droppedCount=0;if(this.onChange)this.onChange();}
   exportText(snap) {
     const out = [`=== Digging Game 4 Web Log (v${typeof DG4_VERSION !== "undefined" ? DG4_VERSION : "dev"}) ===`,
       `Exported: ${new Date().toISOString()}`, `Entries: ${this.count()} (bootPinned=${this.bootEntries.length}, dropped=${this.droppedCount})`];
@@ -1819,18 +1820,24 @@ async function bootDiggingGame4(defaultAssetBases) {
   });
   const exportLogText = () => dg4Log.exportText(getSnapshot());
   window.DG4_EXPORT_LOG = exportLogText;
-  const refreshLogView = () => {
-    if (!logView || !logMeta) return;
-    logView.value = exportLogText();
-    logMeta.textContent = `${dg4Log.count()} entries (dropped=${dg4Log.droppedCount})`;
-    logView.scrollTop = logView.scrollHeight;
+  let logTimer=0;
+  const refreshLogView=(force=false)=>{
+    if(!logView||!logMeta)return;
+    const prev=logView.scrollTop,atBot=force||(logView.scrollHeight-prev-logView.clientHeight<=24);
+    logView.value=exportLogText();
+    logMeta.textContent=`${dg4Log.count()} entries (dropped=${dg4Log.droppedCount})`;
+    logView.scrollTop=atBot?logView.scrollHeight:prev;
   };
-  const showLog = () => { if (logPanel) { logPanel.style.display = "block"; logBtn?.classList.add("dg4-on"); refreshLogView(); } };
-  logBtn?.addEventListener("click", () => {
-    const show = logPanel.style.display !== "block";
-    logPanel.style.display = show ? "block" : "none";
-    logBtn.classList.toggle("dg4-on", show);
-    if (show) refreshLogView();
+  dg4Log.onChange=()=>{
+    if(!logPanel||logPanel.style.display!=="block"||logTimer)return;
+    logTimer=setTimeout(()=>{logTimer=0;refreshLogView(false);},100);
+  };
+  const showLog=()=>{if(logPanel){logPanel.style.display="block";logBtn?.classList.add("dg4-on");refreshLogView(true);}};
+  logBtn?.addEventListener("click",()=>{
+    const show=logPanel.style.display!=="block";
+    logPanel.style.display=show?"block":"none";
+    logBtn.classList.toggle("dg4-on",show);
+    if(show)refreshLogView(true);
   });
   logDlBtn?.addEventListener("click", () => {
     const d = new Date(), p2 = (v) => String(v).padStart(2, "0");
@@ -1847,7 +1854,7 @@ async function bootDiggingGame4(defaultAssetBases) {
     logCopyBtn.textContent = copied ? "Copied!" : "Failed";
     setTimeout(() => { logCopyBtn.textContent = "Copy"; }, 1200);
   });
-  logClearBtn?.addEventListener("click", () => { dg4Log.clear(); dg4Log.info("LOG", "Cleared by user"); refreshLogView(); });
+  logClearBtn?.addEventListener("click",()=>{dg4Log.clear();dg4Log.info("LOG","Cleared by user");refreshLogView(true);});
   window.addEventListener("error", (ev) => {
     dg4Log.fatal("CRASH", `window.error: ${ev.message} (${ev.filename}:${ev.lineno}:${ev.colno})${ev.error?.stack ? " | " + ev.error.stack : ""}`);
     if (logPanel?.style.display === "block") refreshLogView();
