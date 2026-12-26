@@ -1,0 +1,195 @@
+{
+  "version": "0.9.1",
+  "date": "2026-12-26",
+  "tag": "v0.9.1",
+  "commitRange": "e16e57b..2eb5eb1",
+  "summary": "In-place `BVHBuilder`, WASM `-O2`, WebGPU SLM short-stack, web log export/auto-scroll, battery-saver pause, `P`/`\\` keys, title resolution",
+  "overview": "A focused performance, diagnostics, and usability patch release for both native and WebAssembly/WebGPU builds. Eliminates per-node heap churn in `BVHBuilder`, compiles WASM with `-O2`, ports the transposed 2 KB workgroup SLM short-stack to WebGPU WGSL (~2.8× faster browser FPS and ~3× faster WASM BVH build on Intel Iris Xe), adds live diagnostic logging/export with auto-update & auto-scroll in the web preview, adds a battery-saver pause toggle, fixes startup `W/A/S/D` focus, splits game/sun pause keys (`P` vs `\\`), and displays live `WxH` resolution in all native window titles.",
+  "highlights": [
+    {
+      "title": "Web diagnostic log capture, export & live auto-scroll",
+      "commits": [
+        "e16e57b",
+        "2eb5eb1"
+      ],
+      "points": [
+        "Added `Dg4Logger` ring buffer with 200 pinned boot entries, native C++ WASM `stdout` log forwarding (`src/core/log.cpp` + WASI `fd_write`/`fd_fdstat_get`), WebGPU/WebGL2 adapter/shader/context diagnostics, `[PERF]`/`[STALL]`/`[CRASH]` telemetry, and Download/Copy/Clear UI (`#dg4-log-btn`, `#dg4-log-panel`).",
+        "Added `Dg4Logger.onChange` coalesced (`100 ms`) live auto-update and auto-scroll while the log panel is open (pauses auto-scroll when scrolled up to inspect earlier lines)."
+      ]
+    },
+    {
+      "title": "Battery-saver pause toggle & startup keyboard focus fix",
+      "commits": [
+        "2a6d4cf"
+      ],
+      "points": [
+        "Added `#dg4-power` pause toggle (`cancelAnimationFrame`, `visibilitychange` auto-suspend, on-demand `renderOnce()`) so paused web previews consume zero CPU/GPU.",
+        "Fixed first-startup `W/A/S/D` unresponsiveness with early `focus`/`blur` listeners, `document.activeElement === stage` tracking, and `focusStage()`."
+      ]
+    },
+    {
+      "title": "Consistent pause keybindings across native and web",
+      "commits": [
+        "9cf5243"
+      ],
+      "points": [
+        "Reserved `P` for pausing/resuming the game and moved sun-cycle pause to `\\` (`Key::Backslash` / `\"Backslash\"`)."
+      ]
+    },
+    {
+      "title": "BVH, WASM & WebGPU ray-tracing optimizations",
+      "commits": [
+        "f5fd6e9"
+      ],
+      "points": [
+        "Refactored `BVHBuilder::Build()` to reuse `ref_stack_` / `scratch_left_` / `scratch_right_` buffers with single-pass 3-axis object binning and in-place Hoare partitioning (eliminates ~8,100 heap allocations/frame).",
+        "Switched `dg4_engine.wasm` compilation from `-Oz` to `-O2`.",
+        "Ported the transposed 2 KB `var<workgroup>` SLM short-stack (`s_stack[4][64]`, `s_stack_aux[4][64]`) into WebGPU WGSL to avoid Intel Gen-12LP register spilling.",
+        "Added per-phase CPU timing (`adv=`, `bvh=`, `sub=`) to web `[PERF]` and `[STALL]` logs."
+      ]
+    },
+    {
+      "title": "Native window title resolution",
+      "commits": [
+        "2eb5eb1"
+      ],
+      "points": [
+        "Displayed live `%dx%d` viewport resolution right after FPS across `digging_game`, `asset_viewer`, and `physics_visualizer` (also automatically included in native `[PERF]` logs)."
+      ]
+    }
+  ],
+  "changes": {
+    "added": [
+      {
+        "text": "Web diagnostic log capture and export UI (`Dg4Logger` ring buffer with 200 pinned boot entries, WASM `stdout` forwarding via `src/core/log.cpp` and WASI `fd_write`/`fd_fdstat_get`, WebGPU/WebGL2 adapter/shader/context diagnostics, `[PERF]`/`[STALL]`/`[CRASH]` telemetry, and Download/Copy/Clear panel `#dg4-log-panel`) (`e16e57b`).",
+        "commits": [
+          "e16e57b"
+        ],
+        "tags": [
+          "webgpu",
+          "wasm",
+          "web",
+          "raytracer",
+          "perf"
+        ]
+      },
+      {
+        "text": "Zero-CPU/GPU battery-saver pause toggle (`#dg4-power`, `cancelAnimationFrame`, `visibilitychange` auto-suspend, on-demand `renderOnce()`) in the web preview (`2a6d4cf`).",
+        "commits": [
+          "2a6d4cf"
+        ],
+        "tags": [
+          "web",
+          "ui"
+        ]
+      },
+      {
+        "text": "Per-phase frame timing (`adv=`, `bvh=`, `sub=`) in web `[PERF]` summaries and `[STALL]` warnings (`f5fd6e9`).",
+        "commits": [
+          "f5fd6e9"
+        ],
+        "tags": [
+          "web",
+          "bvh",
+          "perf"
+        ]
+      },
+      {
+        "text": "Live `%dx%d` viewport resolution display in native window titles for `digging_game`, `asset_viewer`, and `physics_visualizer` (and native `[PERF]` log lines) (`2eb5eb1`).",
+        "commits": [
+          "2eb5eb1"
+        ],
+        "tags": [
+          "physics",
+          "assets",
+          "perf",
+          "ui"
+        ]
+      },
+      {
+        "text": "`Dg4Logger.onChange` hook with `100 ms` coalesced live auto-update and auto-scroll in the web log panel while open (preserving scroll position if scrolled up) (`2eb5eb1`).",
+        "commits": [
+          "2eb5eb1"
+        ],
+        "tags": [
+          "web",
+          "ui"
+        ]
+      }
+    ],
+    "changed": [
+      {
+        "text": "Reserved `P` for pausing/resuming the game and moved sun-cycle pause to `\\` (`Key::Backslash` / `\"Backslash\"`) across native and web (`9cf5243`).",
+        "commits": [
+          "9cf5243"
+        ],
+        "tags": [
+          "web",
+          "sky",
+          "ui"
+        ]
+      }
+    ],
+    "fixed": [
+      {
+        "text": "Fixed first-startup `W/A/S/D` focus bug in the web preview by tracking `document.activeElement === stage`, attaching early `focus`/`blur` listeners, and calling `focusStage()` on load (`2a6d4cf`).",
+        "commits": [
+          "2a6d4cf"
+        ],
+        "tags": [
+          "web",
+          "sky",
+          "physics",
+          "docs"
+        ]
+      }
+    ],
+    "performance": [
+      {
+        "text": "Refactored `BVHBuilder::Build()` to eliminate ~8,100 per-frame heap allocations using reusable `ref_stack_` / `scratch_left_` / `scratch_right_` buffers, incremental `bvh2_nodes_` growth, single-pass 3-axis object binning, and in-place Hoare partitioning (`46.67 ms -> 24.60 ms` native `sbvh=1`, `34.68 ms -> 23.23 ms` native `sbvh=0`) (`f5fd6e9`).",
+        "commits": [
+          "f5fd6e9"
+        ],
+        "tags": [
+          "bvh",
+          "assets",
+          "perf"
+        ]
+      },
+      {
+        "text": "Switched `build/wasm/dg4_engine.wasm` compilation from `-Oz` to `-O2` (combined with in-place BVH: WASM `dg4_build_frame` `51.04 ms -> 32.18 ms` headless / `~51 ms -> 17.0 ms` avg in Edge on Intel Iris Xe; `dg4_init` `635.4 ms -> 291.7 ms`) (`f5fd6e9`).",
+        "commits": [
+          "f5fd6e9"
+        ],
+        "tags": [
+          "wasm",
+          "bvh",
+          "perf"
+        ]
+      },
+      {
+        "text": "Ported the transposed 2 KB `var<workgroup>` SLM short-stack (`s_stack[4][64]`, `s_stack_aux[4][64]`) into WebGPU WGSL (`web/src/06-renderer-webgpu.js`) to eliminate Intel Gen-12LP thread-local register spilling (`f5fd6e9`).",
+        "commits": [
+          "f5fd6e9"
+        ],
+        "tags": [
+          "webgpu",
+          "web"
+        ]
+      },
+      {
+        "text": "Compacted WebGPU uniform packing via `Float32Array.set()` while keeping the JS + `cpp2js.js` maintenance surface under `105 KB` (`f5fd6e9`).",
+        "commits": [
+          "f5fd6e9"
+        ],
+        "tags": [
+          "webgpu",
+          "world",
+          "tooling"
+        ]
+      }
+    ]
+  },
+  "galleryNote": "perf & UX patch",
+  "gallery": null
+}

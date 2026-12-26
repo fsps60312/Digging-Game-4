@@ -1,0 +1,252 @@
+{
+  "version": "0.9.0",
+  "date": "2026-12-26",
+  "tag": "v0.9.0",
+  "commitRange": "a775ec3..8ecb504",
+  "summary": "Headless MP4 `VideoRecorder` & multi-app `dg4_agent`, 3D boundary Danger Signs, 6-DOF smashable traffic cones, L-shaped guardrails",
+  "overview": "Adds a **zero-dependency headless MP4 recording and multi-app agent interface** (`VideoRecorder`, `dg4_agent`, `tools/record_demo.py`) alongside a complete, physically simulated **boundary hazard gauntlet** at both ends of the main map: multi-material 3D **Danger Signs**, **smashable 3D traffic cones** running on a new double-precision **6-DOF rigid-body solver** (`Quatd` + `RigidBody3D` + PGS), and **3D L-shaped industrial steel guardrails** that block driving until the player flies over them — all with full native C++ and WebAssembly parity.",
+  "highlights": [
+    {
+      "title": "Headless MP4 recorder & unified agent interface",
+      "commits": [
+        "a775ec3"
+      ],
+      "points": [
+        "`VideoRecorder` (`src/render/video_recorder.{hpp,cpp}`) pipes raw RGBA8 frames to system `ffmpeg` (`libx264`, `yuv420p`, `+faststart`) with a `frames_dir` PNG sequence fallback and `HudOverlay` caption compositing.",
+        "`dg4_agent` (`src/apps/demo_recorder/`) provides unified NDJSON (`--agent`) and deterministic storyboard (`--script <file.jsonl>`) control across `game`, `physics`, and `asset` modes, with `asset_viewer --record-mp4`, `physics_visualizer --record-mp4`, `tools/record_demo.py`, and `.agents/skills/record-demo-video/SKILL.md`."
+      ]
+    },
+    {
+      "title": "3D boundary Danger Signs",
+      "commits": [
+        "853d252"
+      ],
+      "points": [
+        "Procedural multi-material Wavefront asset `assets/models/danger_sign/DangerSign.{obj,mtl}` (`1,654` triangles, `10` materials, `584` smooth normals, strict outward CCW winding) mounted on indestructible `Ground` at both map ends (`gx = -51 / x = -303.0` and `gx = +50 / x = +303.0`).",
+        "Integrated into both native `World` and WebAssembly `World::LoadStationFromMemory(5, ...)` (`DG4_STATION_SPECS`)."
+      ]
+    },
+    {
+      "title": "6-DOF RigidBody3D & smashable 3D traffic cones",
+      "commits": [
+        "0d7d2d4"
+      ],
+      "points": [
+        "Double-precision `Quatd` + `RigidBody3D` (`src/physics/rigid_body_3d.{hpp,cpp}`) with exponential-map quaternion integration, principal-axis inertia, Euler gyroscopic coupling, and sleep hysteresis.",
+        "`TrafficConeSystem` (`src/world/props/traffic_cone_system.{hpp,cpp}`) places 5 staggered cones beyond each Danger Sign (`x = ±307.5..±319.5`) solved via 6-iteration PGS with Coulomb friction against ground/blocks (with internal-edge seam suppression), Danger Signs, guardrails, live 3D Pod hull/drill/tracks, and neighboring cones."
+      ]
+    },
+    {
+      "title": "3D L-shaped road-blocking guardrails",
+      "commits": [
+        "8ecb504"
+      ],
+      "points": [
+        "Added indestructible non-grid `StaticBox2D` obstacles to `ICollisionWorld` / `WorldGrid` / `Pod` / `PodTrack`.",
+        "`GuardRailSystem` (`src/world/props/guard_rail_system.{hpp,cpp}`) runs from each Danger Sign (`x = ±305.6`) along the rear shoulder (`z = -4.4`) to `x = ±324.0`, then turns 90° across the road (`z ∈ [-4.4, +2.35]`, height `3.70`) with 3-ridge corrugated W-beams, diagonal yellow/black hazard stripes, reflective collars, and glowing amber beacon caps."
+      ]
+    }
+  ],
+  "changes": {
+    "added": [
+      {
+        "text": "Headless MP4 `VideoRecorder` (`src/render/video_recorder.{hpp,cpp}`) streaming raw RGBA8 frames to system `ffmpeg`/`libx264` (`yuv420p`, `+faststart`) with a `frames_dir` PNG sequence fallback and `CompositeHudOverlay` caption support (`a775ec3`).",
+        "commits": [
+          "a775ec3"
+        ],
+        "tags": [
+          "sky",
+          "assets",
+          "video",
+          "ui"
+        ]
+      },
+      {
+        "text": "Unified headless NDJSON agent controller and storyboard recorder `dg4_agent` (`src/apps/demo_recorder/`) spanning `game`, `physics`, and `asset` modes in a single session/MP4, plus `--record-mp4` CLI support in `asset_viewer` and `physics_visualizer` (`dg4_viewer_core`) (`a775ec3`).",
+        "commits": [
+          "a775ec3"
+        ],
+        "tags": [
+          "physics",
+          "assets",
+          "video",
+          "tooling"
+        ]
+      },
+      {
+        "text": "Zero-dependency Python agent client (`tools/record_demo.py`), automated recorder/agent tests (`tests/test_demo_recorder.cpp`), `record-demo-video` skill (`.agents/skills/record-demo-video/SKILL.md`), and archived `v0.8.0` showcase video under `docs/versions/v0.8.0/gallery/demos/` (`a775ec3`).",
+        "commits": [
+          "a775ec3"
+        ],
+        "tags": [
+          "video",
+          "tooling",
+          "docs"
+        ]
+      },
+      {
+        "text": "Multi-material 3D boundary **Danger Sign** asset (`assets/models/danger_sign/DangerSign.{obj,mtl}`: 1,654 triangles, 10 materials, 584 smooth normals, outward CCW winding) placed at both ends of the Digging Game 2 main map (`gx = -51 / x = -303.0` and `gx = +50 / x = +303.0`, angled `±10°` inward) with native + WebAssembly parity (`853d252`).",
+        "commits": [
+          "853d252"
+        ],
+        "tags": [
+          "wasm",
+          "raytracer",
+          "world",
+          "assets"
+        ]
+      },
+      {
+        "text": "Double-precision 6-DOF rigid-body solver (`Quatd` + `RigidBody3D`, `src/physics/rigid_body_3d.{hpp,cpp}`) featuring exponential-map quaternion integration, principal-axis inertia tensor, body-frame Euler gyroscopic coupling, and sleep hysteresis (`0d7d2d4`).",
+        "commits": [
+          "0d7d2d4"
+        ],
+        "tags": [
+          "physics"
+        ]
+      },
+      {
+        "text": "**Smashable 3D traffic cones** (`TrafficConeSystem`, `src/world/props/traffic_cone_system.{hpp,cpp}`): 10 staggered procedural 3D cones (`cone_rubber`, `cone_orange`, `cone_white`) beyond both Danger Signs (`x = ±307.5..±319.5`) simulated with a 6-iteration PGS sequential-impulse solver against ground/blocks (internal-edge suppression), Danger Signs, guardrails, live 3D Pod hull/drill/tracks, and neighboring cones for chain-reaction bowling (`tests/test_traffic_cones.cpp`) (`0d7d2d4`).",
+        "commits": [
+          "0d7d2d4"
+        ],
+        "tags": [
+          "world",
+          "physics",
+          "pod",
+          "tooling"
+        ]
+      },
+      {
+        "text": "Indestructible non-grid `StaticBox2D` obstacle support in `ICollisionWorld`, `WorldGrid`, `Pod::ResolveBodyBlockCollisions`, and `PodTrack::ResolveGearCollisions` (without setting `g.collided_cell`, keeping obstacles non-drillable) (`8ecb504`).",
+        "commits": [
+          "8ecb504"
+        ],
+        "tags": [
+          "world",
+          "physics",
+          "pod"
+        ]
+      },
+      {
+        "text": "**3D L-shaped industrial steel guardrails** (`GuardRailSystem`, `src/world/props/guard_rail_system.{hpp,cpp}`): 6-material procedural guardrails running from each Danger Sign (`x = ±305.6`) along the rear shoulder (`z = -4.4`) to `x = ±324.0`, then turning 90° across the full road slab (`z ∈ [-4.4, +2.35]`, height `3.70`) with corrugated W-beams, diagonal yellow/black hazard stripes, reflective collars, and glowing amber beacon caps to block driving until the player flies over them (`tests/test_guard_rails.cpp`) (`8ecb504`).",
+        "commits": [
+          "8ecb504"
+        ],
+        "tags": [
+          "world",
+          "tooling"
+        ]
+      },
+      {
+        "text": "Verification gallery (`docs/versions/v0.9.0/gallery/passed/`) and reproducible showcase MP4 (`docs/versions/v0.9.0/gallery/demos/v0_9_0_showcase.mp4`).",
+        "commits": [],
+        "tags": [
+          "video",
+          "tooling",
+          "docs"
+        ]
+      }
+    ],
+    "changed": [
+      {
+        "text": "Moved `camera_controller.cpp` to `dg4_render_cpu` so headless tools (`dg4_agent`, `asset_viewer --record-mp4`, `dg4_tests`) share exact camera behavior without GL deps (`a775ec3`).",
+        "commits": [
+          "a775ec3"
+        ],
+        "tags": [
+          "assets",
+          "video",
+          "tooling"
+        ]
+      },
+      {
+        "text": "Extended `World::LoadStationFromMemory()` with `case 5:` (`DangerSign`) and updated `web/src/01-wasm-world.js` / `web/test_verify.js` (`stationsLoaded === 6`) (`853d252`).",
+        "commits": [
+          "853d252"
+        ],
+        "tags": [
+          "wasm",
+          "web",
+          "world",
+          "tooling"
+        ]
+      },
+      {
+        "text": "Added `Pod::FacingYaw()` and `Pod::WorldTransform()` read-only accessors for 3D prop collision (`0d7d2d4`).",
+        "commits": [
+          "0d7d2d4"
+        ],
+        "tags": [
+          "physics",
+          "pod"
+        ]
+      },
+      {
+        "text": "Updated WebAssembly `build/wasm/dg4_engine.wasm`, `web/index.html`, and `web/blogspot-post.html` for full boundary hazard parity (`853d252`, `0d7d2d4`, `8ecb504`).",
+        "commits": [
+          "853d252",
+          "0d7d2d4",
+          "8ecb504"
+        ],
+        "tags": [
+          "wasm",
+          "web"
+        ]
+      }
+    ]
+  },
+  "gallery": {
+    "summary": "Verification renders and showcase demo video captured for `v0.9.0`, covering the multi-material 3D boundary Danger Signs, 6-DOF smashable traffic cones, and L-shaped road-blocking steel guardrails.",
+    "failedIntro": "No failed PNG renders were archived in this release cycle.",
+    "failedNotes": [
+      {
+        "heading": "Tuning Issue Caught via Video Verification",
+        "items": [
+          "**Sandwiched traffic cone vertical recoil (`0d7d2d4`)**: During initial smash MP4 verification, cones pinched between the ground and the Pod's tracks applied full upward PGS recoil impulses to the Pod, slightly lifting and bogging down the rig. Scaled horizontal recoil to `0.15x` (clamped `±0.35`) and removed vertical wedge lift in `src/world/props/traffic_cone_system.cpp` so plastic cones scatter while the steel Pod stays planted."
+        ]
+      }
+    ],
+    "iterationsIntro": "No intermediate PNG renders were archived in this release cycle.",
+    "passedIntro": "Verified final `v0.9.0` renders generated directly by `./build/make/asset_viewer` (losslessly zlib-recompressed at level 9).",
+    "demosIntro": "Archived MP4 showcase videos and reproducible `.jsonl` storyboards generated headlessly via `dg4_agent` (`VideoRecorder` → system `ffmpeg`/`libx264`).",
+    "failed": [],
+    "iterations": [],
+    "passed": [
+      {
+        "file": "danger_sign_views.png",
+        "title": "Danger Sign 4-View Studio Sheet (`dangersign`)",
+        "alt": "Danger Sign 4-view studio sheet",
+        "description": "Verifies all 10 materials, extruded `\"DANGER\"` lettering, chamfered red/yellow warning triangle + `!`, diagonal hazard stripes, twin amber beacons, and intact rear A-frame bracing.",
+        "command": "./build/make/asset_viewer --asset dangersign --render-png docs/versions/v0.9.0/gallery/passed/danger_sign_views.png --views --ssaa --width 960 --height 720"
+      },
+      {
+        "file": "boundary_right_vista.png",
+        "title": "Right Map Boundary Vista (`x = +314.0`)",
+        "alt": "Right boundary Danger Sign, cones, and L-shaped guardrail",
+        "description": "Verifies the right Danger Sign (`x = +303.0`), 5 staggered 3D traffic cones (`x = +307.5..+319.5`), and the L-shaped steel guardrail turning 90° across the road at `x = +324.0`.",
+        "command": "./build/make/asset_viewer --world-png docs/versions/v0.9.0/gallery/passed/boundary_right_vista.png --time 15.0 --cam-x 314.0 --cam-y -10.0 --cam-z 34.0 --look-y-offset -8.0 --width 800 --height 450"
+      },
+      {
+        "file": "boundary_left_vista.png",
+        "title": "Left Map Boundary Vista (`x = -314.0`)",
+        "alt": "Left boundary Danger Sign, cones, and L-shaped guardrail",
+        "description": "Verifies mirror symmetry on the left end: Danger Sign (`x = -303.0`), 5 traffic cones (`x = -307.5..-319.5`), and the L-shaped guardrail turning 90° across the road at `x = -324.0`.",
+        "command": "./build/make/asset_viewer --world-png docs/versions/v0.9.0/gallery/passed/boundary_left_vista.png --time 15.0 --cam-x -314.0 --cam-y -10.0 --cam-z 34.0 --look-y-offset -8.0 --width 800 --height 450"
+      }
+    ],
+    "demos": [
+      {
+        "file": "v0_9_0_showcase.mp4",
+        "title": "v0.9.0 Boundary Gauntlet Showcase",
+        "storyboard": "v0_9_0_showcase.jsonl",
+        "specs": "640×360 @ 24 fps, 7.5s (180 frames), H.264 yuv420p (+faststart)",
+        "acts": [
+          "Pod drives right past the Right Danger Sign (`x = +303.0`), smashes through all 5 staggered 6-DOF 3D traffic cones (cones bounce off the L-shaped guardrail and tumble off the front edge), and is physically blocked by Leg 2 (`x = +324.0`).",
+          "Pod engages propeller thrust to lift off, fly cleanly over the L-shaped guardrail, and land on the far side (`x > 327.0`)."
+        ],
+        "command": "./build/make/dg4_agent --script docs/versions/v0.9.0/gallery/demos/v0_9_0_showcase.jsonl"
+      }
+    ]
+  }
+}

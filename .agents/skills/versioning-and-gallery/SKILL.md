@@ -16,14 +16,13 @@ description: Use this skill when bumping the Semantic Versioning 2.0.0 VERSION f
    - Pre-1.0 (`0.y.z`): bump `MINOR` for new subsystems/milestones/breaking changes, `PATCH` for fixes/polish/docs.
    - Stable (`>= 1.0.0`): bump `MAJOR` (breaking), `MINOR` (compatible feature), `PATCH` (compatible fix).
 2. Update root `VERSION`.
-3. Create `docs/versions/v<X.Y.Z>/`:
-   - `README.md` (release date, commit range, git tag, overview, highlights, gallery link).
-   - `CHANGELOG.md` starting with `## [<X.Y.Z>] - YYYY-MM-DD` (promote notes from `docs/versions/unreleased/CHANGELOG.md` and reset `unreleased/CHANGELOG.md`).
-4. Update the master table in `docs/versions/README.md`.
+3. Create `docs/versions/v<X.Y.Z>/release.json` (and reset `docs/versions/unreleased/release.json` if promoting items).
+4. Run `make docs` (`python3 -B tools/build_docs.py`) to regenerate `docs/versions/README.md`, `docs/versions/index.html`, per-version `README.md`/`CHANGELOG.md`/`index.html`, and gallery READMEs.
 5. Rebuild web bundles (`node web/build.js`) so `web/index.html` and `web/blogspot-post.html` pick up the new `DG4_VERSION`.
 6. Run verification:
-   - `make -j4 && make test` (runs `tests/test_version.cpp` including the full directory-doc check)
-   - `make changelog && python3 tools/generate_changelog.py --check`
+   - `make -j4 && make test` (runs `tests/test_version.cpp` including `release.json`, HTML viewer & directory-doc checks)
+   - `python3 -B tools/build_docs.py --check`
+   - `make changelog && python3 -B tools/generate_changelog.py --check`
    - `node web/test_verify.js`
 7. After committing, create a local annotated tag (`git tag -a v<X.Y.Z> -m "Digging Game 4 v<X.Y.Z>"`). Do not push unless requested.
 

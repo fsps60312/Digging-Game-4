@@ -13,10 +13,10 @@
 - Simplified `shaders/raytrace.comp`, `sky_model.{hpp,cpp}`, `cpu_raytracer.cpp`, `web/src/05-renderer-webgl2.js`, and `web/src/06-renderer-webgpu.js` to focus on ray tracing (removing ~305 lines of procedural terrain raymarching and analytic ground/wall special cases); miss shader now handles only the planetary curved ocean cylinder and 1 AU Cute Sun / sky dome (`ffe6bfc`).
 - Updated `SurfaceFactor`/`AmbientScale`/`SunReaches` to treat `p.z < slab_back_z - 0.5` as outdoors with adaptive shadow bias `max(1e-3, 2e-4 * dist)` and compact 2-line aerial haze (`ffe6bfc`).
 
-### Performance
-- Eliminated per-pixel 96-step procedural terrain raymarching in favor of BVH4 `FarLandscapeMesh` triangles and added per-frame SSBO orphaning for all 5 dynamic GPU buffers, improving Windows Intel Iris Xe frame times from **170–232 ms (~5 FPS)** to locked **58–60.1 FPS (`16.6–17.2 ms` VSync-capped; ~7.2 ms actual CPU+GPU work)** even with `fume3d=180` (`ffe6bfc`).
-- Reduced `web/index.html` bundle size from `262.5 KB` to `254.3 KB` while preserving exact 4-renderer parity and `464`-byte WGSL `Uniforms` (`ffe6bfc`).
-
 ### Fixed
 - Eliminated underwater terrain triangle clipping via exact Sutherland-Hodgman shoreline clipping against the curved sea cylinder (`ffe6bfc`).
 - Updated midnight backdrop test assertion to account for cool silver-blue moonlight glitter reflected from the `+12.5°` full moon on the curved ocean cylinder (`ffe6bfc`).
+
+### Performance
+- Eliminated per-pixel 96-step procedural terrain raymarching in favor of BVH4 `FarLandscapeMesh` triangles and added per-frame SSBO orphaning for all 5 dynamic GPU buffers, improving Windows Intel Iris Xe frame times from **170–232 ms (~5 FPS)** to locked **58–60.1 FPS (`16.6–17.2 ms` VSync-capped; ~7.2 ms actual CPU+GPU work)** even with `fume3d=180` (`ffe6bfc`).
+- Reduced `web/index.html` bundle size from `262.5 KB` to `254.3 KB` while preserving exact 4-renderer parity and `464`-byte WGSL `Uniforms` (`ffe6bfc`).

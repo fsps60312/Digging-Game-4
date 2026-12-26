@@ -1,0 +1,184 @@
+{
+  "version": "0.4.0",
+  "date": "2026-12-24",
+  "tag": "v0.4.0",
+  "commitRange": "b712643..47dcbca",
+  "summary": "DG2 16-block world gen, 5 3D surface stations + MTL + smoke, zero-dep PNG encoder & CPU BVH4 export",
+  "overview": "Ported **Digging Game 2**'s depth-stratified 16-block world generator and all 5 iconic 3D surface stations with MTL materials and 3D chimney smoke, and added a zero-dependency PNG encoder + CPU BVH4 ray tracer for headless visual self-verification via `asset_viewer`.",
+  "highlights": [
+    {
+      "title": "DG2 World, Stations & Headless PNG Export",
+      "commits": [],
+      "points": [
+        "Depth-stratified 16-block world generation (`Soil`, `Coal`, `Sulfur`, `Copper`, `Iron`, `Crystal`, `Jadeite`, `Silver`, `Gold`, `Emerald`, `Ruby`, `Sapphire`, `Diamond`, `Lava`, `Rock`, `Ground`), ~20% caves, and station `Ground` foundations.",
+        "All 5 3D surface stations (`GasStation`, `OreProcessingZone`, `MaintenancePlant`, `UpgradePlant`, `GroceryStore`) with MTL materials, XY culling, and 3D chimney smoke.",
+        "Zero-dependency PNG encoder (`src/assets/png_encoder.cpp`), headless `CpuRaytracer` BVH4 renderer (`src/render/cpu_raytracer.cpp`), and `--render-png` / `--views` CLI export in `asset_viewer`."
+      ]
+    }
+  ],
+  "changes": {
+    "added": [
+      {
+        "text": "Digging Game 2 depth-stratified 16-block world generation, ~20% caves, and station `Ground` foundations (`b712643`).",
+        "commits": [
+          "b712643"
+        ],
+        "tags": [
+          "world"
+        ]
+      },
+      {
+        "text": "3D **Ore Processing Zone** station model, MTL prop loading, and 3D chimney smoke (`7ec24c1`).",
+        "commits": [
+          "7ec24c1"
+        ],
+        "tags": [
+          "world",
+          "assets"
+        ]
+      },
+      {
+        "text": "Remaining 4 surface stations (**Gas Station**, **Maintenance Plant**, **Upgrade Plant**, **Grocery Store**) with MTL materials, XY culling, and automated tests (`032b674`).",
+        "commits": [
+          "032b674"
+        ],
+        "tags": [
+          "world",
+          "assets",
+          "perf",
+          "tooling"
+        ]
+      },
+      {
+        "text": "Zero-dependency PNG encoder, headless CPU BVH4 ray tracer, and `asset_viewer --render-png` / `--views` PNG export (`47dcbca`).",
+        "commits": [
+          "47dcbca"
+        ],
+        "tags": [
+          "bvh",
+          "raytracer",
+          "assets"
+        ]
+      }
+    ]
+  },
+  "gallery": {
+    "summary": "Visual verification renders from building the headless CPU BVH4 ray tracer, the 16-block contact sheet, the articulated Pod, and all 5 Digging Game 2 3D surface stations (all lossless PNGs, zlib-recompressed identically from raw scanlines).",
+    "failedIntro": "These renders exposed concrete geometry or lighting bugs caught during visual inspection and resolved prior to tagging `v0.4.0`.",
+    "iterationsIntro": "These first-pass station renders were structurally valid but superseded after studio exposure and material balance tuning.",
+    "passedIntro": "Verified final renders exported via `asset_viewer --render-png <out.png> --views`.",
+    "failed": [
+      {
+        "file": "01_pod_gear_zfighting.png",
+        "title": "Pod v1 gear z-fighting",
+        "alt": "Pod v1 gear z-fighting",
+        "description": "First 2×2 multi-angle quad-view of the articulated Pod (`--asset pod --views`).",
+        "defect": "Coplanar z-fighting pie-slice artifact on the golden track gears and overly bright studio lighting exposure.",
+        "resolution": "Offset gear hub/cap faces to eliminate coplanar overlap and rebalanced studio lighting.",
+        "resolvedBy": "01_pod_final.png"
+      },
+      {
+        "file": "02_upgrade_transom_clip.png",
+        "title": "Upgrade Plant v1 transom clip",
+        "alt": "Upgrade Plant v1 transom clip",
+        "description": "First 2×2 quad-view of the Upgrade Plant station model.",
+        "defect": "Misplaced circular transom arch intersected the doorway signage above the entrance.",
+        "resolution": "Repositioned the transom geometry clear of the signage frame and adjusted studio lighting.",
+        "resolvedBy": "07_upgrade_final.png"
+      },
+      {
+        "file": "03_maintenance_v1_lighting_overlap.png",
+        "title": "Maintenance Plant v1 lighting & overlap",
+        "alt": "Maintenance Plant v1 lighting and overlap",
+        "description": "First 2×2 quad-view of the Maintenance Plant station model.",
+        "defect": "Initial studio lighting blowout and doorway geometry overlap.",
+        "resolution": "Rebalanced studio lights and rebuilt doorway trim. Exposed a secondary glass-plane intersection captured in `04_maintenance_v2_door_glass_overlap.png`.",
+        "resolvedBy": "06_maintenance_final.png"
+      },
+      {
+        "file": "04_maintenance_v2_door_glass_overlap.png",
+        "title": "Maintenance Plant v2 door glass overlap",
+        "alt": "Maintenance Plant v2 door glass overlap",
+        "description": "Second pass of the Maintenance Plant station model after lighting rebalance.",
+        "defect": "Door frame geometry still intersected the recessed window glass plane, producing depth-sorting overlap.",
+        "resolution": "Adjusted the door glass Z-depth cleanly behind the frame plane.",
+        "resolvedBy": "06_maintenance_final.png"
+      }
+    ],
+    "iterations": [
+      {
+        "file": "01_ore_zone_v1.png",
+        "title": "Ore Processing Zone v1",
+        "alt": "Ore Processing Zone v1",
+        "description": "First 2×2 quad-view of the Ore Processing Zone before studio exposure/material rebalance.",
+        "resolvedBy": "03_ore_zone_final.png"
+      },
+      {
+        "file": "02_gas_station_v1.png",
+        "title": "Gas Station v1",
+        "alt": "Gas Station v1",
+        "description": "First 2×2 quad-view of the Gas Station before studio exposure/material rebalance.",
+        "resolvedBy": "04_gas_station_final.png"
+      },
+      {
+        "file": "03_grocery_v1.png",
+        "title": "Grocery Store v1",
+        "alt": "Grocery Store v1",
+        "description": "First 2×2 quad-view of the Grocery Store before studio exposure/material rebalance.",
+        "resolvedBy": "05_grocery_final.png"
+      }
+    ],
+    "passed": [
+      {
+        "file": "01_pod_final.png",
+        "title": "Articulated 3D Pod final",
+        "alt": "Articulated 3D Pod final",
+        "description": "Final 2×2 quad-view of the articulated 3D Pod (`DG-04` badge, rounded roof arch, louvers, shielded cheek headlights, 50-blade iris drill, dual 7-gear sprung tracks) with clean gear geometry and balanced shading.",
+        "command": "./build/make/asset_viewer --asset pod --views --render-png pod.png"
+      },
+      {
+        "file": "02_blocks_contact_sheet.png",
+        "title": "16 Terrain & Ore Blocks contact sheet",
+        "alt": "16 Terrain & Ore Blocks contact sheet",
+        "description": "4×4 contact sheet of all 16 textured 3D terrain and ore blocks (`Soil`, `Coal`, `Sulfur`, `Copper`, `Iron`, `Crystal`, `Jadeite`, `Silver`, `Gold`, `Emerald`, `Ruby`, `Sapphire`, `Diamond`, `Lava`, `Rock`, `Ground`).",
+        "command": "./build/make/asset_viewer --asset block-gallery --views --render-png blocks.png"
+      },
+      {
+        "file": "03_ore_zone_final.png",
+        "title": "Ore Processing Zone final",
+        "alt": "Ore Processing Zone final",
+        "description": "Final 2×2 quad-view of the Ore Processing Zone 3D station with MTL materials and industrial amber/steel shading.",
+        "command": "./build/make/asset_viewer --asset oreprocessingzone --views --render-png ore_zone.png"
+      },
+      {
+        "file": "04_gas_station_final.png",
+        "title": "Gas Station final",
+        "alt": "Gas Station final",
+        "description": "Final 2×2 quad-view of the Gas Station 3D model with clean canopy, pumps, and signage.",
+        "command": "./build/make/asset_viewer --asset gasstation --views --render-png gas_station.png"
+      },
+      {
+        "file": "05_grocery_final.png",
+        "title": "Grocery Store final",
+        "alt": "Grocery Store final",
+        "description": "Final 2×2 quad-view of the Grocery Store 3D model with balanced studio exposure.",
+        "command": "./build/make/asset_viewer --asset grocerystore --views --render-png grocery.png"
+      },
+      {
+        "file": "06_maintenance_final.png",
+        "title": "Maintenance Plant final",
+        "alt": "Maintenance Plant final",
+        "description": "Final 2×2 quad-view of the Maintenance Plant after fixing doorway/glass depth sorting and lighting.",
+        "command": "./build/make/asset_viewer --asset maintenanceplant --views --render-png maintenance.png"
+      },
+      {
+        "file": "07_upgrade_final.png",
+        "title": "Upgrade Plant final",
+        "alt": "Upgrade Plant final",
+        "description": "Final 2×2 quad-view of the Upgrade Plant after repositioning the doorway transom clear of signage.",
+        "command": "./build/make/asset_viewer --asset upgradeplant --views --render-png upgrade.png"
+      }
+    ],
+    "demos": []
+  }
+}

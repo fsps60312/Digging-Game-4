@@ -83,7 +83,7 @@ const css = `
 #dg4-error{display:none;padding:14px;background:#3b151a;color:#ffd0d6;font-size:13px}
 `.trim();
 
-const widgetHtml = `
+const buildWidgetHtml = (changelogUrl) => `
 <div id="dg4-root">
   <div id="dg4-stage" tabindex="0" title="Click to focus and control the pod">
     <canvas id="dg4-canvas"></canvas>
@@ -148,6 +148,7 @@ const widgetHtml = `
       <li><kbd>T</kbd><kbd>G</kbd><kbd>F</kbd><kbd>H</kbd><kbd>R</kbd><kbd>Y</kbd> Camera zoom &amp; pan &middot; <kbd>Z</kbd><kbd>X</kbd> FoV &middot; <kbd>F1</kbd> Reset camera</li>
       <li><kbd>[</kbd>/<kbd>]</kbd>/<kbd>\\</kbd> Rewind / forward / hold sun &middot; <kbd>P</kbd> Pause/resume game (battery saver) &middot; <kbd>F8</kbd> Livery &middot; <strong>Log</strong>: view/download diagnostic log</li>
       <li><strong>Surface Stations (park along the meadow):</strong> Gas Station (x=-177), Ore Processing Zone (x=-87), Maintenance Plant (x=+3), Upgrade Plant (x=+93), Grocery Store (x=+183).</li>
+      <li><strong>Changelog &amp; Gallery:</strong> <a href="${changelogUrl}" target="_blank" rel="noopener">Interactive Releases, Renders &amp; MP4 Demos (v${DG4_VERSION})</a></li>
       <li><strong>Source:</strong> <a href="https://github.com/fsps60312/Digging-Game-4" target="_blank" rel="noopener">github.com/fsps60312/Digging-Game-4</a> (native C++23 / OpenGL 4.3 + WebGPU/WebGL2 port, zero external dependencies).</li>
     </ul>
   </div>
@@ -213,7 +214,7 @@ ${css}
 </style>
 </head>
 <body>
-${widgetHtml}
+${buildWidgetHtml("../docs/versions/index.html")}
 <script>
 ${bootSnippet(LOCAL_ASSET_BASES)}
 </script>
@@ -235,7 +236,7 @@ const blogspotHtml = `<!--
 <style>
 ${css}
 </style>
-${widgetHtml}
+${buildWidgetHtml("https://fsps60312.github.io/Digging-Game-4/docs/versions/index.html")}
 <script>
 //<![CDATA[
 ${bootSnippet(BLOGSPOT_ASSET_BASES)}

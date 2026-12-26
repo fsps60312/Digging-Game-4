@@ -120,12 +120,25 @@ void TestVersioningAndDocs() {
 	EXPECT_TRUE(EngineVersionString() == file_ver);
 	EXPECT_TRUE(FormatSemVer(EngineVersion()) == file_ver);
 
-	// 5. Current version folder & changelog exist.
+	// 5. Current version folder, release.json, interactive HTML viewers & changelog exist.
 	const fs::path versions_dir = root / "docs" / "versions";
 	EXPECT_TRUE(fs::is_directory(versions_dir));
+	EXPECT_TRUE(fs::is_regular_file(versions_dir / "index.html"));
+	EXPECT_TRUE(fs::is_regular_file(versions_dir / "unreleased" / "release.json"));
 	const fs::path cur_dir = versions_dir / ("v" + file_ver);
+	EXPECT_TRUE(fs::is_regular_file(cur_dir / "release.json"));
+	EXPECT_TRUE(fs::is_regular_file(cur_dir / "index.html"));
 	EXPECT_TRUE(fs::is_regular_file(cur_dir / "README.md"));
 	EXPECT_TRUE(fs::is_regular_file(cur_dir / "CHANGELOG.md"));
+
+	for (const auto& entry : fs::directory_iterator(versions_dir)) {
+		if (!entry.is_directory()) continue;
+		const std::string name = entry.path().filename().string();
+		if (name.rfind("v", 0) == 0) {
+			EXPECT_TRUE(fs::is_regular_file(entry.path() / "release.json"));
+			EXPECT_TRUE(fs::is_regular_file(entry.path() / "index.html"));
+		}
+	}
 
 	// 6. Every gallery folder uses unified failed/ + iterations/ + passed/ layout.
 	int gallery_count = 0;

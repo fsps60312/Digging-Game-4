@@ -119,12 +119,15 @@ VIEWER_OBJS     := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(VIEWER_SRCS))
 AGENT_OBJS      := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(AGENT_SRCS))
 TEST_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(TEST_SRCS))
 
-.PHONY: all test wasm changelog clean
+.PHONY: all test wasm docs changelog clean
 
 all: $(BUILD_DIR)/digging_game $(BUILD_DIR)/physics_visualizer $(BUILD_DIR)/asset_viewer $(BUILD_DIR)/dg4_agent $(BUILD_DIR)/dg4_tests
 
+docs:
+	python3 -B tools/build_docs.py
+
 changelog:
-	python3 tools/generate_changelog.py --output $(BUILD_DIR)/CHANGELOG.md
+	python3 -B tools/generate_changelog.py --output $(BUILD_DIR)/CHANGELOG.md
 
 $(BUILD_DIR)/%.o: %.cpp
 	@mkdir -p $(dir $@)

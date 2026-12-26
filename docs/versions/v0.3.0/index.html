@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Digging Game 4 v0.3.0 — Release Notes & Gallery</title>
+<style>:root{
+  --bg:#0d1117;--panel:#131923;--panel2:#18202c;--line:#273142;--line2:#36435a;
+  --fg:#e6edf3;--muted:#93a1b8;--accent:#58a6ff;--accent-bg:#1b3352;
+  --add:#3fb950;--add-bg:#122d1b;--chg:#58a6ff;--chg-bg:#122742;
+  --fix:#f85149;--fix-bg:#381719;--prf:#d29922;--prf-bg:#332711;--pur:#bc8cff;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:14px;line-height:1.55}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+code{font-family:var(--mono);font-size:0.88em;background:#1f2837;color:#c9e1ff;padding:1px 5px;border-radius:4px;border:1px solid #2b374b;word-break:break-word}
+.wrap{max-width:1180px;margin:0 auto;padding:18px 16px 64px}
+.hdr{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:14px;padding:16px 18px;background:linear-gradient(135deg,#131b29,#0f1622);border:1px solid var(--line);border-radius:12px;margin-bottom:14px}
+.hdr-left h1{margin:0 0 6px;font-size:21px;font-weight:700;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.hdr-left p{margin:0;color:var(--muted);font-size:13px;max-width:740px}
+.badge{display:inline-flex;align-items:center;font-family:var(--mono);font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--accent-bg);color:#9ecbff;border:1px solid #2f5b8f}
+.badge.cur{background:var(--add-bg);color:#8be498;border-color:#266335}
+.badge.unrel{background:var(--prf-bg);color:#f0c46c;border-color:#694e1c}
+.hdr-nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:5px;background:var(--panel2);color:var(--fg);border:1px solid var(--line2);border-radius:7px;padding:6px 11px;font-size:12px;font-family:inherit;cursor:pointer;text-decoration:none}
+.btn:hover{background:#232f42;text-decoration:none}
+.btn.primary{background:var(--accent-bg);border-color:#3a6ca6;color:#d6e9ff}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:14px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:10px 12px}
+.stat .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em}
+.stat .v{font-size:20px;font-weight:700;font-family:var(--mono);margin-top:2px;color:#fff}
+.toolbar{position:sticky;top:0;z-index:20;background:rgba(13,17,23,0.94);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:14px;display:flex;flex-direction:column;gap:8px}
+.tb-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.search{flex:1 1 240px;background:#0a0e14;color:var(--fg);border:1px solid var(--line2);border-radius:7px;padding:7px 11px;font-size:13px;font-family:inherit;outline:none}
+.search:focus{border-color:var(--accent)}
+.lbl{font-size:11px;color:var(--muted);margin-right:2px;user-select:none}
+.chip{background:#151c27;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:11px;cursor:pointer;font-family:inherit;transition:all 0.12s}
+.chip:hover{border-color:var(--line2);color:var(--fg)}
+.chip.on{background:var(--accent-bg);border-color:#4176b5;color:#dbeaff}
+.chip.cat-added.on{background:var(--add-bg);border-color:#2e7d3c;color:#98eba3}
+.chip.cat-changed.on{background:var(--chg-bg);border-color:#3b76b8;color:#9ecbff}
+.chip.cat-fixed.on{background:var(--fix-bg);border-color:#9e3c37;color:#ffa198}
+.chip.cat-performance.on{background:var(--prf-bg);border-color:#8a6823;color:#f3cb72}
+.jumps{display:flex;flex-wrap:wrap;gap:5px}
+.jpill{font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:5px;background:#161d29;border:1px solid var(--line);color:#b7c5db;cursor:pointer}
+.jpill:hover{border-color:var(--accent);color:#fff;text-decoration:none}
+.count-note{font-size:12px;color:var(--muted);margin-left:auto;font-family:var(--mono)}
+.rel{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:14px;overflow:hidden;scroll-margin-top:140px}
+.rel-hdr{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;background:var(--panel2);cursor:pointer;user-select:none;border-bottom:1px solid transparent}
+.rel.open .rel-hdr{border-bottom-color:var(--line)}
+.rel-title{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.rel-ver{font-family:var(--mono);font-size:16px;font-weight:700;color:#fff}
+.rel-date{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.rel-sum{color:#c9d4e4;font-size:13px;width:100%;margin-top:2px}
+.rel-meta{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.mpill{font-size:11px;font-family:var(--mono);padding:2px 7px;border-radius:5px;background:#0e131b;border:1px solid var(--line);color:var(--muted)}
+.mpill.demo{color:#d2a8ff;border-color:#533978;background:#1f162e}
+.mpill.pass{color:#8be498;border-color:#255b31;background:#112618}
+.mpill.fail{color:#ffa198;border-color:#782f2c;background:#2b1416}
+.chev{font-family:var(--mono);color:var(--muted);font-size:13px;width:18px;text-align:center}
+.rel-body{display:none;padding:14px 16px 16px}
+.rel.open .rel-body{display:block}
+.overview{margin:0 0 12px;color:#d6deeb}
+.kv{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin-bottom:12px;padding:8px 10px;background:#0e131b;border:1px solid var(--line);border-radius:7px}
+.kv b{color:var(--fg)}
+.sec-h{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin:16px 0 8px;display:flex;align-items:center;gap:8px}
+.sec-h::after{content:"";flex:1;height:1px;background:var(--line)}
+.hl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-bottom:10px}
+.hl-card{background:#0f141d;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.hl-card h4{margin:0 0 6px;font-size:13px;color:#fff}
+.hl-card ul{margin:0;padding-left:18px;color:#c9d4e4;font-size:12.5px}
+.hl-card li{margin-bottom:3px}
+.ch-group{margin-bottom:10px}
+.ch-cat{display:inline-block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;padding:2px 8px;border-radius:5px;margin-bottom:6px}
+.ch-cat.added{background:var(--add-bg);color:#8be498;border:1px solid #266335}
+.ch-cat.changed{background:var(--chg-bg);color:#9ecbff;border:1px solid #2f5b8f}
+.ch-cat.fixed{background:var(--fix-bg);color:#ffa198;border:1px solid #82312e}
+.ch-cat.performance{background:var(--prf-bg);color:#f3cb72;border:1px solid #75581f}
+.ch-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.ch-item{background:#0f141d;border:1px solid var(--line);border-radius:7px;padding:7px 10px;font-size:13px}
+.ch-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.tag{font-family:var(--mono);font-size:10px;padding:1px 6px;border-radius:4px;background:#1a2230;color:#93b4dc;border:1px solid #29364a;cursor:pointer}
+.tag:hover{border-color:var(--accent);color:#fff}
+.cmt{font-family:var(--mono);font-size:10px;padding:1px 6px;border-radius:4px;background:#201c2b;color:#cdb4f5;border:1px solid #403259}
+.gtabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.gtab{background:#0f141d;border:1px solid var(--line);color:var(--muted);border-radius:7px;padding:5px 10px;font-size:12px;cursor:pointer;font-family:inherit}
+.gtab.on{background:var(--accent-bg);border-color:#4176b5;color:#fff}
+.gtab.demo.on{background:#231836;border-color:#744ba8;color:#ebd9ff}
+.gtab.fail.on{background:var(--fix-bg);border-color:#9e3c37;color:#ffd0cc}
+.note-box{background:#121926;border:1px solid #2c3f5e;border-left:3px solid var(--accent);border-radius:6px;padding:8px 11px;font-size:12.5px;color:#cdd8ea;margin-bottom:10px}
+.note-box ul{margin:4px 0 0;padding-left:18px}
+.demo-card{background:#0c1017;border:1px solid #35294a;border-radius:10px;padding:12px;margin-bottom:10px}
+.demo-card h4{margin:0 0 4px;font-size:14px;color:#f1e6ff}
+.demo-specs{font-family:var(--mono);font-size:11px;color:#b297d9;margin-bottom:8px}
+.demo-card video{width:100%;max-width:760px;aspect-ratio:16/9;background:#000;border-radius:7px;border:1px solid #2b3446;display:block;margin-bottom:8px}
+.demo-card ol{margin:4px 0 8px;padding-left:20px;font-size:12.5px;color:#d2dcee}
+.cmd-row{display:flex;align-items:center;gap:6px;background:#090c11;border:1px solid var(--line);border-radius:6px;padding:5px 8px;margin-top:6px}
+.cmd-row code{flex:1;background:none;border:none;padding:0;font-size:11px;color:#a5d6ff;overflow-x:auto;white-space:nowrap}
+.copy-btn{background:#1d2736;color:#d6e2f2;border:1px solid var(--line2);border-radius:5px;padding:2px 8px;font-size:11px;cursor:pointer;white-space:nowrap}
+.copy-btn:hover{background:#29364a}
+.img-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.img-card{background:#0d121a;border:1px solid var(--line);border-radius:9px;overflow:hidden;display:flex;flex-direction:column}
+.img-card.fail{border-color:#5b2b2b}
+.img-card img{width:100%;aspect-ratio:4/3;object-fit:contain;background:#070a0f;cursor:zoom-in;display:block}
+.img-meta{padding:9px 11px;font-size:12.5px;flex:1;display:flex;flex-direction:column;gap:5px}
+.img-meta h4{margin:0;font-size:13px;color:#fff}
+.img-meta .file{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.defect{background:var(--fix-bg);border:1px solid #6e2d2a;border-radius:5px;padding:5px 7px;color:#ffc8c4;font-size:12px}
+.resol{background:var(--add-bg);border:1px solid #245c30;border-radius:5px;padding:5px 7px;color:#b8f2c2;font-size:12px}
+.empty{padding:28px;text-align:center;color:var(--muted);background:var(--panel);border:1px dashed var(--line2);border-radius:10px}
+.lb{position:fixed;inset:0;z-index:100;background:rgba(4,7,11,0.92);display:none;flex-direction:column;align-items:center;justify-content:center;padding:16px}
+.lb.on{display:flex}
+.lb-bar{width:100%;max-width:1280px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px;color:#e6edf3}
+.lb-imgs{display:flex;gap:12px;width:100%;max-width:1280px;max-height:74vh;justify-content:center;align-items:center}
+.lb-pane{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.lb-pane span{font-family:var(--mono);font-size:11px;color:#9eb0c9}
+.lb-pane img{max-width:100%;max-height:70vh;object-fit:contain;border:1px solid var(--line2);border-radius:6px;background:#000}
+.lb-cap{max-width:960px;text-align:center;color:#c9d4e4;font-size:12.5px;margin-top:8px}
+.nav-pair{display:flex;justify-content:space-between;gap:10px;margin-top:16px}
+.ftr{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
+@media(max-width:640px){.lb-imgs{flex-direction:column}.img-grid{grid-template-columns:1fr}}</style>
+</head>
+<body>
+<div id="app"></div>
+<script id="dg4-data" type="application/json">{"mode":"single","currentVersion":"0.9.1","repoUrl":"https://github.com/fsps60312/Digging-Game-4","prevVersion":"0.2.0","nextVersion":"0.4.0","releases":[{"version":"0.3.0","date":"2026-12-24","tag":"v0.3.0","commitRange":"b61e7ce..fb7e58f","summary":"Standalone 3D `asset_viewer`, round-roof Pod, smooth vertex normals, shielded headlights, 3 liveries","overview":"Introduced the standalone **`asset_viewer`**, modularized large translation units, added smooth per-vertex normals in the ray tracer, refined the articulated Pod with a rounded roof for ceiling steering and shielded cheek-mounted headlights, and added 3 procedural Pod liveries.","highlights":[{"title":"Asset Viewer & Articulated Pod","commits":[],"points":["Standalone 3D ray-traced `asset_viewer` reusing `dg4_sim` + `dg4_render_gl` to inspect the Pod, OBJ+MTL models, 16 3D blocks, and 3D particles.","Round-roof Pod collider & 3D arch mesh (`18_ceiling_slide_steer` scenario) enabling smooth rotation and horizontal control while pressed against ceilings.","Headlights relocated to outer upper cheeks clear of the 50-blade drill, with bulbs seated inside opaque spotlight cones to prevent hull blowout.","Smooth per-vertex normal interpolation in `shaders/raytrace.comp` applied to Pod roof arch, headlight cones, and OBJ meshes.","Modularized `test_main.cpp`, `asset_viewer`, and `physics_visualizer` into focused translation units.","Procedural multi-material Pod liveries: **Deep-Earth Rig**, **Cobalt Vanguard**, and **Crimson Rescue** (`F8` switcher in viewer)."]}],"changes":{"added":[{"text":"Standalone 3D ray-traced `asset_viewer` executable with headless verification (`b61e7ce`).","commits":["b61e7ce"],"tags":["raytracer","assets"]},{"text":"Round-roof Pod collider & 3D arch mesh for ceiling rotation and horizontal steering (`6e3920c`).","commits":["6e3920c"],"tags":["sky","pod"]},{"text":"Smooth per-vertex normal interpolation across ray tracer, Pod rounded roof, headlight cones, and OBJ meshes (`4f514cf`).","commits":["4f514cf"],"tags":["raytracer","physics","pod","assets"]},{"text":"Three procedural multi-material Pod liveries (**Deep-Earth Rig**, **Cobalt Vanguard**, **Crimson Rescue**) and `F8` switcher (`fb7e58f`).","commits":["fb7e58f"],"tags":["pod"]}],"changed":[{"text":"Split `test_main.cpp`, `asset_viewer`, and `physics_visualizer` into focused modular translation units (`52f9912`).","commits":["52f9912"],"tags":["physics","assets","tooling"]}],"fixed":[{"text":"Mounted headlights on outer upper cheeks clear of the 50-blade iris drill (`d96d485`).","commits":["d96d485"],"tags":["raytracer","pod"]},{"text":"Placed headlight bulbs inside opaque spotlight cones so the Pod hull is shielded from point-blank blowout (`b12bdf6`).","commits":["b12bdf6"],"tags":["raytracer","physics","pod"]}]},"galleryNote":"pre-PNG-export","gallery":null}]}</script>
+<script>(() => {
+"use strict";
+const DATA = JSON.parse(document.getElementById("dg4-data").textContent);
+const IS_SINGLE = DATA.mode === "single";
+const MEDIA_PREFIX = DATA.mediaPrefix || ""; // "" for docs/versions/index.html, "" (with v stripped) handled below
+const CATS = [["added","Added"],["changed","Changed"],["fixed","Fixed"],["performance","Performance"]];
+
+const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const safeHref = (u) => {
+  const s = String(u || "").trim();
+  if (/^(https?:\/\/|\/|\.\/|\.\.\/|#|[A-Za-z0-9_./-]+(?:#.*)?$)/.test(s) && !/^javascript:/i.test(s)) return s;
+  return "#";
+};
+function mdInline(src) {
+  let s = esc(src);
+  s = s.replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`);
+  s = s.replace(/\*\*([^*]+)\*\*/g, (_, b) => `<strong>${b}</strong>`);
+  s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => {
+    const href = safeHref(url.replace(/&amp;/g, "&"));
+    const ext = /^https?:\/\//.test(href) ? ' target="_blank" rel="noopener"' : "";
+    return `<a href="${esc(href)}"${ext}>${label}</a>`;
+  });
+  return s;
+}
+function mediaPath(rel, sub, file) {
+  if (IS_SINGLE) return `gallery/${sub}/${file}`;
+  return `v${rel.version}/gallery/${sub}/${file}`;
+}
+function allTags() {
+  const counts = new Map();
+  for (const r of DATA.releases) {
+    for (const [k] of CATS) {
+      for (const it of (r.changes?.[k] || [])) {
+        for (const t of (it.tags || [])) counts.set(t, (counts.get(t) || 0) + 1);
+      }
+    }
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+const state = {
+  q: new URLSearchParams(location.search).get("q") || "",
+  cats: new Set(),
+  tags: new Set(),
+  media: "all",
+  open: new Set(IS_SINGLE ? [DATA.releases[0].version] : (location.hash ? [location.hash.slice(1).replace(/^v/,"")] : [DATA.currentVersion])),
+  tab: new Map(),
+};
+if (!IS_SINGLE && state.open.size === 1 && !DATA.releases.some(r => state.open.has(r.version))) {
+  state.open = new Set([DATA.currentVersion]);
+}
+
+function defaultTab(g) {
+  if (!g) return "passed";
+  if ((g.demos || []).length) return "demos";
+  if ((g.passed || []).length) return "passed";
+  if ((g.failed || []).length) return "failed";
+  return "iterations";
+}
+
+const root = document.getElementById("app");
+const tagList = allTags();
+
+// Lightbox state
+let lbItems = [], lbIdx = 0, lbCompare = false;
+const lbEl = document.createElement("div");
+lbEl.className = "lb";
+lbEl.innerHTML = `<div class="lb-bar"><div id="lb-title" style="font-weight:600"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn" id="lb-cmp" style="display:none">Compare with Passed</button><button class="btn" id="lb-prev">&larr; Prev</button><button class="btn" id="lb-next">Next &rarr;</button><button class="btn" id="lb-close">Close (Esc)</button></div></div><div class="lb-imgs" id="lb-imgs"></div><div class="lb-cap" id="lb-cap"></div>`;
+document.body.appendChild(lbEl);
+
+function renderLightbox() {
+  if (!lbItems.length) return;
+  const it = lbItems[lbIdx];
+  document.getElementById("lb-title").textContent = `[${lbIdx + 1}/${lbItems.length}] ${it.title} (${it.file})`;
+  const cmpBtn = document.getElementById("lb-cmp");
+  if (it.compareSrc) {
+    cmpBtn.style.display = "inline-flex";
+    cmpBtn.textContent = lbCompare ? "Single View" : "Compare with Passed";
+    cmpBtn.classList.toggle("primary", lbCompare);
+  } else {
+    cmpBtn.style.display = "none";
+  }
+  const imgs = document.getElementById("lb-imgs");
+  if (lbCompare && it.compareSrc) {
+    imgs.innerHTML = `<div class="lb-pane"><span>${esc(it.sub.toUpperCase())}: ${esc(it.file)}</span><img src="${esc(it.src)}" alt="${esc(it.alt || it.title)}" /></div><div class="lb-pane"><span>PASSED: ${esc(it.compareFile)}</span><img src="${esc(it.compareSrc)}" alt="Passed reference" /></div>`;
+  } else {
+    imgs.innerHTML = `<div class="lb-pane"><span>${esc(it.sub.toUpperCase())}: ${esc(it.file)}</span><img src="${esc(it.src)}" alt="${esc(it.alt || it.title)}" /></div>`;
+  }
+  let cap = mdInline(it.description || "");
+  if (it.defect) cap += `<br><span style="color:#ffa198"><b>Defect:</b> ${mdInline(it.defect)}</span>`;
+  if (it.resolution) cap += `<br><span style="color:#8be498"><b>Resolution:</b> ${mdInline(it.resolution)}</span>`;
+  document.getElementById("lb-cap").innerHTML = cap;
+}
+function openLightbox(items, idx) { lbItems = items; lbIdx = idx; lbCompare = false; lbEl.classList.add("on"); renderLightbox(); }
+function closeLightbox() { lbEl.classList.remove("on"); }
+lbEl.addEventListener("click", (e) => { if (e.target === lbEl) closeLightbox(); });
+document.getElementById("lb-close").onclick = closeLightbox;
+document.getElementById("lb-prev").onclick = () => { if (lbItems.length) { lbIdx = (lbIdx - 1 + lbItems.length) % lbItems.length; lbCompare = false; renderLightbox(); } };
+document.getElementById("lb-next").onclick = () => { if (lbItems.length) { lbIdx = (lbIdx + 1) % lbItems.length; lbCompare = false; renderLightbox(); } };
+document.getElementById("lb-cmp").onclick = () => { lbCompare = !lbCompare; renderLightbox(); };
+window.addEventListener("keydown", (e) => {
+  if (!lbEl.classList.contains("on")) return;
+  if (e.key === "Escape") closeLightbox();
+  else if (e.key === "ArrowLeft") document.getElementById("lb-prev").click();
+  else if (e.key === "ArrowRight") document.getElementById("lb-next").click();
+});
+
+function matchQuery(text, q) { return !q || String(text || "").toLowerCase().includes(q); }
+
+function filterRelease(r) {
+  const q = state.q.trim().toLowerCase();
+  const g = r.gallery;
+  if (state.media === "demos" && !(g && (g.demos || []).length)) return null;
+  if (state.media === "gallery" && !g) return null;
+  if (state.media === "failed" && !(g && (g.failed || []).length)) return null;
+
+  const relText = [r.version, r.date, r.summary, r.overview, r.commitRange || "", ...(r.plannedFocus || [])].join(" ").toLowerCase();
+  const filteredChanges = {};
+  let totalChanges = 0;
+  for (const [k] of CATS) {
+    if (state.cats.size && !state.cats.has(k)) continue;
+    const arr = (r.changes?.[k] || []).filter(it => {
+      if (state.tags.size && !(it.tags || []).some(t => state.tags.has(t))) return false;
+      if (!q) return true;
+      return matchQuery([it.text, ...(it.commits || []), ...(it.tags || []), r.version].join(" "), q);
+    });
+    if (arr.length) { filteredChanges[k] = arr; totalChanges += arr.length; }
+  }
+
+  let matchedGallery = false;
+  const gMatches = { failed: [], iterations: [], passed: [], demos: [] };
+  if (g && !state.tags.size && !state.cats.size) {
+    for (const sub of ["failed", "iterations", "passed", "demos"]) {
+      for (const it of (g[sub] || [])) {
+        const hay = [it.file, it.title, it.description, it.defect, it.resolution, it.notes, it.command, it.specs, ...(it.acts || [])].join(" ");
+        if (matchQuery(hay, q)) { gMatches[sub].push(it); matchedGallery = true; }
+      }
+    }
+  } else if (g) {
+    for (const sub of ["failed", "iterations", "passed", "demos"]) gMatches[sub] = g[sub] || [];
+  }
+
+  const anyFilter = !!(q || state.cats.size || state.tags.size || state.media !== "all");
+  if (anyFilter && totalChanges === 0) {
+    if (state.cats.size || state.tags.size) return null;
+    if (q && !matchedGallery && !matchQuery(relText, q)) return null;
+  }
+  return { r, filteredChanges, totalChanges, gMatches, forceOpen: !!(q && (totalChanges > 0 || matchedGallery)) || IS_SINGLE };
+}
+
+function renderGalleryHtml(r, gMatches) {
+  const g = r.gallery;
+  if (!g) return "";
+  const tabs = [
+    ["demos", `Demos (MP4) · ${gMatches.demos.length}`, "demo"],
+    ["passed", `Passed · ${gMatches.passed.length}`, "pass"],
+    ["iterations", `Iterations · ${gMatches.iterations.length}`, "iter"],
+    ["failed", `Failed · ${gMatches.failed.length}`, "fail"],
+  ].filter(([k]) => (g[k] || []).length > 0 || (k === "failed" && (g.failedNotes || []).length) || (k === "iterations" && (g.iterationsNotes || []).length));
+  if (!tabs.length) return "";
+  let active = state.tab.get(r.version);
+  if (!active || !tabs.some(([k]) => k === active)) {
+    active = defaultTab(g);
+    if (!tabs.some(([k]) => k === active)) active = tabs[0][0];
+    state.tab.set(r.version, active);
+  }
+  const tabBtns = tabs.map(([k, lbl, cls]) => `<button class="gtab ${cls} ${active === k ? "on" : ""}" data-ver="${esc(r.version)}" data-tab="${k}">${esc(lbl)}</button>`).join("");
+  let panel = "";
+  if (active === "demos") {
+    const intro = g.demosIntro ? `<div class="note-box">${mdInline(g.demosIntro)}</div>` : "";
+    panel = intro + gMatches.demos.map(d => {
+      const src = mediaPath(r, "demos", d.file);
+      const sb = d.storyboard ? `<a href="${esc(mediaPath(r, "demos", d.storyboard))}">${esc(d.storyboard)}</a>` : "";
+      const acts = (d.acts || []).map(a => `<li>${mdInline(a)}</li>`).join("");
+      const cmd = d.command ? `<div class="cmd-row"><code>${esc(d.command)}</code><button class="copy-btn" data-copy="${esc(d.command)}">Copy</button></div>` : "";
+      return `<div class="demo-card"><h4>${esc(d.title || d.file)}</h4><div class="demo-specs">${esc(d.specs || "")}${sb ? ` · Storyboard: ${sb}` : ""} · <a href="${esc(src)}" download>Download MP4</a></div><video controls playsinline preload="metadata" src="${esc(src)}"></video>${acts ? `<ol>${acts}</ol>` : ""}${cmd}</div>`;
+    }).join("");
+  } else {
+    const introKey = active + "Intro";
+    const notesKey = active + "Notes";
+    const items = gMatches[active] || [];
+    const intro = g[introKey] ? `<div class="note-box">${mdInline(g[introKey])}</div>` : "";
+    const notes = (g[notesKey] || []).map(s => `<div class="note-box"><b>${esc(s.heading)}</b><ul>${(s.items || []).map(x => `<li>${mdInline(x)}</li>`).join("")}</ul></div>`).join("");
+    const cards = items.map((it, idx) => {
+      const src = mediaPath(r, active, it.file);
+      const def = it.defect ? `<div class="defect"><b>Defect:</b> ${mdInline(it.defect)}</div>` : "";
+      const res = it.resolution ? `<div class="resol"><b>Resolution:</b> ${mdInline(it.resolution)}</div>` : "";
+      const nts = it.notes ? `<div class="note-box" style="margin:2px 0 0">${mdInline(it.notes)}</div>` : "";
+      const cmd = it.command ? `<div class="cmd-row"><code>${esc(it.command)}</code><button class="copy-btn" data-copy="${esc(it.command)}">Copy</button></div>` : "";
+      const cmp = it.resolvedBy ? ` <a href="#" class="lb-trigger" data-ver="${esc(r.version)}" data-sub="${active}" data-idx="${idx}" data-cmp="1">Compare &rarr;</a>` : "";
+      return `<div class="img-card ${active === "failed" ? "fail" : ""}"><img loading="lazy" src="${esc(src)}" alt="${esc(it.alt || it.title)}" class="lb-trigger" data-ver="${esc(r.version)}" data-sub="${active}" data-idx="${idx}" /><div class="img-meta"><h4>${mdInline(it.title)}</h4><div class="file">${esc(it.file)}${cmp}</div><div>${mdInline(it.description || "")}</div>${def}${res}${nts}${cmd}</div></div>`;
+    }).join("");
+    panel = intro + notes + (cards ? `<div class="img-grid">${cards}</div>` : "");
+  }
+  return `<div class="sec-h">Gallery &amp; Demos</div>${g.note ? `<div class="note-box">${mdInline(g.note)}</div>` : ""}<div class="gtabs">${tabBtns}</div>${panel}`;
+}
+
+function renderStats() {
+  const rels = DATA.releases.filter(r => r.version !== "unreleased");
+  let ch = 0, imgs = 0, demos = 0, fails = 0;
+  for (const r of rels) {
+    for (const [k] of CATS) ch += (r.changes?.[k] || []).length;
+    if (r.gallery) {
+      imgs += (r.gallery.passed || []).length + (r.gallery.iterations || []).length + (r.gallery.failed || []).length;
+      fails += (r.gallery.failed || []).length;
+      demos += (r.gallery.demos || []).length;
+    }
+  }
+  if (IS_SINGLE) {
+    const r = DATA.releases[0];
+    return `<div class="stats"><div class="stat"><div class="k">Changes</div><div class="v">${ch}</div></div><div class="stat"><div class="k">MP4 Demos</div><div class="v">${demos}</div></div><div class="stat"><div class="k">Renders</div><div class="v">${imgs}</div></div><div class="stat"><div class="k">Failed Archived</div><div class="v">${fails}</div></div></div>`;
+  }
+  return `<div class="stats"><div class="stat"><div class="k">Releases</div><div class="v">${rels.length}</div></div><div class="stat"><div class="k">Changelog Items</div><div class="v">${ch}</div></div><div class="stat"><div class="k">Archived Renders</div><div class="v">${imgs}</div></div><div class="stat"><div class="k">MP4 Demos</div><div class="v">${demos}</div></div><div class="stat"><div class="k">Failed Captures</div><div class="v">${fails}</div></div></div>`;
+}
+
+function render() {
+  const filtered = DATA.releases.map(filterRelease).filter(Boolean);
+  const shownChanges = filtered.reduce((a, x) => a + x.totalChanges, 0);
+
+  const webUrl = IS_SINGLE ? "../../../web/index.html" : "../../web/index.html";
+  const allUrl = "../index.html";
+  let hdrTitle = IS_SINGLE
+    ? `Digging Game 4 <span class="badge ${DATA.releases[0].version === DATA.currentVersion ? "cur" : ""}">v${esc(DATA.releases[0].version)}</span>`
+    : `Digging Game 4 — Releases &amp; Gallery <span class="badge cur">v${esc(DATA.currentVersion)}</span>`;
+  let hdrSub = IS_SINGLE ? mdInline(DATA.releases[0].summary) : "Interactive changelog, verification render galleries, and playable headless MP4 demos generated directly from per-version <code>release.json</code> files.";
+  let navBtns = IS_SINGLE
+    ? `<a class="btn primary" href="${allUrl}">&larr; All Releases</a><a class="btn" href="${webUrl}">Web Preview</a><a class="btn" href="README.md">README.md</a><a class="btn" href="release.json">release.json</a>`
+    : `<a class="btn primary" href="${webUrl}">Play Web Preview</a><a class="btn" href="README.md">README.md</a><a class="btn" href="${esc(DATA.repoUrl)}" target="_blank" rel="noopener">GitHub</a>`;
+
+  let toolbar = "";
+  if (!IS_SINGLE) {
+    const catChips = CATS.map(([k, lbl]) => `<button class="chip cat-${k} ${state.cats.has(k) ? "on" : ""}" data-cat="${k}">${lbl}</button>`).join("");
+    const tagChips = tagList.map(([t, n]) => `<button class="chip ${state.tags.has(t) ? "on" : ""}" data-tag="${esc(t)}">${esc(t)} (${n})</button>`).join("");
+    const medChips = [["all","All"],["demos","Demos (MP4)"],["gallery","Has Gallery"],["failed","Has Failed"]].map(([k, l]) => `<button class="chip ${state.media === k ? "on" : ""}" data-media="${k}">${l}</button>`).join("");
+    const jumps = DATA.releases.map(r => `<a class="jpill" href="#${esc(r.version === "unreleased" ? "unreleased" : "v" + r.version)}" data-jump="${esc(r.version)}">${r.version === "unreleased" ? "unrel" : "v" + esc(r.version)}</a>`).join("");
+    toolbar = `<div class="toolbar">
+      <div class="tb-row">
+        <input id="dg4-q" class="search" type="search" placeholder="Search changes, commits, files, defects, commands..." value="${esc(state.q)}" />
+        <button class="btn" id="btn-exp">Expand All</button>
+        <button class="btn" id="btn-col">Collapse All</button>
+        <button class="btn" id="btn-rst">Reset</button>
+        <span class="count-note">${filtered.length}/${DATA.releases.length} releases · ${shownChanges} items</span>
+      </div>
+      <div class="tb-row"><span class="lbl">Type:</span>${catChips}<span class="lbl" style="margin-left:8px">Media:</span>${medChips}</div>
+      <div class="tb-row"><span class="lbl">Tag:</span>${tagChips}</div>
+      <div class="tb-row"><span class="lbl">Jump:</span><div class="jumps">${jumps}</div></div>
+    </div>`;
+  } else {
+    const catChips = CATS.map(([k, lbl]) => `<button class="chip cat-${k} ${state.cats.has(k) ? "on" : ""}" data-cat="${k}">${lbl}</button>`).join("");
+    toolbar = `<div class="toolbar"><div class="tb-row"><input id="dg4-q" class="search" type="search" placeholder="Filter this release..." value="${esc(state.q)}" /><span class="lbl">Type:</span>${catChips}<button class="btn" id="btn-rst">Reset</button></div></div>`;
+  }
+
+  const cards = filtered.length ? filtered.map(({ r, filteredChanges, gMatches, forceOpen }) => {
+    const isUnrel = r.version === "unreleased";
+    const isCur = r.version === DATA.currentVersion;
+    const isOpen = forceOpen || state.open.has(r.version);
+    const id = isUnrel ? "unreleased" : "v" + r.version;
+    const g = r.gallery;
+    const badges = [];
+    if (isCur) badges.push('<span class="badge cur">current</span>');
+    if (isUnrel) badges.push('<span class="badge unrel">unreleased</span>');
+    const mpills = [];
+    const nch = Object.values(filteredChanges).reduce((a, x) => a + x.length, 0);
+    if (nch) mpills.push(`<span class="mpill">${nch} chg</span>`);
+    if (g && (g.demos || []).length) mpills.push(`<span class="mpill demo">${g.demos.length} MP4</span>`);
+    if (g && (g.passed || []).length) mpills.push(`<span class="mpill pass">${g.passed.length} passed</span>`);
+    if (g && (g.failed || []).length) mpills.push(`<span class="mpill fail">${g.failed.length} failed</span>`);
+    if (!IS_SINGLE && !isUnrel) mpills.push(`<a class="mpill" href="v${esc(r.version)}/index.html" onclick="event.stopPropagation()">Standalone &rarr;</a>`);
+
+    const kv = [];
+    kv.push(`<span><b>Date:</b> ${esc(r.date)}</span>`);
+    if (r.tag) kv.push(`<span><b>Tag:</b> <code>${esc(r.tag)}</code></span>`);
+    if (r.commitRange) kv.push(`<span><b>Commits:</b> <code>${esc(r.commitRange)}</code></span>`);
+    if (!isUnrel) {
+      const rp = IS_SINGLE ? "release.json" : `v${r.version}/release.json`;
+      const cp = IS_SINGLE ? "CHANGELOG.md" : `v${r.version}/CHANGELOG.md`;
+      kv.push(`<span><a href="${esc(cp)}">CHANGELOG.md</a> · <a href="${esc(rp)}">release.json</a></span>`);
+    }
+
+    const hls = (r.highlights || []).length
+      ? `<div class="sec-h">Highlights</div><div class="hl-grid">${r.highlights.map(h => `<div class="hl-card"><h4>${mdInline(h.title)}${(h.commits || []).length ? " " + h.commits.map(c => `<span class="cmt">${esc(c)}</span>`).join(" ") : ""}</h4><ul>${(h.points || []).map(p => `<li>${mdInline(p)}</li>`).join("")}</ul></div>`).join("")}</div>`
+      : "";
+
+    const pf = (r.plannedFocus || []).length
+      ? `<div class="sec-h">Planned Focus</div><div class="hl-card"><ul>${r.plannedFocus.map(p => `<li>${mdInline(p)}</li>`).join("")}</ul></div>`
+      : "";
+
+    const chHtml = Object.keys(filteredChanges).length
+      ? `<div class="sec-h">Changelog</div>` + CATS.filter(([k]) => filteredChanges[k]).map(([k, lbl]) =>
+          `<div class="ch-group"><span class="ch-cat ${k}">${lbl} (${filteredChanges[k].length})</span><ul class="ch-list">${filteredChanges[k].map(it =>
+            `<li class="ch-item">${mdInline(it.text)}${((it.tags || []).length || (it.commits || []).length) ? `<div class="ch-tags">${(it.commits || []).map(c => `<span class="cmt">${esc(c)}</span>`).join("")}${(it.tags || []).map(t => `<span class="tag" data-tag="${esc(t)}">#${esc(t)}</span>`).join("")}</div>` : ""}</li>`
+          ).join("")}</ul></div>`
+        ).join("")
+      : "";
+
+    return `<section class="rel ${isOpen ? "open" : ""}" id="${esc(id)}">
+      <div class="rel-hdr" data-toggle="${esc(r.version)}">
+        <div class="rel-title"><span class="chev">${isOpen ? "▾" : "▸"}</span><span class="rel-ver">${isUnrel ? "Unreleased" : "v" + esc(r.version)}</span><span class="rel-date">${esc(r.date)}</span>${badges.join("")}<div class="rel-sum">${mdInline(r.summary)}</div></div>
+        <div class="rel-meta">${mpills.join("")}</div>
+      </div>
+      <div class="rel-body"><div class="kv">${kv.join("")}</div><p class="overview">${mdInline(r.overview)}</p>${pf}${hls}${chHtml}${renderGalleryHtml(r, gMatches)}</div>
+    </section>`;
+  }).join("") : `<div class="empty">No releases or items match the current filters.</div>`;
+
+  let navPair = "";
+  if (IS_SINGLE && (DATA.prevVersion || DATA.nextVersion)) {
+    navPair = `<div class="nav-pair">${DATA.prevVersion ? `<a class="btn" href="../v${esc(DATA.prevVersion)}/index.html">&larr; v${esc(DATA.prevVersion)}</a>` : "<span></span>"}${DATA.nextVersion ? `<a class="btn" href="../v${esc(DATA.nextVersion)}/index.html">v${esc(DATA.nextVersion)} &rarr;</a>` : "<span></span>"}</div>`;
+  }
+
+  root.innerHTML = `<div class="wrap">
+    <div class="hdr"><div class="hdr-left"><h1>${hdrTitle}</h1><p>${hdrSub}</p></div><div class="hdr-nav">${navBtns}</div></div>
+    ${renderStats()}
+    ${toolbar}
+    ${cards}
+    ${navPair}
+    <div class="ftr"><span>Generated from <code>docs/versions/*/release.json</code> by <code>tools/build_docs.py</code> (zero external deps).</span><span>Current version: <code>v${esc(DATA.currentVersion)}</code></span></div>
+  </div>`;
+
+  // Wire events
+  const qEl = document.getElementById("dg4-q");
+  if (qEl) {
+    qEl.addEventListener("input", () => {
+      const pos = qEl.selectionStart;
+      state.q = qEl.value;
+      render();
+      const nq = document.getElementById("dg4-q");
+      if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch (_) {} }
+    });
+  }
+  root.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => { const c = b.dataset.cat; state.cats.has(c) ? state.cats.delete(c) : state.cats.add(c); render(); });
+  root.querySelectorAll("[data-tag]").forEach(b => b.onclick = () => { const t = b.dataset.tag; state.tags.has(t) ? state.tags.delete(t) : state.tags.add(t); render(); });
+  root.querySelectorAll("[data-media]").forEach(b => b.onclick = () => { state.media = b.dataset.media; render(); });
+  root.querySelectorAll("[data-toggle]").forEach(b => b.onclick = () => { if (IS_SINGLE) return; const v = b.dataset.toggle; state.open.has(v) ? state.open.delete(v) : state.open.add(v); render(); });
+  root.querySelectorAll("[data-jump]").forEach(b => b.onclick = () => { const v = b.dataset.jump; state.open.add(v); render(); });
+  root.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { state.tab.set(b.dataset.ver, b.dataset.tab); render(); });
+  root.querySelectorAll(".copy-btn").forEach(b => b.onclick = async () => {
+    const txt = b.dataset.copy; let ok = false;
+    try { if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(txt); ok = true; } } catch (_) {}
+    b.textContent = ok ? "Copied!" : "Copy failed";
+    setTimeout(() => { b.textContent = "Copy"; }, 1200);
+  });
+  root.querySelectorAll(".lb-trigger").forEach(el => el.onclick = (e) => {
+    e.preventDefault();
+    const ver = el.dataset.ver, sub = el.dataset.sub, idx = parseInt(el.dataset.idx, 10) || 0;
+    const rel = DATA.releases.find(x => x.version === ver);
+    if (!rel || !rel.gallery) return;
+    const arr = (rel.gallery[sub] || []).map(it => ({
+      ...it, sub,
+      src: mediaPath(rel, sub, it.file),
+      compareFile: it.resolvedBy || "",
+      compareSrc: it.resolvedBy ? mediaPath(rel, "passed", it.resolvedBy) : "",
+    }));
+    lbCompare = el.dataset.cmp === "1";
+    lbItems = arr; lbIdx = idx; lbEl.classList.add("on"); renderLightbox();
+  });
+  const be = document.getElementById("btn-exp"), bc = document.getElementById("btn-col"), br = document.getElementById("btn-rst");
+  if (be) be.onclick = () => { DATA.releases.forEach(r => state.open.add(r.version)); render(); };
+  if (bc) bc.onclick = () => { state.open.clear(); render(); };
+  if (br) br.onclick = () => { state.q = ""; state.cats.clear(); state.tags.clear(); state.media = "all"; render(); };
+}
+render();
+})();</script>
+</body>
+</html>

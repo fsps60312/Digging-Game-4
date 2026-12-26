@@ -1,0 +1,179 @@
+{
+  "version": "0.5.0",
+  "date": "2026-12-24",
+  "tag": "v0.5.0",
+  "commitRange": "3690222..58d44bc",
+  "summary": "Procedural sky, 4-layer far landscape, ground plane, soil back wall, 24h cycle, WebGPU/WebGL2 & Blogspot preview",
+  "overview": "Added the full procedural sky, 4-layer far alpine landscape, ground meadow plane, recessed soil cave back wall, and animated 24-hour day/night cycle — plus the zero-dependency dual **WebGPU / WebGL 2** playable browser preview and Blogspot HTML post block with 1:1 dual tracks and partial-block digging physics.",
+  "highlights": [
+    {
+      "title": "Procedural Sky, Far Landscape & Web Port",
+      "commits": [],
+      "points": [
+        "Procedural sky, 4-layer mountain/hill silhouette landscape, meadow ground plane, recessed soil back wall behind cave holes, and 24-hour day/night cycle (`3690222`).",
+        "Dual WebGPU (primary) + WebGL 2 (fallback) browser port under `web/` (`web/index.html` and `web/blogspot-post.html`) streaming assets from GitHub Pages with `raw.githubusercontent.com` fallback (`6c75b51`).",
+        "Fixed upside-down camera basis in WebGL 2 / WebGPU shaders (`6002b05`).",
+        "Ported 1:1 dual `PodTrack`, outer-tangent belt teeth, and partial-block digging physics to web preview (`01fcfb1`).",
+        "Fixed `RigidBody` 3D Z-axis integration so digging stays working after 180° turns (`58d44bc`)."
+      ]
+    }
+  ],
+  "changes": {
+    "added": [
+      {
+        "text": "Procedural sky, 4-layer far alpine landscape, meadow ground plane, recessed soil cave back wall, and animated 24-hour day/night cycle (`3690222`).",
+        "commits": [
+          "3690222"
+        ],
+        "tags": [
+          "sky",
+          "world"
+        ]
+      },
+      {
+        "text": "Zero-dependency dual **WebGPU / WebGL 2** playable web preview (`web/index.html`) and Blogspot HTML post snippet (`web/blogspot-post.html`) loading large assets from GitHub (`6c75b51`).",
+        "commits": [
+          "6c75b51"
+        ],
+        "tags": [
+          "webgpu",
+          "web"
+        ]
+      },
+      {
+        "text": "1:1 dual `PodTrack`, outer-tangent belt teeth, and partial-block digging physics on the web preview (`01fcfb1`).",
+        "commits": [
+          "01fcfb1"
+        ],
+        "tags": [
+          "web",
+          "world",
+          "physics",
+          "pod"
+        ]
+      }
+    ],
+    "fixed": [
+      {
+        "text": "Vertical ridge striping artifacts on far landscape hills/mountains (`3690222` visual polish v1 -> v2 -> v3).",
+        "commits": [
+          "3690222"
+        ],
+        "tags": [
+          "engine"
+        ]
+      },
+      {
+        "text": "Upside-down vertical camera basis in WebGL 2 and WebGPU web shaders (`6002b05`).",
+        "commits": [
+          "6002b05"
+        ],
+        "tags": [
+          "webgpu",
+          "web",
+          "raytracer"
+        ]
+      },
+      {
+        "text": "`RigidBody` 3D Z-axis integration bug that broke digging after 180° turns (`58d44bc`).",
+        "commits": [
+          "58d44bc"
+        ],
+        "tags": [
+          "physics"
+        ]
+      }
+    ]
+  },
+  "gallery": {
+    "summary": "Full-world vista renders (`asset_viewer --world-png`) verifying the procedural sky, 4-layer far landscape, day/night cycle palettes, surface stations, and recessed cave back wall lighting.",
+    "failedIntro": "Initial landscape renders that exposed vertical striping across hill and mountain silhouettes.",
+    "iterationsIntro": "Second-pass renders after eliminating vertical striping, kept to document the final snow-peak and night-scene polish.",
+    "passedIntro": "Verified final world renders exported via `asset_viewer --world-png`.",
+    "failed": [
+      {
+        "file": "01_world_tod_sheet_v1_stripes.png",
+        "title": "Time-of-day sheet v1 vertical stripes",
+        "alt": "Time-of-day sheet v1 vertical stripes",
+        "description": "First 2×2 Dawn / Noon / Sunset / Night contact sheet (`--tod-sheet`).",
+        "defect": "Severe vertical pillar-like striping across all distant mountain and hill layers caused by computing ridge shading gradients from the horizontal X coordinate alone.",
+        "resolution": "Replaced X-only gradient shading with proper 2D ridge-normal shading.",
+        "resolvedBy": "01_world_tod_sheet_final.png"
+      },
+      {
+        "file": "02_world_afternoon_wide_v1_stripes.png",
+        "title": "Afternoon wide v1 vertical stripes",
+        "alt": "Afternoon wide v1 vertical stripes",
+        "description": "First wide afternoon surface vista behind the stations.",
+        "defect": "Vertical pillar striping across the entire mountain range.",
+        "resolution": "Fixed ridge gradient calculation; refined further in v2 and v3.",
+        "resolvedBy": "02_world_afternoon_wide_final.png"
+      },
+      {
+        "file": "03_world_sunset_ore_v1_stripes.png",
+        "title": "Sunset Ore Processing Zone v1 vertical stripes",
+        "alt": "Sunset Ore Processing Zone v1 vertical stripes",
+        "description": "First sunset render behind the Ore Processing Zone.",
+        "defect": "Vertical ridge striping across the backlit sunset mountain layers.",
+        "resolution": "Fixed ridge shading normal calculation.",
+        "resolvedBy": "03_world_sunset_ore_final.png"
+      }
+    ],
+    "iterations": [
+      {
+        "file": "01_world_afternoon_wide_v2_dimples.png",
+        "title": "Afternoon wide v2 subtle peak dimples",
+        "alt": "Afternoon wide v2 subtle peak dimples",
+        "description": "Second-pass wide afternoon vista after vertical stripes were removed.",
+        "notes": "Stripes are completely gone, but the right snow peak showed subtle dimple/crater-like noise modulation.",
+        "resolvedBy": "02_world_afternoon_wide_final.png"
+      },
+      {
+        "file": "02_world_night_v2.png",
+        "title": "Night scene v2",
+        "alt": "Night scene v2",
+        "description": "First clean night render with multi-scale star field and Pod headlights.",
+        "notes": "Validated night sky palette before final v3 silhouette/exposure tuning.",
+        "resolvedBy": "04_world_night_final.png"
+      }
+    ],
+    "passed": [
+      {
+        "file": "01_world_tod_sheet_final.png",
+        "title": "Time-of-day sheet final",
+        "alt": "Time-of-day sheet final",
+        "description": "Final 2×2 Dawn / Noon / Sunset / Night contact sheet with clean atmospheric palettes, zero vertical stripes, and star field at night.",
+        "command": "./build/make/asset_viewer --world-png world_tod_sheet.png --tod-sheet"
+      },
+      {
+        "file": "02_world_afternoon_wide_final.png",
+        "title": "Afternoon wide final",
+        "alt": "Afternoon wide final",
+        "description": "Final wide afternoon vista showing all surface stations, meadow plane, and smoothed alpine mountain silhouettes.",
+        "command": "./build/make/asset_viewer --world-png world_afternoon_wide.png --time 15"
+      },
+      {
+        "file": "03_world_sunset_ore_final.png",
+        "title": "Sunset Ore Processing Zone final",
+        "alt": "Sunset Ore Processing Zone final",
+        "description": "Final sunset lighting behind the Ore Processing Zone with warm rim glow and clean layered ridges.",
+        "command": "./build/make/asset_viewer --world-png world_sunset_ore.png --time 18.2"
+      },
+      {
+        "file": "04_world_night_final.png",
+        "title": "Night scene final",
+        "alt": "Night scene final",
+        "description": "Final night surface vista with crisp multi-scale stars, moonlight silhouette, and directional Pod headlights.",
+        "command": "./build/make/asset_viewer --world-png world_night.png --time 23"
+      },
+      {
+        "file": "05_world_underground_final.png",
+        "title": "Underground cave final",
+        "alt": "Underground cave final",
+        "description": "Underground view showing the recessed soil back wall behind dug cave holes lit by the Pod's twin directional headlights and casting block shadows.",
+        "command": "./build/make/asset_viewer --world-png world_underground.png --underground"
+      }
+    ],
+    "demos": []
+  }
+}

@@ -1,0 +1,333 @@
+{
+  "version": "0.8.0",
+  "date": "2026-12-26",
+  "tag": "v0.8.0",
+  "commitRange": "06bcab2..9d46a9b",
+  "summary": "Native C++23 WebAssembly web engine, arbitrary-X terrain (~60× bake), bilinear/jitter RT, virtual sun & viewport events, perf benchmarks",
+  "overview": "Moves the browser port onto the **native C++23 engine compiled to WebAssembly** (`wasi-sdk` `clang++ 19.1.5` reactor) with deterministic GLSL→ES3/WGSL sky compilation, cutting handwritten JS+tool code by **69%** (`283.5 KB` → `87.5 KB`). Also delivers **arbitrary-X non-repeating 6-landform far terrain** with ~60× faster chunk baking, **bilinear terrain/livery filtering & sub-pixel jitter**, **screen-consistent virtual sun look-at & viewport-anchored sky spectacles**, a **device-agnostic performance benchmark suite**, and the **independent `www/` developer ideas site**.",
+  "highlights": [
+    {
+      "title": "Native C++23 WebAssembly web port",
+      "commits": [
+        "50cf694",
+        "9e2d162",
+        "40b5f12",
+        "9d46a9b"
+      ],
+      "points": [
+        "Compiles `dg4_core`, `dg4_render_cpu`, `dg4_sim`, and `camera_controller.cpp` directly to `build/wasm/dg4_engine.wasm` (`403.6 KB` raw / `140.6 KB` deflate-raw / `187.5 KB` base64; 9 WASI imports, 30 exports) with zero external dependencies.",
+        "Compiles `shaders/raytrace.comp`'s `SkyPcg..SkyBackdrop` section deterministically to both mobile-safe GLSL ES 3.00 and WebGPU WGSL in `web/tools/cpp2js.js`.",
+        "Deletes duplicated handwritten JS modules (`01-math-and-assets.js`, `02-bvh.js`, `03-sky.js`, `04-physics-and-world.js`), reducing JS + `cpp2js.js` from `283.5 KB` to **`87.5 KB`** (`106.1 KB` including `src/apps/web_wasm/wasm_bridge.cpp`), with both `web/index.html` (`322.9 KB`) and `web/blogspot-post.html` (`323.0 KB`) well below Blogspot's `512 KB` cap.",
+        "Fixed textured block materials showing a green tint in WebGL 2 / WebGPU by emitting neutral white `(1, 1, 1)` diffuse (`0.52` gray for `soil_back_wall`) in `wasm_bridge.cpp`, covered by an automated regression check."
+      ]
+    },
+    {
+      "title": "Arbitrary-X non-repeating far terrain & ~60× faster baking",
+      "commits": [
+        "df1c0cb",
+        "001d171"
+      ],
+      "points": [
+        "Replaced periodic wrapping with native arbitrary-X generation across 6 landforms (`plains`, `plateaus`, `hills`, `mountains`, `beaches`, `bays`) using 64-bit coordinate-safe hashing, streamed through a bounded LRU chunk cache (`18` reusable texture slots).",
+        "Random 64-bit startup world seed per launch (`--seed <uint64>` in `digging_game`, `?seed=<uint>` in Web) plus `asset_viewer` seed refresh and Far-X verification scenarios (`scene-far-x-aerial` at `x = +120,000`, `scene-far-x-negative` at `x = -85,000`)."
+      ]
+    },
+    {
+      "title": "Ray-tracing quality & sky tracking upgrades",
+      "commits": [
+        "00031b2",
+        "2dc1d52",
+        "2f40042"
+      ],
+      "points": [
+        "Bilinear filtering for terrain and Pod livery textures, plus zero-extra-ray sub-pixel jitter antialiasing.",
+        "Screen-consistent virtual sun look-at (`sky::ComputeVirtualSunPosition`) for visible Cute Sun head tracking, and viewport-anchored random sky events with cancellation-free ray math across CPU, OpenGL 4.3, WebGL 2, and WebGPU."
+      ]
+    },
+    {
+      "title": "Benchmarks & developer site",
+      "commits": [
+        "06bcab2",
+        "722b8ba"
+      ],
+      "points": [
+        "Device-agnostic C++ & Web performance regression benchmark suite (`tests/test_perf_budget.cpp` and shader/upload budgets in `web/test_verify.js`).",
+        "Independent `www/` developer ideas website (`node www/test_verify.js`)."
+      ]
+    }
+  ],
+  "changes": {
+    "added": [
+      {
+        "text": "Native C++23 WebAssembly reactor (`src/apps/web_wasm/wasm_bridge.cpp`, `make wasm`) compiled via `wasi-sdk` `clang++ 19.1.5` (`--target=wasm32-wasi -std=c++23 -Oz -fno-exceptions -fno-rtti -flto`), replacing handwritten JS physics, world, sky, livery, OBJ-loader, and BVH2/BVH4 implementations with zero-copy `wasm.memory.buffer` views in `web/src/01-wasm-world.js` (`40b5f12`).",
+        "commits": [
+          "40b5f12"
+        ],
+        "tags": [
+          "wasm",
+          "web",
+          "bvh",
+          "sky",
+          "physics"
+        ]
+      },
+      {
+        "text": "In-memory OBJ/MTL loading (`LoadObjFromMemory`, `StaticProp::LoadFromMemory`, `World::LoadStationFromMemory`) and `RenderScene::FindTexture` with minimal `#ifdef __wasm__` guards in `log.cpp`, `png_decoder.cpp`, and `far_landscape_mesh.cpp` (zero native behavior change) (`40b5f12`).",
+        "commits": [
+          "40b5f12"
+        ],
+        "tags": [
+          "wasm",
+          "world",
+          "assets"
+        ]
+      },
+      {
+        "text": "Native arbitrary-X, non-repeating seed-driven 3D background terrain (6 landforms: plains, plateaus, hills, mountains, beaches, bays; 64-bit coordinate-safe hashing) with bounded LRU chunk cache (`18` reusable texture slots) (`df1c0cb`).",
+        "commits": [
+          "df1c0cb"
+        ],
+        "tags": [
+          "world",
+          "perf"
+        ]
+      },
+      {
+        "text": "Random 64-bit startup world seed per launch (`--seed <uint64>` in `digging_game`, `?seed=<uint>` in Web) persisted in `World::WorldSeed()` / `world.worldSeed` (`df1c0cb`).",
+        "commits": [
+          "df1c0cb"
+        ],
+        "tags": [
+          "sky",
+          "world"
+        ]
+      },
+      {
+        "text": "Seed-refresh option and Far-X aerial verification scenarios (`scene-far-x-aerial` at `x = +120,000`, `scene-far-x-negative` at `x = -85,000`) in `asset_viewer`, bringing the catalog to **43** verified entries (`001d171`).",
+        "commits": [
+          "001d171"
+        ],
+        "tags": [
+          "world",
+          "physics",
+          "assets"
+        ]
+      },
+      {
+        "text": "Bilinear filtering for terrain and Pod livery textures and zero-extra-ray sub-pixel jitter antialiasing (`00031b2`).",
+        "commits": [
+          "00031b2"
+        ],
+        "tags": [
+          "raytracer",
+          "world",
+          "pod"
+        ]
+      },
+      {
+        "text": "Screen-consistent virtual sun position (`sky::ComputeVirtualSunPosition`) for natural visible Cute Sun head tracking (`2dc1d52`).",
+        "commits": [
+          "2dc1d52"
+        ],
+        "tags": [
+          "sky",
+          "physics"
+        ]
+      },
+      {
+        "text": "Viewport-anchored random sky spectacles (`anchor_x`) with cancellation-free ray math `(o.x - hx) + d.x * t` in `EvalSkyEvent` across CPU, OpenGL 4.3, WebGL 2, and WebGPU (`2f40042`).",
+        "commits": [
+          "2f40042"
+        ],
+        "tags": [
+          "webgpu",
+          "web",
+          "sky"
+        ]
+      },
+      {
+        "text": "Deterministic GLSL 4.30 → GLSL ES 3.00 & WGSL sky compiler and `deflate-raw` WASM embedder in `web/tools/cpp2js.js`, plus strict WGSL static validator and maintenance-surface budget assertions in `web/test_verify.js` (`50cf694`, `9e2d162`, `40b5f12`).",
+        "commits": [
+          "50cf694",
+          "9e2d162",
+          "40b5f12"
+        ],
+        "tags": [
+          "webgpu",
+          "wasm",
+          "web",
+          "sky",
+          "world"
+        ]
+      },
+      {
+        "text": "Device-agnostic performance regression benchmark suite across C++ (`tests/test_perf_budget.cpp`) and Web (`web/test_verify.js`) (`06bcab2`).",
+        "commits": [
+          "06bcab2"
+        ],
+        "tags": [
+          "web",
+          "perf",
+          "tooling"
+        ]
+      },
+      {
+        "text": "Independent `www/` developer ideas website (`722b8ba`).",
+        "commits": [
+          "722b8ba"
+        ],
+        "tags": [
+          "tooling"
+        ]
+      }
+    ],
+    "changed": [
+      {
+        "text": "Deleted obsolete handwritten JS engine modules (`web/src/01-math-and-assets.js`, `02-bvh.js`, `03-sky.js`, `04-physics-and-world.js`), cutting JS + `cpp2js.js` maintenance surface by **69.1%** (`283.5 KB` → `87.5 KB`; `106.1 KB` including `wasm_bridge.cpp`) (`9e2d162`, `40b5f12`).",
+        "commits": [
+          "9e2d162",
+          "40b5f12"
+        ],
+        "tags": [
+          "wasm",
+          "web",
+          "bvh",
+          "sky",
+          "world"
+        ]
+      },
+      {
+        "text": "Updated `www/ideas.json` and `www/index.html` links to reflect the WebAssembly host (`web/src/01-wasm-world.js`) (`40b5f12`).",
+        "commits": [
+          "40b5f12"
+        ],
+        "tags": [
+          "wasm",
+          "web",
+          "tooling"
+        ]
+      }
+    ],
+    "fixed": [
+      {
+        "text": "Fixed green-tinted textured blocks in WebGL 2 / WebGPU web previews by emitting neutral white `(1, 1, 1)` diffuse (`(0.5, 0.5, 0.5)` ambient) for textured materials and `0.52` gray for `soil_back_wall` in `wasm_bridge.cpp`, with an automated regression check in `web/test_verify.js` (`9d46a9b`).",
+        "commits": [
+          "9d46a9b"
+        ],
+        "tags": [
+          "webgpu",
+          "wasm",
+          "web",
+          "world",
+          "tooling"
+        ]
+      },
+      {
+        "text": "Fixed floating-point cancellation for distant sky events at large `|x|` coordinates (`x = ±120,000`) (`2f40042`).",
+        "commits": [
+          "2f40042"
+        ],
+        "tags": [
+          "sky"
+        ]
+      }
+    ],
+    "performance": [
+      {
+        "text": "Optimized `FarLandscapeMesh` chunk baking (**~60× faster startup**; 10-chunk init ~`63–107 ms` native C++, ~`320–540 ms` WebAssembly) (`001d171`, `40b5f12`).",
+        "commits": [
+          "001d171",
+          "40b5f12"
+        ],
+        "tags": [
+          "wasm",
+          "sky",
+          "world",
+          "perf"
+        ]
+      },
+      {
+        "text": "Eliminated per-frame JS material repacking and switched WebGL 2 / WebGPU uploads to zero-copy views over `wasm.memory.buffer` (`40b5f12`).",
+        "commits": [
+          "40b5f12"
+        ],
+        "tags": [
+          "webgpu",
+          "wasm",
+          "web"
+        ]
+      }
+    ]
+  },
+  "gallery": {
+    "summary": "Verification renders captured for `v0.8.0` showcasing bilinear terrain/livery filtering, sub-pixel jitter antialiasing, arbitrary-X non-repeating far terrain at `x = +120,000` and `x = -85,000`, and virtual-sun Pod tracking.",
+    "failedIntro": "No failed PNG renders were archived in this release cycle.",
+    "failedNotes": [
+      {
+        "heading": "Automated Defect Caught & Fixed",
+        "items": [
+          "**WebAssembly green-tinted textured blocks (`9d46a9b`)**: Native `Material::diffuse` defaults to `(0.25, 0.87, 0.5)` (ignored by `shaders/raytrace.comp` and `cpu_raytracer.cpp` when textured), while WebGL 2 and WebGPU multiply `SampleMaterialTex(texId, tuv) * m1.xyz`. Fixed in `src/apps/web_wasm/wasm_bridge.cpp` by emitting neutral white `(1, 1, 1)` diffuse (`0.52` gray for `soil_back_wall`), with a regression check in `web/test_verify.js`."
+        ]
+      }
+    ],
+    "iterationsIntro": "No intermediate PNG renders were archived in this release cycle.",
+    "iterationsNotes": [
+      {
+        "heading": "Architectural Iteration Summary",
+        "items": [
+          "**`9e2d162` (intermediate `cpp2js` milestone)**: Compiled WGSL sky, sky controllers, Pod liveries, and `collision2d.cpp` to JS, reducing JS + `cpp2js.js` from `283.5 KB` to `232.3 KB`.",
+          "**`40b5f12` (superseded by full WebAssembly reactor)**: Compiled the entire native C++23 engine (`dg4_core` + `dg4_render_cpu` + `dg4_sim` + `camera_controller.cpp`) via `wasi-sdk` `clang++ 19.1.5` to `build/wasm/dg4_engine.wasm`, further reducing JS + `cpp2js.js` to **`87.5 KB`** (`106.1 KB` including `wasm_bridge.cpp`)."
+        ]
+      }
+    ],
+    "passedIntro": "Verified final `v0.8.0` renders generated directly by `./build/make/asset_viewer --render-png` (losslessly zlib-recompressed at level 9).",
+    "demosIntro": "Archived MP4 showcase videos and reproducible `.jsonl` storyboards generated headlessly via `dg4_agent` (`VideoRecorder` → system `ffmpeg`/`libx264`).",
+    "failed": [],
+    "iterations": [],
+    "passed": [
+      {
+        "file": "afternoon_bilinear_jitter.png",
+        "title": "Afternoon Surface Vista (Bilinear Filtering + Sub-Pixel Jitter)",
+        "alt": "Afternoon bilinear jitter",
+        "description": "Verifies bilinear terrain/livery texture sampling, sub-pixel jitter antialiasing, and surface stations against the arbitrary-X far landscape.",
+        "command": "./build/make/asset_viewer --asset scene-afternoon --width 640 --height 360 --render-png docs/versions/v0.8.0/gallery/passed/afternoon_bilinear_jitter.png"
+      },
+      {
+        "file": "far_x_positive_120k.png",
+        "title": "Far-X Positive Aerial Terrain (`x = +120,000`)",
+        "alt": "Far-X positive +120000",
+        "description": "Verifies non-repeating 64-bit coordinate-safe 6-landform terrain streaming at `x = +120,000 m`.",
+        "command": "./build/make/asset_viewer --asset scene-far-x-aerial --width 640 --height 360 --render-png docs/versions/v0.8.0/gallery/passed/far_x_positive_120k.png"
+      },
+      {
+        "file": "far_x_negative_85k.png",
+        "title": "Far-X Negative Coast (`x = -85,000`)",
+        "alt": "Far-X negative -85000",
+        "description": "Verifies non-repeating negative-X coastal terrain and curved ocean horizon at `x = -85,000 m`.",
+        "command": "./build/make/asset_viewer --asset scene-far-x-negative --width 640 --height 360 --render-png docs/versions/v0.8.0/gallery/passed/far_x_negative_85k.png"
+      },
+      {
+        "file": "cute_sun_virtual_lookat.png",
+        "title": "Cute Sun Virtual Look-At (`scene-sun-react`)",
+        "alt": "Cute sun virtual look-at",
+        "description": "Verifies screen-consistent virtual sun position (`sky::ComputeVirtualSunPosition`) driving natural visible head tracking toward the Pod.",
+        "command": "./build/make/asset_viewer --asset scene-sun-react --width 640 --height 360 --render-png docs/versions/v0.8.0/gallery/passed/cute_sun_virtual_lookat.png"
+      }
+    ],
+    "demos": [
+      {
+        "file": "v0_8_0_showcase.mp4",
+        "title": "v0.8.0 Feature Showcase",
+        "storyboard": "v0_8_0_showcase.jsonl",
+        "specs": "640×360 @ 24 fps, 10.0s (240 frames), H.264 yuv420p (+faststart)",
+        "acts": [
+          "Afternoon surface driving & braking past stations with bilinear far terrain, cute sun, and sub-pixel jitter.",
+          "Aerial sweep over arbitrary-X non-repeating terrain at `x = +120,000 m`.",
+          "Cute Sun virtual look-at & viewport-anchored Fireworks spectacle at sunset.",
+          "Multi-app transition into `physics` (`high-speed-gap-jump` + 3D debug overlay) and `asset` (Cobalt Pod turntable)."
+        ],
+        "command": "./build/make/dg4_agent --script docs/versions/v0.8.0/gallery/demos/v0_8_0_showcase.jsonl"
+      }
+    ]
+  }
+}

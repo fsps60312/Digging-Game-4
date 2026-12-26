@@ -1,0 +1,105 @@
+{
+  "version": "0.3.0",
+  "date": "2026-12-24",
+  "tag": "v0.3.0",
+  "commitRange": "b61e7ce..fb7e58f",
+  "summary": "Standalone 3D `asset_viewer`, round-roof Pod, smooth vertex normals, shielded headlights, 3 liveries",
+  "overview": "Introduced the standalone **`asset_viewer`**, modularized large translation units, added smooth per-vertex normals in the ray tracer, refined the articulated Pod with a rounded roof for ceiling steering and shielded cheek-mounted headlights, and added 3 procedural Pod liveries.",
+  "highlights": [
+    {
+      "title": "Asset Viewer & Articulated Pod",
+      "commits": [],
+      "points": [
+        "Standalone 3D ray-traced `asset_viewer` reusing `dg4_sim` + `dg4_render_gl` to inspect the Pod, OBJ+MTL models, 16 3D blocks, and 3D particles.",
+        "Round-roof Pod collider & 3D arch mesh (`18_ceiling_slide_steer` scenario) enabling smooth rotation and horizontal control while pressed against ceilings.",
+        "Headlights relocated to outer upper cheeks clear of the 50-blade drill, with bulbs seated inside opaque spotlight cones to prevent hull blowout.",
+        "Smooth per-vertex normal interpolation in `shaders/raytrace.comp` applied to Pod roof arch, headlight cones, and OBJ meshes.",
+        "Modularized `test_main.cpp`, `asset_viewer`, and `physics_visualizer` into focused translation units.",
+        "Procedural multi-material Pod liveries: **Deep-Earth Rig**, **Cobalt Vanguard**, and **Crimson Rescue** (`F8` switcher in viewer)."
+      ]
+    }
+  ],
+  "changes": {
+    "added": [
+      {
+        "text": "Standalone 3D ray-traced `asset_viewer` executable with headless verification (`b61e7ce`).",
+        "commits": [
+          "b61e7ce"
+        ],
+        "tags": [
+          "raytracer",
+          "assets"
+        ]
+      },
+      {
+        "text": "Round-roof Pod collider & 3D arch mesh for ceiling rotation and horizontal steering (`6e3920c`).",
+        "commits": [
+          "6e3920c"
+        ],
+        "tags": [
+          "sky",
+          "pod"
+        ]
+      },
+      {
+        "text": "Smooth per-vertex normal interpolation across ray tracer, Pod rounded roof, headlight cones, and OBJ meshes (`4f514cf`).",
+        "commits": [
+          "4f514cf"
+        ],
+        "tags": [
+          "raytracer",
+          "physics",
+          "pod",
+          "assets"
+        ]
+      },
+      {
+        "text": "Three procedural multi-material Pod liveries (**Deep-Earth Rig**, **Cobalt Vanguard**, **Crimson Rescue**) and `F8` switcher (`fb7e58f`).",
+        "commits": [
+          "fb7e58f"
+        ],
+        "tags": [
+          "pod"
+        ]
+      }
+    ],
+    "changed": [
+      {
+        "text": "Split `test_main.cpp`, `asset_viewer`, and `physics_visualizer` into focused modular translation units (`52f9912`).",
+        "commits": [
+          "52f9912"
+        ],
+        "tags": [
+          "physics",
+          "assets",
+          "tooling"
+        ]
+      }
+    ],
+    "fixed": [
+      {
+        "text": "Mounted headlights on outer upper cheeks clear of the 50-blade iris drill (`d96d485`).",
+        "commits": [
+          "d96d485"
+        ],
+        "tags": [
+          "raytracer",
+          "pod"
+        ]
+      },
+      {
+        "text": "Placed headlight bulbs inside opaque spotlight cones so the Pod hull is shielded from point-blank blowout (`b12bdf6`).",
+        "commits": [
+          "b12bdf6"
+        ],
+        "tags": [
+          "raytracer",
+          "physics",
+          "pod"
+        ]
+      }
+    ]
+  },
+  "galleryNote": "pre-PNG-export",
+  "gallery": null
+}

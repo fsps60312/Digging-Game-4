@@ -1,0 +1,372 @@
+{
+  "version": "0.7.0",
+  "date": "2026-12-26",
+  "tag": "v0.7.0",
+  "commitRange": "76abee9..ffe6bfc",
+  "summary": "Planetary 6,371 km curved ocean, symmetric 1 AU sun, BVH4 `FarLandscapeMesh` (~30× speedup), 17 viewer scenarios, `src/apps/` layout",
+  "overview": "Introduced the **planetary-scale curved-ocean cylinder & symmetric 1 AU Cute Sun orbit**, replaced costly per-pixel 3D terrain raymarching with a **BVH4 triangle-mesh `FarLandscapeMesh`** plus dynamic SSBO orphaning (~30× speedup back to locked **58–60 FPS** on Intel Iris Xe), added **17 built-in historical & current verification scenarios** to `asset_viewer`, and reorganized executables cleanly under `src/apps/`.",
+  "highlights": [
+    {
+      "title": "Real planetary scale ocean cylinder & symmetric 1:1 circle-on-cylinder 1 AU sun orbit",
+      "commits": [
+        "76abee9",
+        "6337ca3"
+      ],
+      "points": [
+        "Exact horizontal Earth-radius cylinder (`R_earth = 6,371 km`) curved behind twin snow-capped alpine massifs (`x ≈ ±235`) and a modest central headland (`x ≈ -6`), opening sunrise/sunset coastal bays at `x ≈ ±117` (`az = ±14.2°`).",
+        "Symmetric 1:1 circle-bent-parallel-on-cylinder orbit (`kSunOrbitHalfAngleDeg = 14.5°`, spanning `[-14.5°, +14.5°]`) for exact 50/50 day/night, constant radial distance `R_earth + 1 AU`, and uniform orbital speed."
+      ]
+    },
+    {
+      "title": "BVH4 `FarLandscapeMesh` & SSBO orphaning — ~30× GPU speedup",
+      "commits": [
+        "ffe6bfc"
+      ],
+      "points": [
+        "Replaced ~305 lines of per-pixel 96-step terrain raymarching and analytic ground/wall special cases across OpenGL 4.3, CPU, WebGL 2, and WebGPU with 8 frustum-culled X-chunks covering `x ∈ [-920, +920]`, `z ∈ [-2.5, -1050]`, Sutherland-Hodgman shoreline clipping against `sea_y(z)`, smooth vertex normals, baked `512×256` biome/surf-foam texture, and `18×18 m` darkened `Soil.png` cave back-wall quads.",
+        "Added `gl::BufferSubData` and per-frame SSBO orphaning for all 5 dynamic GPU buffers, keeping WGSL `Uniforms` at `464` bytes and shrinking `web/index.html` from `262.5 KB` to `254.3 KB`.",
+        "Restored Windows Intel Iris Xe performance from **170–232 ms/frame (~5 FPS)** to locked **58–60.1 FPS (`16.6–17.2 ms` VSync-capped; ~7.2 ms actual CPU+GPU frame work)** even with `fume3d=180`."
+      ]
+    },
+    {
+      "title": "17 built-in verification scenarios in `asset_viewer`",
+      "commits": [
+        "580f732"
+      ],
+      "points": [
+        "Added `verification_scenarios.{hpp,cpp}` (`WorldScenarioPreset` & `WorldScenarioSession`) covering `v0.5` Sky/World, `v0.6` Cute Sun & Sky Spectacles, and `v0.7` Curved Ocean, bringing the catalog to **41** verified entries with live fly/look controls, `Space` day-cycle playback, `F2`–`F6` controls, `F1` reset, adaptive `?` help, and `--asset <scene-slug> --render-png`."
+      ]
+    },
+    {
+      "title": "Cleaner executable layout under `src/apps/`",
+      "commits": [
+        "aa58894",
+        "cc73bb1"
+      ],
+      "points": [
+        "Moved `src/scenarios/` under `src/apps/physics_visualizer/scenarios/`.",
+        "Rebranded `src/tools/` → `src/apps/`, moved `digging_game` into `src/apps/digging_game/`, and promoted shared `camera_controller.{hpp,cpp}` into `src/render/` (`dg4_render_gl`) with zero cross-app includes."
+      ]
+    }
+  ],
+  "changes": {
+    "added": [
+      {
+        "text": "Planetary-scale curved ocean cylinder (`R_earth = 6,371 km`) and deterministic 3D coastal mountain terrain with twin snow-capped alpine massifs (`x ≈ ±235`), modest central headland (`x ≈ -6`), and coastal sunrise/sunset bays (`x ≈ ±117`, `az = ±14.2°`) (`76abee9`, `6337ca3`).",
+        "commits": [
+          "76abee9",
+          "6337ca3"
+        ],
+        "tags": [
+          "sky",
+          "world"
+        ]
+      },
+      {
+        "text": "`FarLandscapeMesh` (`src/world/terrain/far_landscape_mesh.{hpp,cpp}`): 8 frustum-culled BVH4 X-chunks covering `x ∈ [-920, +920]`, `z ∈ [-2.5, -1050]` with smooth vertex normals, baked `512×256` procedural biome/meadow/surf-foam texture, exact Sutherland-Hodgman shoreline clipping against `sea_y(z)`, and `18×18 m` darkened `Soil.png` cave back-wall quads (mirrored in `web/src/04-physics-and-world.js`) (`ffe6bfc`).",
+        "commits": [
+          "ffe6bfc"
+        ],
+        "tags": [
+          "web",
+          "bvh",
+          "raytracer",
+          "world",
+          "physics"
+        ]
+      },
+      {
+        "text": "17 built-in historical & current verification scenarios (`v0.5` Sky/World, `v0.6` Cute Sun & Sky Spectacles, `v0.7` Curved Ocean) in `asset_viewer` (`verification_scenarios.{hpp,cpp}`), expanding the catalog to 41 verified entries with interactive camera, `Space` day-cycle, `F2`–`F6` sun/spectacle/time controls, `F1` reset, adaptive `?` help, and `--asset <scene-slug> --render-png` (`580f732`).",
+        "commits": [
+          "580f732"
+        ],
+        "tags": [
+          "sky",
+          "physics",
+          "assets",
+          "ui"
+        ]
+      },
+      {
+        "text": "`gl::BufferSubData` in `src/render/gl_loader.{hpp,cpp}` (`ffe6bfc`).",
+        "commits": [
+          "ffe6bfc"
+        ],
+        "tags": [
+          "engine"
+        ]
+      }
+    ],
+    "changed": [
+      {
+        "text": "Replaced the initial miniature curved ocean cylinder and asymmetric sun path with a real 6,371 km horizontal ocean cylinder and exact symmetric 1:1 circle-bent-parallel-on-cylinder 1 AU sun orbit (`kSunOrbitHalfAngleDeg = 14.5°`, spanning `[-14.5°, +14.5°]`) for 50/50 day/night, uniform orbital speed, and constant radial distance (`6337ca3`).",
+        "commits": [
+          "6337ca3"
+        ],
+        "tags": [
+          "sky"
+        ]
+      },
+      {
+        "text": "Moved `src/scenarios/` under `src/apps/physics_visualizer/scenarios/` (`aa58894`).",
+        "commits": [
+          "aa58894"
+        ],
+        "tags": [
+          "physics",
+          "tooling"
+        ]
+      },
+      {
+        "text": "Rebranded `src/tools/` → `src/apps/`, moved `digging_game` into `src/apps/digging_game/`, and promoted shared `camera_controller.{hpp,cpp}` into `src/render/` (`dg4_render_gl`) with zero cross-app includes; updated `CMakeLists.txt`, `Makefile`, `AGENTS.md` files, and skills (`cc73bb1`).",
+        "commits": [
+          "cc73bb1"
+        ],
+        "tags": [
+          "tooling",
+          "docs"
+        ]
+      },
+      {
+        "text": "Simplified `shaders/raytrace.comp`, `sky_model.{hpp,cpp}`, `cpu_raytracer.cpp`, `web/src/05-renderer-webgl2.js`, and `web/src/06-renderer-webgpu.js` to focus on ray tracing (removing ~305 lines of procedural terrain raymarching and analytic ground/wall special cases); miss shader now handles only the planetary curved ocean cylinder and 1 AU Cute Sun / sky dome (`ffe6bfc`).",
+        "commits": [
+          "ffe6bfc"
+        ],
+        "tags": [
+          "webgpu",
+          "web",
+          "raytracer",
+          "sky",
+          "world"
+        ]
+      },
+      {
+        "text": "Updated `SurfaceFactor`/`AmbientScale`/`SunReaches` to treat `p.z < slab_back_z - 0.5` as outdoors with adaptive shadow bias `max(1e-3, 2e-4 * dist)` and compact 2-line aerial haze (`ffe6bfc`).",
+        "commits": [
+          "ffe6bfc"
+        ],
+        "tags": [
+          "raytracer",
+          "sky"
+        ]
+      }
+    ],
+    "fixed": [
+      {
+        "text": "Eliminated underwater terrain triangle clipping via exact Sutherland-Hodgman shoreline clipping against the curved sea cylinder (`ffe6bfc`).",
+        "commits": [
+          "ffe6bfc"
+        ],
+        "tags": [
+          "world"
+        ]
+      },
+      {
+        "text": "Updated midnight backdrop test assertion to account for cool silver-blue moonlight glitter reflected from the `+12.5°` full moon on the curved ocean cylinder (`ffe6bfc`).",
+        "commits": [
+          "ffe6bfc"
+        ],
+        "tags": [
+          "sky",
+          "tooling"
+        ]
+      }
+    ],
+    "performance": [
+      {
+        "text": "Eliminated per-pixel 96-step procedural terrain raymarching in favor of BVH4 `FarLandscapeMesh` triangles and added per-frame SSBO orphaning for all 5 dynamic GPU buffers, improving Windows Intel Iris Xe frame times from **170–232 ms (~5 FPS)** to locked **58–60.1 FPS (`16.6–17.2 ms` VSync-capped; ~7.2 ms actual CPU+GPU work)** even with `fume3d=180` (`ffe6bfc`).",
+        "commits": [
+          "ffe6bfc"
+        ],
+        "tags": [
+          "bvh",
+          "world",
+          "perf"
+        ]
+      },
+      {
+        "text": "Reduced `web/index.html` bundle size from `262.5 KB` to `254.3 KB` while preserving exact 4-renderer parity and `464`-byte WGSL `Uniforms` (`ffe6bfc`).",
+        "commits": [
+          "ffe6bfc"
+        ],
+        "tags": [
+          "webgpu",
+          "web"
+        ]
+      }
+    ]
+  },
+  "gallery": {
+    "summary": "Complete visual verification history for the planetary curved ocean cylinder, symmetric 1 AU Cute Sun orbit, BVH4 triangle-mesh `FarLandscapeMesh` conversion, and `asset_viewer` built-in verification scenarios.",
+    "failedIntro": "Early curved-ocean terrain prototypes that exposed blocked sunrise/sunset sightlines and an artificial rectangular canal cut.",
+    "iterationsIntro": "Clean intermediate milestones kept to document the progression from miniature cylinder → real Earth-scale raymarched terrain → BVH4 triangle-mesh `FarLandscapeMesh`.",
+    "passedIntro": "Verified final renders on the BVH4 `FarLandscapeMesh` + planetary 6,371 km curved-ocean build (`ffe6bfc`).",
+    "failed": [
+      {
+        "file": "01_v1_blocked_sunrise_0600.png",
+        "title": "v1 blocked sunrise at 06:00",
+        "alt": "v1 blocked sunrise at 06:00",
+        "description": "First curved-ocean prototype rendered at ground level at `06:00`.",
+        "defect": "A continuous coastal mountain wall completely blocked both the curved ocean horizon and the rising sun from the player's viewpoint.",
+        "resolution": "Repositioned mountain massifs to twin peaks flanking coastal sunrise/sunset bays (`6337ca3`).",
+        "resolvedBy": "01_sunrise_0600_final.png"
+      },
+      {
+        "file": "02_v1_blocked_sunset_1800.png",
+        "title": "v1 blocked sunset at 18:00",
+        "alt": "v1 blocked sunset at 18:00",
+        "description": "First prototype rendered at ground level at `18:00`.",
+        "defect": "The same solid ridge wall completely hid the setting sun and curved ocean surface at sunset.",
+        "resolution": "Opened coastal bays at `x ≈ ±117` (`az = ±14.2°`) so sunrise and sunset sit clearly above the ocean horizon (`6337ca3`).",
+        "resolvedBy": "03_sunset_1800_final.png"
+      },
+      {
+        "file": "03_v1_blocked_aerial_sunset.png",
+        "title": "v1 blocked aerial sunset",
+        "alt": "v1 blocked aerial sunset",
+        "description": "Aerial view of the first terrain layout at `18:00`.",
+        "defect": "Reveals the uninterrupted ridge wall spanning the horizon, leaving only a tiny high notch peeking at the sea.",
+        "resolution": "Replaced with twin snow-capped alpine massifs (`x ≈ ±235`) and a modest central headland (`x ≈ -6`).",
+        "resolvedBy": "06_aerial_sunset_1800_final.png"
+      },
+      {
+        "file": "04_v2_canal_sunset_1800.png",
+        "title": "v2 canal sunset at 18:00",
+        "alt": "v2 canal sunset at 18:00",
+        "description": "Second prototype after carving a narrow central slot through the coastal ridge.",
+        "defect": "Exposed only a thin pink ocean sliver behind the hospital and a tiny sliver of the setting sun clipped on the far right edge.",
+        "resolution": "Replaced the narrow slot cut with wide natural coastal bays framing the symmetric `±14.5°` sunrise/sunset path (`6337ca3`).",
+        "resolvedBy": "03_sunset_1800_final.png"
+      },
+      {
+        "file": "05_v2_canal_aerial_sunset.png",
+        "title": "v2 canal aerial sunset",
+        "alt": "v2 canal aerial sunset",
+        "description": "Aerial view of the narrow-slot prototype at `18:00`.",
+        "defect": "Clearly exposes an unnatural, rectangular swimming-pool-like canal punched between steep straight mountain walls.",
+        "resolution": "Replaced with organic twin alpine massifs sloping smoothly into open coastal bays (`6337ca3`).",
+        "resolvedBy": "06_aerial_sunset_1800_final.png"
+      }
+    ],
+    "iterations": [
+      {
+        "file": "01_v3_small_cyl_aerial_sunset.png",
+        "title": "v3 miniature cylinder aerial sunset",
+        "alt": "v3 miniature cylinder aerial sunset",
+        "description": "Aerial sunset over the miniature `R = 2600 m` ocean cylinder prototype with an asymmetric `[-108°, +16°]` sun orbit (`76abee9`).",
+        "notes": "Resolved the blocked ridge and canal artifacts cleanly, but used a non-Earth-scale cylinder radius and asymmetric day/night arc.",
+        "resolvedBy": "06_aerial_sunset_1800_final.png"
+      },
+      {
+        "file": "02_v3_small_cyl_aerial_midnight.png",
+        "title": "v3 miniature cylinder aerial midnight",
+        "alt": "v3 miniature cylinder aerial midnight",
+        "description": "Aerial midnight over the miniature `R = 2600 m` cylinder prototype.",
+        "notes": "Captured before upgrading to true planetary radius and symmetric 50/50 day/night orbital geometry.",
+        "resolvedBy": "08_aerial_midnight_0000_final.png"
+      },
+      {
+        "file": "03_v4_raymarched_sunrise_0600.png",
+        "title": "v4 raymarched sunrise at 06:00",
+        "alt": "v4 raymarched sunrise at 06:00",
+        "description": "Ground-level sunrise with real `6,371 km` ocean cylinder and symmetric 1 AU `±14.5°` sun orbit rendered via 96-step procedural shader raymarching (`6337ca3`).",
+        "notes": "Visually accurate, but costly per-pixel noise/raymarching caused `170–232 ms/frame` (~5 FPS) on Intel Iris Xe.",
+        "resolvedBy": "01_sunrise_0600_final.png"
+      },
+      {
+        "file": "04_v4_raymarched_afternoon_1500.png",
+        "title": "v4 raymarched afternoon at 15:00",
+        "alt": "v4 raymarched afternoon at 15:00",
+        "description": "Ground-level afternoon vista using 96-step shader raymarching (`6337ca3`).",
+        "resolvedBy": "02_afternoon_1500_final.png"
+      },
+      {
+        "file": "05_v4_raymarched_aerial_sunset.png",
+        "title": "v4 raymarched aerial sunset",
+        "alt": "v4 raymarched aerial sunset",
+        "description": "Aerial sunset over the twin alpine massifs and curved sea rendered via shader raymarching (`6337ca3`).",
+        "resolvedBy": "06_aerial_sunset_1800_final.png"
+      },
+      {
+        "file": "06_v4_raymarched_tod_sheet.png",
+        "title": "v4 raymarched time-of-day contact sheet",
+        "alt": "v4 raymarched time-of-day contact sheet",
+        "description": "2×2 Dawn / Noon / Sunset / Night contact sheet from the raymarched `6337ca3` build.",
+        "resolvedBy": "09_tod_sheet_final.png"
+      }
+    ],
+    "passed": [
+      {
+        "file": "01_sunrise_0600_final.png",
+        "title": "Final sunrise at 06:00",
+        "alt": "Final sunrise at 06:00",
+        "description": "Ground-level sunrise with the Cute Sun emerging cleanly across the eastern coastal bay over the curved ocean cylinder.",
+        "command": "./build/make/asset_viewer --asset scene-sunrise-horizon --render-png 01_sunrise_0600_final.png"
+      },
+      {
+        "file": "02_afternoon_1500_final.png",
+        "title": "Final afternoon at 15:00",
+        "alt": "Final afternoon at 15:00",
+        "description": "Afternoon surface vista behind the hospital/stations showing smooth BVH4 mountain silhouettes, baked meadow/biome texture, and open sky.",
+        "command": "./build/make/asset_viewer --asset scene-afternoon --render-png 02_afternoon_1500_final.png"
+      },
+      {
+        "file": "03_sunset_1800_final.png",
+        "title": "Final sunset at 18:00",
+        "alt": "Final sunset at 18:00",
+        "description": "Ground-level sunset with the Cute Sun framed in the western coastal bay and warm horizon glow.",
+        "command": "./build/make/asset_viewer --asset scene-sunset-horizon --render-png 03_sunset_1800_final.png"
+      },
+      {
+        "file": "04_sunset_ore_zone_final.png",
+        "title": "Final sunset Ore Processing Zone",
+        "alt": "Final sunset Ore Processing Zone",
+        "description": "Sunset behind the 3D Ore Processing Zone with backlit BVH4 alpine peaks and warm rim lighting.",
+        "command": "./build/make/asset_viewer --asset scene-sunset-ore --render-png 04_sunset_ore_zone_final.png"
+      },
+      {
+        "file": "05_underground_cave_final.png",
+        "title": "Final underground cave view",
+        "alt": "Final underground cave view",
+        "description": "Underground cave view showing the `18×18 m` darkened `Soil.png` BVH4 back-wall quads illuminated by the Pod's twin headlights with crisp block shadows.",
+        "command": "./build/make/asset_viewer --asset scene-underground --render-png 05_underground_cave_final.png"
+      },
+      {
+        "file": "06_aerial_sunset_1800_final.png",
+        "title": "Final aerial sunset at 18:00",
+        "alt": "Final aerial sunset at 18:00",
+        "description": "Elevated aerial sunset over the twin snow-capped alpine massifs, Sutherland-Hodgman clipped coastline, curved ocean cylinder, and symmetric 1 AU Cute Sun.",
+        "command": "./build/make/asset_viewer --asset scene-aerial-sunset --render-png 06_aerial_sunset_1800_final.png"
+      },
+      {
+        "file": "07_aerial_noon_1200_final.png",
+        "title": "Final aerial noon at 12:00",
+        "alt": "Final aerial noon at 12:00",
+        "description": "Elevated noon view showcasing the BVH4 terrain geometry, surf-foam shoreline, and deep blue planetary ocean.",
+        "command": "./build/make/asset_viewer --asset scene-aerial-noon --render-png 07_aerial_noon_1200_final.png"
+      },
+      {
+        "file": "08_aerial_midnight_0000_final.png",
+        "title": "Final aerial midnight at 00:00",
+        "alt": "Final aerial midnight at 00:00",
+        "description": "Elevated midnight view with star field and silver-blue moonlight glitter reflected from the `+12.5°` full moon across the curved ocean cylinder.",
+        "command": "./build/make/asset_viewer --asset scene-aerial-midnight --render-png 08_aerial_midnight_0000_final.png"
+      },
+      {
+        "file": "09_tod_sheet_final.png",
+        "title": "Final time-of-day contact sheet",
+        "alt": "Final time-of-day contact sheet",
+        "description": "2×2 Dawn / Noon / Sunset / Night contact sheet on the final BVH4 `FarLandscapeMesh` build.",
+        "command": "./build/make/asset_viewer --world-png 09_tod_sheet_final.png --tod-sheet"
+      },
+      {
+        "file": "10_scenario_fireworks_final.png",
+        "title": "Final fireworks scenario",
+        "alt": "Final fireworks scenario",
+        "description": "Built-in `scene-sky-fireworks` verification scenario rendered through `asset_viewer` showing the Cute Sun reacting to the distant 16-arm starburst above the BVH4 mountain range.",
+        "command": "./build/make/asset_viewer --asset scene-sky-fireworks --render-png 10_scenario_fireworks_final.png"
+      }
+    ],
+    "demos": []
+  }
+}

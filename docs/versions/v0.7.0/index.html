@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Digging Game 4 v0.7.0 — Release Notes & Gallery</title>
+<style>:root{
+  --bg:#0d1117;--panel:#131923;--panel2:#18202c;--line:#273142;--line2:#36435a;
+  --fg:#e6edf3;--muted:#93a1b8;--accent:#58a6ff;--accent-bg:#1b3352;
+  --add:#3fb950;--add-bg:#122d1b;--chg:#58a6ff;--chg-bg:#122742;
+  --fix:#f85149;--fix-bg:#381719;--prf:#d29922;--prf-bg:#332711;--pur:#bc8cff;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:14px;line-height:1.55}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+code{font-family:var(--mono);font-size:0.88em;background:#1f2837;color:#c9e1ff;padding:1px 5px;border-radius:4px;border:1px solid #2b374b;word-break:break-word}
+.wrap{max-width:1180px;margin:0 auto;padding:18px 16px 64px}
+.hdr{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:14px;padding:16px 18px;background:linear-gradient(135deg,#131b29,#0f1622);border:1px solid var(--line);border-radius:12px;margin-bottom:14px}
+.hdr-left h1{margin:0 0 6px;font-size:21px;font-weight:700;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.hdr-left p{margin:0;color:var(--muted);font-size:13px;max-width:740px}
+.badge{display:inline-flex;align-items:center;font-family:var(--mono);font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--accent-bg);color:#9ecbff;border:1px solid #2f5b8f}
+.badge.cur{background:var(--add-bg);color:#8be498;border-color:#266335}
+.badge.unrel{background:var(--prf-bg);color:#f0c46c;border-color:#694e1c}
+.hdr-nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:5px;background:var(--panel2);color:var(--fg);border:1px solid var(--line2);border-radius:7px;padding:6px 11px;font-size:12px;font-family:inherit;cursor:pointer;text-decoration:none}
+.btn:hover{background:#232f42;text-decoration:none}
+.btn.primary{background:var(--accent-bg);border-color:#3a6ca6;color:#d6e9ff}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:14px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:10px 12px}
+.stat .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em}
+.stat .v{font-size:20px;font-weight:700;font-family:var(--mono);margin-top:2px;color:#fff}
+.toolbar{position:sticky;top:0;z-index:20;background:rgba(13,17,23,0.94);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:14px;display:flex;flex-direction:column;gap:8px}
+.tb-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.search{flex:1 1 240px;background:#0a0e14;color:var(--fg);border:1px solid var(--line2);border-radius:7px;padding:7px 11px;font-size:13px;font-family:inherit;outline:none}
+.search:focus{border-color:var(--accent)}
+.lbl{font-size:11px;color:var(--muted);margin-right:2px;user-select:none}
+.chip{background:#151c27;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:11px;cursor:pointer;font-family:inherit;transition:all 0.12s}
+.chip:hover{border-color:var(--line2);color:var(--fg)}
+.chip.on{background:var(--accent-bg);border-color:#4176b5;color:#dbeaff}
+.chip.cat-added.on{background:var(--add-bg);border-color:#2e7d3c;color:#98eba3}
+.chip.cat-changed.on{background:var(--chg-bg);border-color:#3b76b8;color:#9ecbff}
+.chip.cat-fixed.on{background:var(--fix-bg);border-color:#9e3c37;color:#ffa198}
+.chip.cat-performance.on{background:var(--prf-bg);border-color:#8a6823;color:#f3cb72}
+.jumps{display:flex;flex-wrap:wrap;gap:5px}
+.jpill{font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:5px;background:#161d29;border:1px solid var(--line);color:#b7c5db;cursor:pointer}
+.jpill:hover{border-color:var(--accent);color:#fff;text-decoration:none}
+.count-note{font-size:12px;color:var(--muted);margin-left:auto;font-family:var(--mono)}
+.rel{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:14px;overflow:hidden;scroll-margin-top:140px}
+.rel-hdr{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;background:var(--panel2);cursor:pointer;user-select:none;border-bottom:1px solid transparent}
+.rel.open .rel-hdr{border-bottom-color:var(--line)}
+.rel-title{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.rel-ver{font-family:var(--mono);font-size:16px;font-weight:700;color:#fff}
+.rel-date{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.rel-sum{color:#c9d4e4;font-size:13px;width:100%;margin-top:2px}
+.rel-meta{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.mpill{font-size:11px;font-family:var(--mono);padding:2px 7px;border-radius:5px;background:#0e131b;border:1px solid var(--line);color:var(--muted)}
+.mpill.demo{color:#d2a8ff;border-color:#533978;background:#1f162e}
+.mpill.pass{color:#8be498;border-color:#255b31;background:#112618}
+.mpill.fail{color:#ffa198;border-color:#782f2c;background:#2b1416}
+.chev{font-family:var(--mono);color:var(--muted);font-size:13px;width:18px;text-align:center}
+.rel-body{display:none;padding:14px 16px 16px}
+.rel.open .rel-body{display:block}
+.overview{margin:0 0 12px;color:#d6deeb}
+.kv{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin-bottom:12px;padding:8px 10px;background:#0e131b;border:1px solid var(--line);border-radius:7px}
+.kv b{color:var(--fg)}
+.sec-h{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin:16px 0 8px;display:flex;align-items:center;gap:8px}
+.sec-h::after{content:"";flex:1;height:1px;background:var(--line)}
+.hl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-bottom:10px}
+.hl-card{background:#0f141d;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.hl-card h4{margin:0 0 6px;font-size:13px;color:#fff}
+.hl-card ul{margin:0;padding-left:18px;color:#c9d4e4;font-size:12.5px}
+.hl-card li{margin-bottom:3px}
+.ch-group{margin-bottom:10px}
+.ch-cat{display:inline-block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;padding:2px 8px;border-radius:5px;margin-bottom:6px}
+.ch-cat.added{background:var(--add-bg);color:#8be498;border:1px solid #266335}
+.ch-cat.changed{background:var(--chg-bg);color:#9ecbff;border:1px solid #2f5b8f}
+.ch-cat.fixed{background:var(--fix-bg);color:#ffa198;border:1px solid #82312e}
+.ch-cat.performance{background:var(--prf-bg);color:#f3cb72;border:1px solid #75581f}
+.ch-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.ch-item{background:#0f141d;border:1px solid var(--line);border-radius:7px;padding:7px 10px;font-size:13px}
+.ch-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.tag{font-family:var(--mono);font-size:10px;padding:1px 6px;border-radius:4px;background:#1a2230;color:#93b4dc;border:1px solid #29364a;cursor:pointer}
+.tag:hover{border-color:var(--accent);color:#fff}
+.cmt{font-family:var(--mono);font-size:10px;padding:1px 6px;border-radius:4px;background:#201c2b;color:#cdb4f5;border:1px solid #403259}
+.gtabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.gtab{background:#0f141d;border:1px solid var(--line);color:var(--muted);border-radius:7px;padding:5px 10px;font-size:12px;cursor:pointer;font-family:inherit}
+.gtab.on{background:var(--accent-bg);border-color:#4176b5;color:#fff}
+.gtab.demo.on{background:#231836;border-color:#744ba8;color:#ebd9ff}
+.gtab.fail.on{background:var(--fix-bg);border-color:#9e3c37;color:#ffd0cc}
+.note-box{background:#121926;border:1px solid #2c3f5e;border-left:3px solid var(--accent);border-radius:6px;padding:8px 11px;font-size:12.5px;color:#cdd8ea;margin-bottom:10px}
+.note-box ul{margin:4px 0 0;padding-left:18px}
+.demo-card{background:#0c1017;border:1px solid #35294a;border-radius:10px;padding:12px;margin-bottom:10px}
+.demo-card h4{margin:0 0 4px;font-size:14px;color:#f1e6ff}
+.demo-specs{font-family:var(--mono);font-size:11px;color:#b297d9;margin-bottom:8px}
+.demo-card video{width:100%;max-width:760px;aspect-ratio:16/9;background:#000;border-radius:7px;border:1px solid #2b3446;display:block;margin-bottom:8px}
+.demo-card ol{margin:4px 0 8px;padding-left:20px;font-size:12.5px;color:#d2dcee}
+.cmd-row{display:flex;align-items:center;gap:6px;background:#090c11;border:1px solid var(--line);border-radius:6px;padding:5px 8px;margin-top:6px}
+.cmd-row code{flex:1;background:none;border:none;padding:0;font-size:11px;color:#a5d6ff;overflow-x:auto;white-space:nowrap}
+.copy-btn{background:#1d2736;color:#d6e2f2;border:1px solid var(--line2);border-radius:5px;padding:2px 8px;font-size:11px;cursor:pointer;white-space:nowrap}
+.copy-btn:hover{background:#29364a}
+.img-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.img-card{background:#0d121a;border:1px solid var(--line);border-radius:9px;overflow:hidden;display:flex;flex-direction:column}
+.img-card.fail{border-color:#5b2b2b}
+.img-card img{width:100%;aspect-ratio:4/3;object-fit:contain;background:#070a0f;cursor:zoom-in;display:block}
+.img-meta{padding:9px 11px;font-size:12.5px;flex:1;display:flex;flex-direction:column;gap:5px}
+.img-meta h4{margin:0;font-size:13px;color:#fff}
+.img-meta .file{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.defect{background:var(--fix-bg);border:1px solid #6e2d2a;border-radius:5px;padding:5px 7px;color:#ffc8c4;font-size:12px}
+.resol{background:var(--add-bg);border:1px solid #245c30;border-radius:5px;padding:5px 7px;color:#b8f2c2;font-size:12px}
+.empty{padding:28px;text-align:center;color:var(--muted);background:var(--panel);border:1px dashed var(--line2);border-radius:10px}
+.lb{position:fixed;inset:0;z-index:100;background:rgba(4,7,11,0.92);display:none;flex-direction:column;align-items:center;justify-content:center;padding:16px}
+.lb.on{display:flex}
+.lb-bar{width:100%;max-width:1280px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px;color:#e6edf3}
+.lb-imgs{display:flex;gap:12px;width:100%;max-width:1280px;max-height:74vh;justify-content:center;align-items:center}
+.lb-pane{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.lb-pane span{font-family:var(--mono);font-size:11px;color:#9eb0c9}
+.lb-pane img{max-width:100%;max-height:70vh;object-fit:contain;border:1px solid var(--line2);border-radius:6px;background:#000}
+.lb-cap{max-width:960px;text-align:center;color:#c9d4e4;font-size:12.5px;margin-top:8px}
+.nav-pair{display:flex;justify-content:space-between;gap:10px;margin-top:16px}
+.ftr{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
+@media(max-width:640px){.lb-imgs{flex-direction:column}.img-grid{grid-template-columns:1fr}}</style>
+</head>
+<body>
+<div id="app"></div>
+<script id="dg4-data" type="application/json">{"mode":"single","currentVersion":"0.9.1","repoUrl":"https://github.com/fsps60312/Digging-Game-4","prevVersion":"0.6.0","nextVersion":"0.8.0","releases":[{"version":"0.7.0","date":"2026-12-26","tag":"v0.7.0","commitRange":"76abee9..ffe6bfc","summary":"Planetary 6,371 km curved ocean, symmetric 1 AU sun, BVH4 `FarLandscapeMesh` (~30× speedup), 17 viewer scenarios, `src/apps/` layout","overview":"Introduced the **planetary-scale curved-ocean cylinder & symmetric 1 AU Cute Sun orbit**, replaced costly per-pixel 3D terrain raymarching with a **BVH4 triangle-mesh `FarLandscapeMesh`** plus dynamic SSBO orphaning (~30× speedup back to locked **58–60 FPS** on Intel Iris Xe), added **17 built-in historical & current verification scenarios** to `asset_viewer`, and reorganized executables cleanly under `src/apps/`.","highlights":[{"title":"Real planetary scale ocean cylinder & symmetric 1:1 circle-on-cylinder 1 AU sun orbit","commits":["76abee9","6337ca3"],"points":["Exact horizontal Earth-radius cylinder (`R_earth = 6,371 km`) curved behind twin snow-capped alpine massifs (`x ≈ ±235`) and a modest central headland (`x ≈ -6`), opening sunrise/sunset coastal bays at `x ≈ ±117` (`az = ±14.2°`).","Symmetric 1:1 circle-bent-parallel-on-cylinder orbit (`kSunOrbitHalfAngleDeg = 14.5°`, spanning `[-14.5°, +14.5°]`) for exact 50/50 day/night, constant radial distance `R_earth + 1 AU`, and uniform orbital speed."]},{"title":"BVH4 `FarLandscapeMesh` & SSBO orphaning — ~30× GPU speedup","commits":["ffe6bfc"],"points":["Replaced ~305 lines of per-pixel 96-step terrain raymarching and analytic ground/wall special cases across OpenGL 4.3, CPU, WebGL 2, and WebGPU with 8 frustum-culled X-chunks covering `x ∈ [-920, +920]`, `z ∈ [-2.5, -1050]`, Sutherland-Hodgman shoreline clipping against `sea_y(z)`, smooth vertex normals, baked `512×256` biome/surf-foam texture, and `18×18 m` darkened `Soil.png` cave back-wall quads.","Added `gl::BufferSubData` and per-frame SSBO orphaning for all 5 dynamic GPU buffers, keeping WGSL `Uniforms` at `464` bytes and shrinking `web/index.html` from `262.5 KB` to `254.3 KB`.","Restored Windows Intel Iris Xe performance from **170–232 ms/frame (~5 FPS)** to locked **58–60.1 FPS (`16.6–17.2 ms` VSync-capped; ~7.2 ms actual CPU+GPU frame work)** even with `fume3d=180`."]},{"title":"17 built-in verification scenarios in `asset_viewer`","commits":["580f732"],"points":["Added `verification_scenarios.{hpp,cpp}` (`WorldScenarioPreset` & `WorldScenarioSession`) covering `v0.5` Sky/World, `v0.6` Cute Sun & Sky Spectacles, and `v0.7` Curved Ocean, bringing the catalog to **41** verified entries with live fly/look controls, `Space` day-cycle playback, `F2`–`F6` controls, `F1` reset, adaptive `?` help, and `--asset <scene-slug> --render-png`."]},{"title":"Cleaner executable layout under `src/apps/`","commits":["aa58894","cc73bb1"],"points":["Moved `src/scenarios/` under `src/apps/physics_visualizer/scenarios/`.","Rebranded `src/tools/` → `src/apps/`, moved `digging_game` into `src/apps/digging_game/`, and promoted shared `camera_controller.{hpp,cpp}` into `src/render/` (`dg4_render_gl`) with zero cross-app includes."]}],"changes":{"added":[{"text":"Planetary-scale curved ocean cylinder (`R_earth = 6,371 km`) and deterministic 3D coastal mountain terrain with twin snow-capped alpine massifs (`x ≈ ±235`), modest central headland (`x ≈ -6`), and coastal sunrise/sunset bays (`x ≈ ±117`, `az = ±14.2°`) (`76abee9`, `6337ca3`).","commits":["76abee9","6337ca3"],"tags":["sky","world"]},{"text":"`FarLandscapeMesh` (`src/world/terrain/far_landscape_mesh.{hpp,cpp}`): 8 frustum-culled BVH4 X-chunks covering `x ∈ [-920, +920]`, `z ∈ [-2.5, -1050]` with smooth vertex normals, baked `512×256` procedural biome/meadow/surf-foam texture, exact Sutherland-Hodgman shoreline clipping against `sea_y(z)`, and `18×18 m` darkened `Soil.png` cave back-wall quads (mirrored in `web/src/04-physics-and-world.js`) (`ffe6bfc`).","commits":["ffe6bfc"],"tags":["web","bvh","raytracer","world","physics"]},{"text":"17 built-in historical & current verification scenarios (`v0.5` Sky/World, `v0.6` Cute Sun & Sky Spectacles, `v0.7` Curved Ocean) in `asset_viewer` (`verification_scenarios.{hpp,cpp}`), expanding the catalog to 41 verified entries with interactive camera, `Space` day-cycle, `F2`–`F6` sun/spectacle/time controls, `F1` reset, adaptive `?` help, and `--asset <scene-slug> --render-png` (`580f732`).","commits":["580f732"],"tags":["sky","physics","assets","ui"]},{"text":"`gl::BufferSubData` in `src/render/gl_loader.{hpp,cpp}` (`ffe6bfc`).","commits":["ffe6bfc"],"tags":["engine"]}],"changed":[{"text":"Replaced the initial miniature curved ocean cylinder and asymmetric sun path with a real 6,371 km horizontal ocean cylinder and exact symmetric 1:1 circle-bent-parallel-on-cylinder 1 AU sun orbit (`kSunOrbitHalfAngleDeg = 14.5°`, spanning `[-14.5°, +14.5°]`) for 50/50 day/night, uniform orbital speed, and constant radial distance (`6337ca3`).","commits":["6337ca3"],"tags":["sky"]},{"text":"Moved `src/scenarios/` under `src/apps/physics_visualizer/scenarios/` (`aa58894`).","commits":["aa58894"],"tags":["physics","tooling"]},{"text":"Rebranded `src/tools/` → `src/apps/`, moved `digging_game` into `src/apps/digging_game/`, and promoted shared `camera_controller.{hpp,cpp}` into `src/render/` (`dg4_render_gl`) with zero cross-app includes; updated `CMakeLists.txt`, `Makefile`, `AGENTS.md` files, and skills (`cc73bb1`).","commits":["cc73bb1"],"tags":["tooling","docs"]},{"text":"Simplified `shaders/raytrace.comp`, `sky_model.{hpp,cpp}`, `cpu_raytracer.cpp`, `web/src/05-renderer-webgl2.js`, and `web/src/06-renderer-webgpu.js` to focus on ray tracing (removing ~305 lines of procedural terrain raymarching and analytic ground/wall special cases); miss shader now handles only the planetary curved ocean cylinder and 1 AU Cute Sun / sky dome (`ffe6bfc`).","commits":["ffe6bfc"],"tags":["webgpu","web","raytracer","sky","world"]},{"text":"Updated `SurfaceFactor`/`AmbientScale`/`SunReaches` to treat `p.z < slab_back_z - 0.5` as outdoors with adaptive shadow bias `max(1e-3, 2e-4 * dist)` and compact 2-line aerial haze (`ffe6bfc`).","commits":["ffe6bfc"],"tags":["raytracer","sky"]}],"fixed":[{"text":"Eliminated underwater terrain triangle clipping via exact Sutherland-Hodgman shoreline clipping against the curved sea cylinder (`ffe6bfc`).","commits":["ffe6bfc"],"tags":["world"]},{"text":"Updated midnight backdrop test assertion to account for cool silver-blue moonlight glitter reflected from the `+12.5°` full moon on the curved ocean cylinder (`ffe6bfc`).","commits":["ffe6bfc"],"tags":["sky","tooling"]}],"performance":[{"text":"Eliminated per-pixel 96-step procedural terrain raymarching in favor of BVH4 `FarLandscapeMesh` triangles and added per-frame SSBO orphaning for all 5 dynamic GPU buffers, improving Windows Intel Iris Xe frame times from **170–232 ms (~5 FPS)** to locked **58–60.1 FPS (`16.6–17.2 ms` VSync-capped; ~7.2 ms actual CPU+GPU work)** even with `fume3d=180` (`ffe6bfc`).","commits":["ffe6bfc"],"tags":["bvh","world","perf"]},{"text":"Reduced `web/index.html` bundle size from `262.5 KB` to `254.3 KB` while preserving exact 4-renderer parity and `464`-byte WGSL `Uniforms` (`ffe6bfc`).","commits":["ffe6bfc"],"tags":["webgpu","web"]}]},"gallery":{"summary":"Complete visual verification history for the planetary curved ocean cylinder, symmetric 1 AU Cute Sun orbit, BVH4 triangle-mesh `FarLandscapeMesh` conversion, and `asset_viewer` built-in verification scenarios.","failedIntro":"Early curved-ocean terrain prototypes that exposed blocked sunrise/sunset sightlines and an artificial rectangular canal cut.","iterationsIntro":"Clean intermediate milestones kept to document the progression from miniature cylinder → real Earth-scale raymarched terrain → BVH4 triangle-mesh `FarLandscapeMesh`.","passedIntro":"Verified final renders on the BVH4 `FarLandscapeMesh` + planetary 6,371 km curved-ocean build (`ffe6bfc`).","failed":[{"file":"01_v1_blocked_sunrise_0600.png","title":"v1 blocked sunrise at 06:00","alt":"v1 blocked sunrise at 06:00","description":"First curved-ocean prototype rendered at ground level at `06:00`.","defect":"A continuous coastal mountain wall completely blocked both the curved ocean horizon and the rising sun from the player's viewpoint.","resolution":"Repositioned mountain massifs to twin peaks flanking coastal sunrise/sunset bays (`6337ca3`).","resolvedBy":"01_sunrise_0600_final.png"},{"file":"02_v1_blocked_sunset_1800.png","title":"v1 blocked sunset at 18:00","alt":"v1 blocked sunset at 18:00","description":"First prototype rendered at ground level at `18:00`.","defect":"The same solid ridge wall completely hid the setting sun and curved ocean surface at sunset.","resolution":"Opened coastal bays at `x ≈ ±117` (`az = ±14.2°`) so sunrise and sunset sit clearly above the ocean horizon (`6337ca3`).","resolvedBy":"03_sunset_1800_final.png"},{"file":"03_v1_blocked_aerial_sunset.png","title":"v1 blocked aerial sunset","alt":"v1 blocked aerial sunset","description":"Aerial view of the first terrain layout at `18:00`.","defect":"Reveals the uninterrupted ridge wall spanning the horizon, leaving only a tiny high notch peeking at the sea.","resolution":"Replaced with twin snow-capped alpine massifs (`x ≈ ±235`) and a modest central headland (`x ≈ -6`).","resolvedBy":"06_aerial_sunset_1800_final.png"},{"file":"04_v2_canal_sunset_1800.png","title":"v2 canal sunset at 18:00","alt":"v2 canal sunset at 18:00","description":"Second prototype after carving a narrow central slot through the coastal ridge.","defect":"Exposed only a thin pink ocean sliver behind the hospital and a tiny sliver of the setting sun clipped on the far right edge.","resolution":"Replaced the narrow slot cut with wide natural coastal bays framing the symmetric `±14.5°` sunrise/sunset path (`6337ca3`).","resolvedBy":"03_sunset_1800_final.png"},{"file":"05_v2_canal_aerial_sunset.png","title":"v2 canal aerial sunset","alt":"v2 canal aerial sunset","description":"Aerial view of the narrow-slot prototype at `18:00`.","defect":"Clearly exposes an unnatural, rectangular swimming-pool-like canal punched between steep straight mountain walls.","resolution":"Replaced with organic twin alpine massifs sloping smoothly into open coastal bays (`6337ca3`).","resolvedBy":"06_aerial_sunset_1800_final.png"}],"iterations":[{"file":"01_v3_small_cyl_aerial_sunset.png","title":"v3 miniature cylinder aerial sunset","alt":"v3 miniature cylinder aerial sunset","description":"Aerial sunset over the miniature `R = 2600 m` ocean cylinder prototype with an asymmetric `[-108°, +16°]` sun orbit (`76abee9`).","notes":"Resolved the blocked ridge and canal artifacts cleanly, but used a non-Earth-scale cylinder radius and asymmetric day/night arc.","resolvedBy":"06_aerial_sunset_1800_final.png"},{"file":"02_v3_small_cyl_aerial_midnight.png","title":"v3 miniature cylinder aerial midnight","alt":"v3 miniature cylinder aerial midnight","description":"Aerial midnight over the miniature `R = 2600 m` cylinder prototype.","notes":"Captured before upgrading to true planetary radius and symmetric 50/50 day/night orbital geometry.","resolvedBy":"08_aerial_midnight_0000_final.png"},{"file":"03_v4_raymarched_sunrise_0600.png","title":"v4 raymarched sunrise at 06:00","alt":"v4 raymarched sunrise at 06:00","description":"Ground-level sunrise with real `6,371 km` ocean cylinder and symmetric 1 AU `±14.5°` sun orbit rendered via 96-step procedural shader raymarching (`6337ca3`).","notes":"Visually accurate, but costly per-pixel noise/raymarching caused `170–232 ms/frame` (~5 FPS) on Intel Iris Xe.","resolvedBy":"01_sunrise_0600_final.png"},{"file":"04_v4_raymarched_afternoon_1500.png","title":"v4 raymarched afternoon at 15:00","alt":"v4 raymarched afternoon at 15:00","description":"Ground-level afternoon vista using 96-step shader raymarching (`6337ca3`).","resolvedBy":"02_afternoon_1500_final.png"},{"file":"05_v4_raymarched_aerial_sunset.png","title":"v4 raymarched aerial sunset","alt":"v4 raymarched aerial sunset","description":"Aerial sunset over the twin alpine massifs and curved sea rendered via shader raymarching (`6337ca3`).","resolvedBy":"06_aerial_sunset_1800_final.png"},{"file":"06_v4_raymarched_tod_sheet.png","title":"v4 raymarched time-of-day contact sheet","alt":"v4 raymarched time-of-day contact sheet","description":"2×2 Dawn / Noon / Sunset / Night contact sheet from the raymarched `6337ca3` build.","resolvedBy":"09_tod_sheet_final.png"}],"passed":[{"file":"01_sunrise_0600_final.png","title":"Final sunrise at 06:00","alt":"Final sunrise at 06:00","description":"Ground-level sunrise with the Cute Sun emerging cleanly across the eastern coastal bay over the curved ocean cylinder.","command":"./build/make/asset_viewer --asset scene-sunrise-horizon --render-png 01_sunrise_0600_final.png"},{"file":"02_afternoon_1500_final.png","title":"Final afternoon at 15:00","alt":"Final afternoon at 15:00","description":"Afternoon surface vista behind the hospital/stations showing smooth BVH4 mountain silhouettes, baked meadow/biome texture, and open sky.","command":"./build/make/asset_viewer --asset scene-afternoon --render-png 02_afternoon_1500_final.png"},{"file":"03_sunset_1800_final.png","title":"Final sunset at 18:00","alt":"Final sunset at 18:00","description":"Ground-level sunset with the Cute Sun framed in the western coastal bay and warm horizon glow.","command":"./build/make/asset_viewer --asset scene-sunset-horizon --render-png 03_sunset_1800_final.png"},{"file":"04_sunset_ore_zone_final.png","title":"Final sunset Ore Processing Zone","alt":"Final sunset Ore Processing Zone","description":"Sunset behind the 3D Ore Processing Zone with backlit BVH4 alpine peaks and warm rim lighting.","command":"./build/make/asset_viewer --asset scene-sunset-ore --render-png 04_sunset_ore_zone_final.png"},{"file":"05_underground_cave_final.png","title":"Final underground cave view","alt":"Final underground cave view","description":"Underground cave view showing the `18×18 m` darkened `Soil.png` BVH4 back-wall quads illuminated by the Pod's twin headlights with crisp block shadows.","command":"./build/make/asset_viewer --asset scene-underground --render-png 05_underground_cave_final.png"},{"file":"06_aerial_sunset_1800_final.png","title":"Final aerial sunset at 18:00","alt":"Final aerial sunset at 18:00","description":"Elevated aerial sunset over the twin snow-capped alpine massifs, Sutherland-Hodgman clipped coastline, curved ocean cylinder, and symmetric 1 AU Cute Sun.","command":"./build/make/asset_viewer --asset scene-aerial-sunset --render-png 06_aerial_sunset_1800_final.png"},{"file":"07_aerial_noon_1200_final.png","title":"Final aerial noon at 12:00","alt":"Final aerial noon at 12:00","description":"Elevated noon view showcasing the BVH4 terrain geometry, surf-foam shoreline, and deep blue planetary ocean.","command":"./build/make/asset_viewer --asset scene-aerial-noon --render-png 07_aerial_noon_1200_final.png"},{"file":"08_aerial_midnight_0000_final.png","title":"Final aerial midnight at 00:00","alt":"Final aerial midnight at 00:00","description":"Elevated midnight view with star field and silver-blue moonlight glitter reflected from the `+12.5°` full moon across the curved ocean cylinder.","command":"./build/make/asset_viewer --asset scene-aerial-midnight --render-png 08_aerial_midnight_0000_final.png"},{"file":"09_tod_sheet_final.png","title":"Final time-of-day contact sheet","alt":"Final time-of-day contact sheet","description":"2×2 Dawn / Noon / Sunset / Night contact sheet on the final BVH4 `FarLandscapeMesh` build.","command":"./build/make/asset_viewer --world-png 09_tod_sheet_final.png --tod-sheet"},{"file":"10_scenario_fireworks_final.png","title":"Final fireworks scenario","alt":"Final fireworks scenario","description":"Built-in `scene-sky-fireworks` verification scenario rendered through `asset_viewer` showing the Cute Sun reacting to the distant 16-arm starburst above the BVH4 mountain range.","command":"./build/make/asset_viewer --asset scene-sky-fireworks --render-png 10_scenario_fireworks_final.png"}],"demos":[]}}]}</script>
+<script>(() => {
+"use strict";
+const DATA = JSON.parse(document.getElementById("dg4-data").textContent);
+const IS_SINGLE = DATA.mode === "single";
+const MEDIA_PREFIX = DATA.mediaPrefix || ""; // "" for docs/versions/index.html, "" (with v stripped) handled below
+const CATS = [["added","Added"],["changed","Changed"],["fixed","Fixed"],["performance","Performance"]];
+
+const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const safeHref = (u) => {
+  const s = String(u || "").trim();
+  if (/^(https?:\/\/|\/|\.\/|\.\.\/|#|[A-Za-z0-9_./-]+(?:#.*)?$)/.test(s) && !/^javascript:/i.test(s)) return s;
+  return "#";
+};
+function mdInline(src) {
+  let s = esc(src);
+  s = s.replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`);
+  s = s.replace(/\*\*([^*]+)\*\*/g, (_, b) => `<strong>${b}</strong>`);
+  s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => {
+    const href = safeHref(url.replace(/&amp;/g, "&"));
+    const ext = /^https?:\/\//.test(href) ? ' target="_blank" rel="noopener"' : "";
+    return `<a href="${esc(href)}"${ext}>${label}</a>`;
+  });
+  return s;
+}
+function mediaPath(rel, sub, file) {
+  if (IS_SINGLE) return `gallery/${sub}/${file}`;
+  return `v${rel.version}/gallery/${sub}/${file}`;
+}
+function allTags() {
+  const counts = new Map();
+  for (const r of DATA.releases) {
+    for (const [k] of CATS) {
+      for (const it of (r.changes?.[k] || [])) {
+        for (const t of (it.tags || [])) counts.set(t, (counts.get(t) || 0) + 1);
+      }
+    }
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+const state = {
+  q: new URLSearchParams(location.search).get("q") || "",
+  cats: new Set(),
+  tags: new Set(),
+  media: "all",
+  open: new Set(IS_SINGLE ? [DATA.releases[0].version] : (location.hash ? [location.hash.slice(1).replace(/^v/,"")] : [DATA.currentVersion])),
+  tab: new Map(),
+};
+if (!IS_SINGLE && state.open.size === 1 && !DATA.releases.some(r => state.open.has(r.version))) {
+  state.open = new Set([DATA.currentVersion]);
+}
+
+function defaultTab(g) {
+  if (!g) return "passed";
+  if ((g.demos || []).length) return "demos";
+  if ((g.passed || []).length) return "passed";
+  if ((g.failed || []).length) return "failed";
+  return "iterations";
+}
+
+const root = document.getElementById("app");
+const tagList = allTags();
+
+// Lightbox state
+let lbItems = [], lbIdx = 0, lbCompare = false;
+const lbEl = document.createElement("div");
+lbEl.className = "lb";
+lbEl.innerHTML = `<div class="lb-bar"><div id="lb-title" style="font-weight:600"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn" id="lb-cmp" style="display:none">Compare with Passed</button><button class="btn" id="lb-prev">&larr; Prev</button><button class="btn" id="lb-next">Next &rarr;</button><button class="btn" id="lb-close">Close (Esc)</button></div></div><div class="lb-imgs" id="lb-imgs"></div><div class="lb-cap" id="lb-cap"></div>`;
+document.body.appendChild(lbEl);
+
+function renderLightbox() {
+  if (!lbItems.length) return;
+  const it = lbItems[lbIdx];
+  document.getElementById("lb-title").textContent = `[${lbIdx + 1}/${lbItems.length}] ${it.title} (${it.file})`;
+  const cmpBtn = document.getElementById("lb-cmp");
+  if (it.compareSrc) {
+    cmpBtn.style.display = "inline-flex";
+    cmpBtn.textContent = lbCompare ? "Single View" : "Compare with Passed";
+    cmpBtn.classList.toggle("primary", lbCompare);
+  } else {
+    cmpBtn.style.display = "none";
+  }
+  const imgs = document.getElementById("lb-imgs");
+  if (lbCompare && it.compareSrc) {
+    imgs.innerHTML = `<div class="lb-pane"><span>${esc(it.sub.toUpperCase())}: ${esc(it.file)}</span><img src="${esc(it.src)}" alt="${esc(it.alt || it.title)}" /></div><div class="lb-pane"><span>PASSED: ${esc(it.compareFile)}</span><img src="${esc(it.compareSrc)}" alt="Passed reference" /></div>`;
+  } else {
+    imgs.innerHTML = `<div class="lb-pane"><span>${esc(it.sub.toUpperCase())}: ${esc(it.file)}</span><img src="${esc(it.src)}" alt="${esc(it.alt || it.title)}" /></div>`;
+  }
+  let cap = mdInline(it.description || "");
+  if (it.defect) cap += `<br><span style="color:#ffa198"><b>Defect:</b> ${mdInline(it.defect)}</span>`;
+  if (it.resolution) cap += `<br><span style="color:#8be498"><b>Resolution:</b> ${mdInline(it.resolution)}</span>`;
+  document.getElementById("lb-cap").innerHTML = cap;
+}
+function openLightbox(items, idx) { lbItems = items; lbIdx = idx; lbCompare = false; lbEl.classList.add("on"); renderLightbox(); }
+function closeLightbox() { lbEl.classList.remove("on"); }
+lbEl.addEventListener("click", (e) => { if (e.target === lbEl) closeLightbox(); });
+document.getElementById("lb-close").onclick = closeLightbox;
+document.getElementById("lb-prev").onclick = () => { if (lbItems.length) { lbIdx = (lbIdx - 1 + lbItems.length) % lbItems.length; lbCompare = false; renderLightbox(); } };
+document.getElementById("lb-next").onclick = () => { if (lbItems.length) { lbIdx = (lbIdx + 1) % lbItems.length; lbCompare = false; renderLightbox(); } };
+document.getElementById("lb-cmp").onclick = () => { lbCompare = !lbCompare; renderLightbox(); };
+window.addEventListener("keydown", (e) => {
+  if (!lbEl.classList.contains("on")) return;
+  if (e.key === "Escape") closeLightbox();
+  else if (e.key === "ArrowLeft") document.getElementById("lb-prev").click();
+  else if (e.key === "ArrowRight") document.getElementById("lb-next").click();
+});
+
+function matchQuery(text, q) { return !q || String(text || "").toLowerCase().includes(q); }
+
+function filterRelease(r) {
+  const q = state.q.trim().toLowerCase();
+  const g = r.gallery;
+  if (state.media === "demos" && !(g && (g.demos || []).length)) return null;
+  if (state.media === "gallery" && !g) return null;
+  if (state.media === "failed" && !(g && (g.failed || []).length)) return null;
+
+  const relText = [r.version, r.date, r.summary, r.overview, r.commitRange || "", ...(r.plannedFocus || [])].join(" ").toLowerCase();
+  const filteredChanges = {};
+  let totalChanges = 0;
+  for (const [k] of CATS) {
+    if (state.cats.size && !state.cats.has(k)) continue;
+    const arr = (r.changes?.[k] || []).filter(it => {
+      if (state.tags.size && !(it.tags || []).some(t => state.tags.has(t))) return false;
+      if (!q) return true;
+      return matchQuery([it.text, ...(it.commits || []), ...(it.tags || []), r.version].join(" "), q);
+    });
+    if (arr.length) { filteredChanges[k] = arr; totalChanges += arr.length; }
+  }
+
+  let matchedGallery = false;
+  const gMatches = { failed: [], iterations: [], passed: [], demos: [] };
+  if (g && !state.tags.size && !state.cats.size) {
+    for (const sub of ["failed", "iterations", "passed", "demos"]) {
+      for (const it of (g[sub] || [])) {
+        const hay = [it.file, it.title, it.description, it.defect, it.resolution, it.notes, it.command, it.specs, ...(it.acts || [])].join(" ");
+        if (matchQuery(hay, q)) { gMatches[sub].push(it); matchedGallery = true; }
+      }
+    }
+  } else if (g) {
+    for (const sub of ["failed", "iterations", "passed", "demos"]) gMatches[sub] = g[sub] || [];
+  }
+
+  const anyFilter = !!(q || state.cats.size || state.tags.size || state.media !== "all");
+  if (anyFilter && totalChanges === 0) {
+    if (state.cats.size || state.tags.size) return null;
+    if (q && !matchedGallery && !matchQuery(relText, q)) return null;
+  }
+  return { r, filteredChanges, totalChanges, gMatches, forceOpen: !!(q && (totalChanges > 0 || matchedGallery)) || IS_SINGLE };
+}
+
+function renderGalleryHtml(r, gMatches) {
+  const g = r.gallery;
+  if (!g) return "";
+  const tabs = [
+    ["demos", `Demos (MP4) · ${gMatches.demos.length}`, "demo"],
+    ["passed", `Passed · ${gMatches.passed.length}`, "pass"],
+    ["iterations", `Iterations · ${gMatches.iterations.length}`, "iter"],
+    ["failed", `Failed · ${gMatches.failed.length}`, "fail"],
+  ].filter(([k]) => (g[k] || []).length > 0 || (k === "failed" && (g.failedNotes || []).length) || (k === "iterations" && (g.iterationsNotes || []).length));
+  if (!tabs.length) return "";
+  let active = state.tab.get(r.version);
+  if (!active || !tabs.some(([k]) => k === active)) {
+    active = defaultTab(g);
+    if (!tabs.some(([k]) => k === active)) active = tabs[0][0];
+    state.tab.set(r.version, active);
+  }
+  const tabBtns = tabs.map(([k, lbl, cls]) => `<button class="gtab ${cls} ${active === k ? "on" : ""}" data-ver="${esc(r.version)}" data-tab="${k}">${esc(lbl)}</button>`).join("");
+  let panel = "";
+  if (active === "demos") {
+    const intro = g.demosIntro ? `<div class="note-box">${mdInline(g.demosIntro)}</div>` : "";
+    panel = intro + gMatches.demos.map(d => {
+      const src = mediaPath(r, "demos", d.file);
+      const sb = d.storyboard ? `<a href="${esc(mediaPath(r, "demos", d.storyboard))}">${esc(d.storyboard)}</a>` : "";
+      const acts = (d.acts || []).map(a => `<li>${mdInline(a)}</li>`).join("");
+      const cmd = d.command ? `<div class="cmd-row"><code>${esc(d.command)}</code><button class="copy-btn" data-copy="${esc(d.command)}">Copy</button></div>` : "";
+      return `<div class="demo-card"><h4>${esc(d.title || d.file)}</h4><div class="demo-specs">${esc(d.specs || "")}${sb ? ` · Storyboard: ${sb}` : ""} · <a href="${esc(src)}" download>Download MP4</a></div><video controls playsinline preload="metadata" src="${esc(src)}"></video>${acts ? `<ol>${acts}</ol>` : ""}${cmd}</div>`;
+    }).join("");
+  } else {
+    const introKey = active + "Intro";
+    const notesKey = active + "Notes";
+    const items = gMatches[active] || [];
+    const intro = g[introKey] ? `<div class="note-box">${mdInline(g[introKey])}</div>` : "";
+    const notes = (g[notesKey] || []).map(s => `<div class="note-box"><b>${esc(s.heading)}</b><ul>${(s.items || []).map(x => `<li>${mdInline(x)}</li>`).join("")}</ul></div>`).join("");
+    const cards = items.map((it, idx) => {
+      const src = mediaPath(r, active, it.file);
+      const def = it.defect ? `<div class="defect"><b>Defect:</b> ${mdInline(it.defect)}</div>` : "";
+      const res = it.resolution ? `<div class="resol"><b>Resolution:</b> ${mdInline(it.resolution)}</div>` : "";
+      const nts = it.notes ? `<div class="note-box" style="margin:2px 0 0">${mdInline(it.notes)}</div>` : "";
+      const cmd = it.command ? `<div class="cmd-row"><code>${esc(it.command)}</code><button class="copy-btn" data-copy="${esc(it.command)}">Copy</button></div>` : "";
+      const cmp = it.resolvedBy ? ` <a href="#" class="lb-trigger" data-ver="${esc(r.version)}" data-sub="${active}" data-idx="${idx}" data-cmp="1">Compare &rarr;</a>` : "";
+      return `<div class="img-card ${active === "failed" ? "fail" : ""}"><img loading="lazy" src="${esc(src)}" alt="${esc(it.alt || it.title)}" class="lb-trigger" data-ver="${esc(r.version)}" data-sub="${active}" data-idx="${idx}" /><div class="img-meta"><h4>${mdInline(it.title)}</h4><div class="file">${esc(it.file)}${cmp}</div><div>${mdInline(it.description || "")}</div>${def}${res}${nts}${cmd}</div></div>`;
+    }).join("");
+    panel = intro + notes + (cards ? `<div class="img-grid">${cards}</div>` : "");
+  }
+  return `<div class="sec-h">Gallery &amp; Demos</div>${g.note ? `<div class="note-box">${mdInline(g.note)}</div>` : ""}<div class="gtabs">${tabBtns}</div>${panel}`;
+}
+
+function renderStats() {
+  const rels = DATA.releases.filter(r => r.version !== "unreleased");
+  let ch = 0, imgs = 0, demos = 0, fails = 0;
+  for (const r of rels) {
+    for (const [k] of CATS) ch += (r.changes?.[k] || []).length;
+    if (r.gallery) {
+      imgs += (r.gallery.passed || []).length + (r.gallery.iterations || []).length + (r.gallery.failed || []).length;
+      fails += (r.gallery.failed || []).length;
+      demos += (r.gallery.demos || []).length;
+    }
+  }
+  if (IS_SINGLE) {
+    const r = DATA.releases[0];
+    return `<div class="stats"><div class="stat"><div class="k">Changes</div><div class="v">${ch}</div></div><div class="stat"><div class="k">MP4 Demos</div><div class="v">${demos}</div></div><div class="stat"><div class="k">Renders</div><div class="v">${imgs}</div></div><div class="stat"><div class="k">Failed Archived</div><div class="v">${fails}</div></div></div>`;
+  }
+  return `<div class="stats"><div class="stat"><div class="k">Releases</div><div class="v">${rels.length}</div></div><div class="stat"><div class="k">Changelog Items</div><div class="v">${ch}</div></div><div class="stat"><div class="k">Archived Renders</div><div class="v">${imgs}</div></div><div class="stat"><div class="k">MP4 Demos</div><div class="v">${demos}</div></div><div class="stat"><div class="k">Failed Captures</div><div class="v">${fails}</div></div></div>`;
+}
+
+function render() {
+  const filtered = DATA.releases.map(filterRelease).filter(Boolean);
+  const shownChanges = filtered.reduce((a, x) => a + x.totalChanges, 0);
+
+  const webUrl = IS_SINGLE ? "../../../web/index.html" : "../../web/index.html";
+  const allUrl = "../index.html";
+  let hdrTitle = IS_SINGLE
+    ? `Digging Game 4 <span class="badge ${DATA.releases[0].version === DATA.currentVersion ? "cur" : ""}">v${esc(DATA.releases[0].version)}</span>`
+    : `Digging Game 4 — Releases &amp; Gallery <span class="badge cur">v${esc(DATA.currentVersion)}</span>`;
+  let hdrSub = IS_SINGLE ? mdInline(DATA.releases[0].summary) : "Interactive changelog, verification render galleries, and playable headless MP4 demos generated directly from per-version <code>release.json</code> files.";
+  let navBtns = IS_SINGLE
+    ? `<a class="btn primary" href="${allUrl}">&larr; All Releases</a><a class="btn" href="${webUrl}">Web Preview</a><a class="btn" href="README.md">README.md</a><a class="btn" href="release.json">release.json</a>`
+    : `<a class="btn primary" href="${webUrl}">Play Web Preview</a><a class="btn" href="README.md">README.md</a><a class="btn" href="${esc(DATA.repoUrl)}" target="_blank" rel="noopener">GitHub</a>`;
+
+  let toolbar = "";
+  if (!IS_SINGLE) {
+    const catChips = CATS.map(([k, lbl]) => `<button class="chip cat-${k} ${state.cats.has(k) ? "on" : ""}" data-cat="${k}">${lbl}</button>`).join("");
+    const tagChips = tagList.map(([t, n]) => `<button class="chip ${state.tags.has(t) ? "on" : ""}" data-tag="${esc(t)}">${esc(t)} (${n})</button>`).join("");
+    const medChips = [["all","All"],["demos","Demos (MP4)"],["gallery","Has Gallery"],["failed","Has Failed"]].map(([k, l]) => `<button class="chip ${state.media === k ? "on" : ""}" data-media="${k}">${l}</button>`).join("");
+    const jumps = DATA.releases.map(r => `<a class="jpill" href="#${esc(r.version === "unreleased" ? "unreleased" : "v" + r.version)}" data-jump="${esc(r.version)}">${r.version === "unreleased" ? "unrel" : "v" + esc(r.version)}</a>`).join("");
+    toolbar = `<div class="toolbar">
+      <div class="tb-row">
+        <input id="dg4-q" class="search" type="search" placeholder="Search changes, commits, files, defects, commands..." value="${esc(state.q)}" />
+        <button class="btn" id="btn-exp">Expand All</button>
+        <button class="btn" id="btn-col">Collapse All</button>
+        <button class="btn" id="btn-rst">Reset</button>
+        <span class="count-note">${filtered.length}/${DATA.releases.length} releases · ${shownChanges} items</span>
+      </div>
+      <div class="tb-row"><span class="lbl">Type:</span>${catChips}<span class="lbl" style="margin-left:8px">Media:</span>${medChips}</div>
+      <div class="tb-row"><span class="lbl">Tag:</span>${tagChips}</div>
+      <div class="tb-row"><span class="lbl">Jump:</span><div class="jumps">${jumps}</div></div>
+    </div>`;
+  } else {
+    const catChips = CATS.map(([k, lbl]) => `<button class="chip cat-${k} ${state.cats.has(k) ? "on" : ""}" data-cat="${k}">${lbl}</button>`).join("");
+    toolbar = `<div class="toolbar"><div class="tb-row"><input id="dg4-q" class="search" type="search" placeholder="Filter this release..." value="${esc(state.q)}" /><span class="lbl">Type:</span>${catChips}<button class="btn" id="btn-rst">Reset</button></div></div>`;
+  }
+
+  const cards = filtered.length ? filtered.map(({ r, filteredChanges, gMatches, forceOpen }) => {
+    const isUnrel = r.version === "unreleased";
+    const isCur = r.version === DATA.currentVersion;
+    const isOpen = forceOpen || state.open.has(r.version);
+    const id = isUnrel ? "unreleased" : "v" + r.version;
+    const g = r.gallery;
+    const badges = [];
+    if (isCur) badges.push('<span class="badge cur">current</span>');
+    if (isUnrel) badges.push('<span class="badge unrel">unreleased</span>');
+    const mpills = [];
+    const nch = Object.values(filteredChanges).reduce((a, x) => a + x.length, 0);
+    if (nch) mpills.push(`<span class="mpill">${nch} chg</span>`);
+    if (g && (g.demos || []).length) mpills.push(`<span class="mpill demo">${g.demos.length} MP4</span>`);
+    if (g && (g.passed || []).length) mpills.push(`<span class="mpill pass">${g.passed.length} passed</span>`);
+    if (g && (g.failed || []).length) mpills.push(`<span class="mpill fail">${g.failed.length} failed</span>`);
+    if (!IS_SINGLE && !isUnrel) mpills.push(`<a class="mpill" href="v${esc(r.version)}/index.html" onclick="event.stopPropagation()">Standalone &rarr;</a>`);
+
+    const kv = [];
+    kv.push(`<span><b>Date:</b> ${esc(r.date)}</span>`);
+    if (r.tag) kv.push(`<span><b>Tag:</b> <code>${esc(r.tag)}</code></span>`);
+    if (r.commitRange) kv.push(`<span><b>Commits:</b> <code>${esc(r.commitRange)}</code></span>`);
+    if (!isUnrel) {
+      const rp = IS_SINGLE ? "release.json" : `v${r.version}/release.json`;
+      const cp = IS_SINGLE ? "CHANGELOG.md" : `v${r.version}/CHANGELOG.md`;
+      kv.push(`<span><a href="${esc(cp)}">CHANGELOG.md</a> · <a href="${esc(rp)}">release.json</a></span>`);
+    }
+
+    const hls = (r.highlights || []).length
+      ? `<div class="sec-h">Highlights</div><div class="hl-grid">${r.highlights.map(h => `<div class="hl-card"><h4>${mdInline(h.title)}${(h.commits || []).length ? " " + h.commits.map(c => `<span class="cmt">${esc(c)}</span>`).join(" ") : ""}</h4><ul>${(h.points || []).map(p => `<li>${mdInline(p)}</li>`).join("")}</ul></div>`).join("")}</div>`
+      : "";
+
+    const pf = (r.plannedFocus || []).length
+      ? `<div class="sec-h">Planned Focus</div><div class="hl-card"><ul>${r.plannedFocus.map(p => `<li>${mdInline(p)}</li>`).join("")}</ul></div>`
+      : "";
+
+    const chHtml = Object.keys(filteredChanges).length
+      ? `<div class="sec-h">Changelog</div>` + CATS.filter(([k]) => filteredChanges[k]).map(([k, lbl]) =>
+          `<div class="ch-group"><span class="ch-cat ${k}">${lbl} (${filteredChanges[k].length})</span><ul class="ch-list">${filteredChanges[k].map(it =>
+            `<li class="ch-item">${mdInline(it.text)}${((it.tags || []).length || (it.commits || []).length) ? `<div class="ch-tags">${(it.commits || []).map(c => `<span class="cmt">${esc(c)}</span>`).join("")}${(it.tags || []).map(t => `<span class="tag" data-tag="${esc(t)}">#${esc(t)}</span>`).join("")}</div>` : ""}</li>`
+          ).join("")}</ul></div>`
+        ).join("")
+      : "";
+
+    return `<section class="rel ${isOpen ? "open" : ""}" id="${esc(id)}">
+      <div class="rel-hdr" data-toggle="${esc(r.version)}">
+        <div class="rel-title"><span class="chev">${isOpen ? "▾" : "▸"}</span><span class="rel-ver">${isUnrel ? "Unreleased" : "v" + esc(r.version)}</span><span class="rel-date">${esc(r.date)}</span>${badges.join("")}<div class="rel-sum">${mdInline(r.summary)}</div></div>
+        <div class="rel-meta">${mpills.join("")}</div>
+      </div>
+      <div class="rel-body"><div class="kv">${kv.join("")}</div><p class="overview">${mdInline(r.overview)}</p>${pf}${hls}${chHtml}${renderGalleryHtml(r, gMatches)}</div>
+    </section>`;
+  }).join("") : `<div class="empty">No releases or items match the current filters.</div>`;
+
+  let navPair = "";
+  if (IS_SINGLE && (DATA.prevVersion || DATA.nextVersion)) {
+    navPair = `<div class="nav-pair">${DATA.prevVersion ? `<a class="btn" href="../v${esc(DATA.prevVersion)}/index.html">&larr; v${esc(DATA.prevVersion)}</a>` : "<span></span>"}${DATA.nextVersion ? `<a class="btn" href="../v${esc(DATA.nextVersion)}/index.html">v${esc(DATA.nextVersion)} &rarr;</a>` : "<span></span>"}</div>`;
+  }
+
+  root.innerHTML = `<div class="wrap">
+    <div class="hdr"><div class="hdr-left"><h1>${hdrTitle}</h1><p>${hdrSub}</p></div><div class="hdr-nav">${navBtns}</div></div>
+    ${renderStats()}
+    ${toolbar}
+    ${cards}
+    ${navPair}
+    <div class="ftr"><span>Generated from <code>docs/versions/*/release.json</code> by <code>tools/build_docs.py</code> (zero external deps).</span><span>Current version: <code>v${esc(DATA.currentVersion)}</code></span></div>
+  </div>`;
+
+  // Wire events
+  const qEl = document.getElementById("dg4-q");
+  if (qEl) {
+    qEl.addEventListener("input", () => {
+      const pos = qEl.selectionStart;
+      state.q = qEl.value;
+      render();
+      const nq = document.getElementById("dg4-q");
+      if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch (_) {} }
+    });
+  }
+  root.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => { const c = b.dataset.cat; state.cats.has(c) ? state.cats.delete(c) : state.cats.add(c); render(); });
+  root.querySelectorAll("[data-tag]").forEach(b => b.onclick = () => { const t = b.dataset.tag; state.tags.has(t) ? state.tags.delete(t) : state.tags.add(t); render(); });
+  root.querySelectorAll("[data-media]").forEach(b => b.onclick = () => { state.media = b.dataset.media; render(); });
+  root.querySelectorAll("[data-toggle]").forEach(b => b.onclick = () => { if (IS_SINGLE) return; const v = b.dataset.toggle; state.open.has(v) ? state.open.delete(v) : state.open.add(v); render(); });
+  root.querySelectorAll("[data-jump]").forEach(b => b.onclick = () => { const v = b.dataset.jump; state.open.add(v); render(); });
+  root.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { state.tab.set(b.dataset.ver, b.dataset.tab); render(); });
+  root.querySelectorAll(".copy-btn").forEach(b => b.onclick = async () => {
+    const txt = b.dataset.copy; let ok = false;
+    try { if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(txt); ok = true; } } catch (_) {}
+    b.textContent = ok ? "Copied!" : "Copy failed";
+    setTimeout(() => { b.textContent = "Copy"; }, 1200);
+  });
+  root.querySelectorAll(".lb-trigger").forEach(el => el.onclick = (e) => {
+    e.preventDefault();
+    const ver = el.dataset.ver, sub = el.dataset.sub, idx = parseInt(el.dataset.idx, 10) || 0;
+    const rel = DATA.releases.find(x => x.version === ver);
+    if (!rel || !rel.gallery) return;
+    const arr = (rel.gallery[sub] || []).map(it => ({
+      ...it, sub,
+      src: mediaPath(rel, sub, it.file),
+      compareFile: it.resolvedBy || "",
+      compareSrc: it.resolvedBy ? mediaPath(rel, "passed", it.resolvedBy) : "",
+    }));
+    lbCompare = el.dataset.cmp === "1";
+    lbItems = arr; lbIdx = idx; lbEl.classList.add("on"); renderLightbox();
+  });
+  const be = document.getElementById("btn-exp"), bc = document.getElementById("btn-col"), br = document.getElementById("btn-rst");
+  if (be) be.onclick = () => { DATA.releases.forEach(r => state.open.add(r.version)); render(); };
+  if (bc) bc.onclick = () => { state.open.clear(); render(); };
+  if (br) br.onclick = () => { state.q = ""; state.cats.clear(); state.tags.clear(); state.media = "all"; render(); };
+}
+render();
+})();</script>
+</body>
+</html>

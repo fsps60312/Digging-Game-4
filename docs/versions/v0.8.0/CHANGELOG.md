@@ -17,10 +17,10 @@
 - Deleted obsolete handwritten JS engine modules (`web/src/01-math-and-assets.js`, `02-bvh.js`, `03-sky.js`, `04-physics-and-world.js`), cutting JS + `cpp2js.js` maintenance surface by **69.1%** (`283.5 KB` → `87.5 KB`; `106.1 KB` including `wasm_bridge.cpp`) (`9e2d162`, `40b5f12`).
 - Updated `www/ideas.json` and `www/index.html` links to reflect the WebAssembly host (`web/src/01-wasm-world.js`) (`40b5f12`).
 
-### Performance
-- Optimized `FarLandscapeMesh` chunk baking (**~60× faster startup**; 10-chunk init ~`63–107 ms` native C++, ~`320–540 ms` WebAssembly) (`001d171`, `40b5f12`).
-- Eliminated per-frame JS material repacking and switched WebGL 2 / WebGPU uploads to zero-copy views over `wasm.memory.buffer` (`40b5f12`).
-
 ### Fixed
 - Fixed green-tinted textured blocks in WebGL 2 / WebGPU web previews by emitting neutral white `(1, 1, 1)` diffuse (`(0.5, 0.5, 0.5)` ambient) for textured materials and `0.52` gray for `soil_back_wall` in `wasm_bridge.cpp`, with an automated regression check in `web/test_verify.js` (`9d46a9b`).
 - Fixed floating-point cancellation for distant sky events at large `|x|` coordinates (`x = ±120,000`) (`2f40042`).
+
+### Performance
+- Optimized `FarLandscapeMesh` chunk baking (**~60× faster startup**; 10-chunk init ~`63–107 ms` native C++, ~`320–540 ms` WebAssembly) (`001d171`, `40b5f12`).
+- Eliminated per-frame JS material repacking and switched WebGL 2 / WebGPU uploads to zero-copy views over `wasm.memory.buffer` (`40b5f12`).

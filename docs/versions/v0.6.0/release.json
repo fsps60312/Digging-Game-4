@@ -1,0 +1,229 @@
+{
+  "version": "0.6.0",
+  "date": "2026-12-24",
+  "tag": "v0.6.0",
+  "commitRange": "60545dc..f14c1f8",
+  "summary": "Cute 3D sun (8 moods), `dir(pod - sun)` facing, reaction delays, Rocket / Fireworks / Meteor spectacles",
+  "overview": "Added the **Cute 3D Celestial Sun** (`z = -2600`, radius `128`, 12 scalloped petals, smooth golden halo, SDF kawaii face), 8 expressive moods including `Wince` and `Sleepy`, world-space `dir(pod.pos - sun.pos)` pod facing when reacting, a natural delayed-reaction queue (`0.15–0.55 s`), and 3 distant sky spectacles (**Rocket Launch**, **Fireworks**, **Meteor**) with full parity across CPU, OpenGL 4.3, WebGL 2, and WebGPU.",
+  "highlights": [
+    {
+      "title": "Cute 3D Sun & Sky Spectacles",
+      "commits": [],
+      "points": [
+        "Cute 3D sun with scalloped petals, smooth golden halo, and SDF facial expressions (`60545dc`).",
+        "Pod-facing only while actively reacting (`3a4bc53`), world-space `+Z` neutral frame aligned directly along `dir(pod.pos - sun.pos)` (`Dot > 0.999`) (`6a471dd`, `6201215`).",
+        "`CuteSunMode::Wince` (`> <` squeezed eyes) and `CuteSunMode::Sleepy` (dawn/sunset half-lidded yawn/doze), natural delayed-reaction queue (`0.15–0.55 s`), and 3 distant sky spectacles (**Rocket**, **Fireworks**, **Meteor**) layered between the sun and alpine peaks (`f14c1f8`).",
+        "`asset_viewer` CLI flags: `--sun-sheet`, `--sun-expr <0..7>`, `--sun-react`, `--sky-event rocket|fireworks|meteor`.",
+        "Full 4-renderer parity (CPU `sky_model.cpp`, OpenGL 4.3 `raytrace.comp`, WebGL 2 `05-renderer-webgl2.js`, WebGPU `06-renderer-webgpu.js` with `Uniforms` resized `368 → 432 → 464` bytes)."
+      ]
+    }
+  ],
+  "changes": {
+    "added": [
+      {
+        "text": "Cute 3D celestial sun (`z = -2600`, radius `128`, 12 scalloped petals, smooth halo, SDF kawaii face) with initial 6 expression modes and `--sun-sheet` / `--sun-expr` viewer flags (`60545dc`).",
+        "commits": [
+          "60545dc"
+        ],
+        "tags": [
+          "sky"
+        ]
+      },
+      {
+        "text": "`reacting_to_pod` state so the sun relaxes independently when idle and faces the Pod only during active reactions (`3a4bc53`).",
+        "commits": [
+          "3a4bc53"
+        ],
+        "tags": [
+          "sky",
+          "pod"
+        ]
+      },
+      {
+        "text": "`CuteSunMode::Wince` (`> <` eyes) and `CuteSunMode::Sleepy` (dawn/sunset doze), delayed reaction queue (`0.15–0.55 s`), and 3 distant sky spectacles (**Rocket Launch**, **Fireworks**, **Meteor**) across CPU, OpenGL 4.3, WebGL 2, and WebGPU (`f14c1f8`).",
+        "commits": [
+          "f14c1f8"
+        ],
+        "tags": [
+          "webgpu",
+          "web",
+          "sky"
+        ]
+      },
+      {
+        "text": "Semantic Versioning 2.0.0 core module (`src/core/version.hpp/.cpp`), root `VERSION`, `--version`/`-v` CLI flags, separated per-version changelogs with `tools/generate_changelog.py`, unified development galleries (`v0.4.0`–`v0.6.0`), and automated directory-doc tests.",
+        "commits": [],
+        "tags": [
+          "tooling",
+          "docs"
+        ]
+      }
+    ],
+    "changed": [
+      {
+        "text": "Replaced sun facing frame with true world-space `+Z` neutral orientation so reacting aligns `face_fwd` directly along `dir(pod.pos - sun.pos)` (`6a471dd`, `6201215`).",
+        "commits": [
+          "6a471dd",
+          "6201215"
+        ],
+        "tags": [
+          "sky",
+          "pod"
+        ]
+      },
+      {
+        "text": "Resized WebGPU `Uniforms` buffer `368 → 432 → 464` bytes for cute sun and sky-event parameters.",
+        "commits": [],
+        "tags": [
+          "webgpu",
+          "sky"
+        ]
+      }
+    ],
+    "fixed": [
+      {
+        "text": "Eliminated faint circular halo cutoff ring and separated overlapping smile / `'o'` mouth during `CuriousTilt` (`60545dc` polish).",
+        "commits": [
+          "60545dc"
+        ],
+        "tags": [
+          "engine"
+        ]
+      },
+      {
+        "text": "Widened Rocket/Meteor early-out boxes with `SmoothStep` glow fades to eliminate rectangular glow clipping, and lowered Fireworks burst height so the full 16-arm starburst fits unclipped in 16:9 (`f14c1f8`).",
+        "commits": [
+          "f14c1f8"
+        ],
+        "tags": [
+          "sky"
+        ]
+      }
+    ]
+  },
+  "gallery": {
+    "summary": "Complete visual verification history for the Cute 3D Sun, pod-facing alignment, and distant sky spectacles (**Rocket**, **Fireworks**, **Meteor**).",
+    "note": "**Note on failed captures**: Because failed renders were overwritten by subsequent re-renders to the same scratch filename, the 7 images in `failed/` were recovered verbatim from this session's cached visual-inspection snapshots (`.jpg`, ~39–79 KB each). All 7 final images in `passed/` are original lossless PNGs (zlib-recompressed identically).",
+    "failedIntro": "All 7 images below are recovered session verification captures (`.jpg`) showing defects caught by visual inspection and fixed before committing.",
+    "iterationsIntro": "No non-buggy intermediate iterations were archived separately for `v0.6.0`; every pre-final capture in this release exposed a concrete visual defect (halo ring, overlapping mouth, pod-facing angle, or spectacle clipping) and is documented under `failed/`.",
+    "passedIntro": "Verified final lossless PNG renders matching `v0.6.0` (`f14c1f8`).",
+    "failed": [
+      {
+        "file": "01_cute_sun_vista_15h_halo_ring.jpg",
+        "title": "Cute sun 15h vista halo cutoff ring",
+        "alt": "Cute sun 15h vista halo cutoff ring",
+        "description": "First 15:00 wide vista with the cute 3D sun.",
+        "defect": "Visible circular cutoff ring where the outer golden halo gradient truncated abruptly.",
+        "resolution": "Added smooth outer radial falloff (`SmoothStep(3.6f, 1.25f, rho)`).",
+        "resolvedBy": "03_cute_sun_vista_15h_idle_final.png"
+      },
+      {
+        "file": "02_cute_sun_tod_sheet_halo_ring.jpg",
+        "title": "Cute sun time-of-day sheet halo ring",
+        "alt": "Cute sun time-of-day sheet halo ring",
+        "description": "First 2×2 Dawn / Noon / Sunset / Night cute sun sheet.",
+        "defect": "Same circular halo boundary ring visible around the sun across bright daytime panels.",
+        "resolution": "Applied smooth radial halo fade across all 4 renderers.",
+        "resolvedBy": "02_cute_sun_tod_sheet_final.png"
+      },
+      {
+        "file": "03_cute_sun_expressions_mouth_overlap.jpg",
+        "title": "Cute sun expressions mouth overlap",
+        "alt": "Cute sun expressions mouth overlap",
+        "description": "First 2×2 cute sun expression close-up sheet.",
+        "defect": "Hard halo ring plus overlapping smile and `'o'` mouth glyphs during the `CuriousTilt` expression.",
+        "resolution": "Separated weights (`smile_w = 1 - SmoothStep(0.06, 0.36, mouth_o)` and `om_w = SmoothStep(0.18, 0.52, mouth_o)`).",
+        "resolvedBy": "01_cute_sun_expressions_final.png"
+      },
+      {
+        "file": "04_cute_sun_react_15h_barely_turned.jpg",
+        "title": "Cute sun react barely turned",
+        "alt": "Cute sun react barely turned",
+        "description": "Early pod-facing reaction test at 15:00.",
+        "defect": "The sun turned `< 1°` toward the Pod because its initial `base_fwd` pointed nearly straight down the camera ray.",
+        "resolution": "Switched to a true world-space `+Z` neutral frame and aligned `face_fwd` directly along `dir(pod.pos - sun.pos)` (`Dot > 0.999`) in `6201215`.",
+        "resolvedBy": "04_cute_sun_react_15h_pod_facing_final.png"
+      },
+      {
+        "file": "05_cute_sun_rocket_glow_clip.jpg",
+        "title": "Rocket glow box clipping",
+        "alt": "Rocket glow box clipping",
+        "description": "First distant Rocket Launch spectacle render.",
+        "defect": "Faint tilted rectangular glow clipping around the rocket plume where the early-out bounding box cut off exponential falloff.",
+        "resolution": "Widened the early-out box and multiplied glows by `SmoothStep` fades across all 4 renderers (`f14c1f8`).",
+        "resolvedBy": "05_cute_sun_rocket_final.png"
+      },
+      {
+        "file": "06_cute_sun_fireworks_top_clip.jpg",
+        "title": "Fireworks top-edge clip",
+        "alt": "Fireworks top-edge clip",
+        "description": "First distant Fireworks spectacle render.",
+        "defect": "Upper arms of the 16-arm starburst slightly clipped against the top edge of the 16:9 frame.",
+        "resolution": "Lowered burst height to `surface_y + 315 + 40 * rand` (`f14c1f8`).",
+        "resolvedBy": "06_cute_sun_fireworks_final.png"
+      },
+      {
+        "file": "07_cute_sun_meteor_glow_clip.jpg",
+        "title": "Meteor glow box clipping",
+        "alt": "Meteor glow box clipping",
+        "description": "First distant Meteor spectacle render.",
+        "defect": "Faint rectangular glow-box clipping along the diagonal meteor tail.",
+        "resolution": "Widened the early-out box and added `SmoothStep` tail/radial fade (`f14c1f8`).",
+        "resolvedBy": "07_cute_sun_meteor_final.png"
+      }
+    ],
+    "iterations": [],
+    "passed": [
+      {
+        "file": "01_cute_sun_expressions_final.png",
+        "title": "Cute sun expressions final",
+        "alt": "Cute sun expressions final",
+        "description": "2×2 close-up contact sheet showing crisp SDF kawaii facial expressions (`HappySquint`, `CuriousTilt`, `PlayfulWink`, `SurprisedOoh`) with smooth halo falloff and clean mouth separation.",
+        "command": "./build/make/asset_viewer --world-png cute_sun_expressions.png --sun-sheet"
+      },
+      {
+        "file": "02_cute_sun_tod_sheet_final.png",
+        "title": "Cute sun time-of-day sheet final",
+        "alt": "Cute sun time-of-day sheet final",
+        "description": "2×2 Dawn / Noon / Sunset / Night sky contact sheet with the cute 3D sun smoothly transitioning across the day/night cycle and zero halo cutoff ring.",
+        "command": "./build/make/asset_viewer --world-png cute_sun_tod_sheet.png --tod-sheet"
+      },
+      {
+        "file": "03_cute_sun_vista_15h_idle_final.png",
+        "title": "Cute sun 15h idle vista final",
+        "alt": "Cute sun 15h idle vista final",
+        "description": "15:00 idle surface vista with the sun relaxed and facing forward independently of the Pod.",
+        "command": "./build/make/asset_viewer --world-png cute_sun_vista_15h.png --time 15"
+      },
+      {
+        "file": "04_cute_sun_react_15h_pod_facing_final.png",
+        "title": "Cute sun 15h pod-facing reaction final",
+        "alt": "Cute sun 15h pod-facing reaction final",
+        "description": "15:00 reactive vista showing the cute 3D sun visibly turning toward the Pod with `face_fwd` aligned directly along `dir(pod.pos - sun.pos)` (`Dot > 0.999`).",
+        "command": "./build/make/asset_viewer --world-png cute_sun_react_15h.png --time 15 --sun-react"
+      },
+      {
+        "file": "05_cute_sun_rocket_final.png",
+        "title": "Cute sun watching distant rocket launch",
+        "alt": "Cute sun watching distant rocket launch",
+        "description": "Distant **Rocket Launch** spectacle behind the alpine ridges with smooth plume glow (zero rectangular clipping) and the sun turned left in awe (`'o'`).",
+        "command": "./build/make/asset_viewer --world-png cute_sun_rocket.png --time 15 --sky-event rocket"
+      },
+      {
+        "file": "06_cute_sun_fireworks_final.png",
+        "title": "Cute sun watching distant fireworks",
+        "alt": "Cute sun watching distant fireworks",
+        "description": "Distant **Fireworks** spectacle with the full 16-arm starburst cleanly framed unclipped inside the 16:9 top edge while the sun watches left.",
+        "command": "./build/make/asset_viewer --world-png cute_sun_fireworks.png --time 15 --sky-event fireworks"
+      },
+      {
+        "file": "07_cute_sun_meteor_final.png",
+        "title": "Cute sun watching distant meteor",
+        "alt": "Cute sun watching distant meteor",
+        "description": "Distant **Meteor** streaking across the sky with smooth radial/tail falloff (zero glow-box clipping) as the sun tracks it.",
+        "command": "./build/make/asset_viewer --world-png cute_sun_meteor.png --time 15 --sky-event meteor"
+      }
+    ],
+    "demos": []
+  }
+}

@@ -87,6 +87,8 @@ function checkWebSkyBudgets(label, srcText, startTok, endTok, oceanSig, noiseTok
   assert.ok(!/[^\x00-\x7F]/.test(blogMatch[1]), "blogspot-post.html <script> must be pure 7-bit ASCII");
   assert.ok(blogHtml.includes("https://fsps60312.github.io/Digging-Game-4/assets/"), "GitHub Pages host missing");
   assert.ok(blogHtml.includes("https://raw.githubusercontent.com/fsps60312/Digging-Game-4/main/assets/"), "raw fallback host missing");
+  assert.ok(indexHtml.includes("../docs/versions/index.html"), "web/index.html missing interactive changelog link");
+  assert.ok(blogHtml.includes("https://fsps60312.github.io/Digging-Game-4/docs/versions/index.html"), "blogspot-post.html missing interactive changelog link");
   assert.ok(blogHtml.includes("precision highp sampler2D;"), "WebGL2 must declare precision highp sampler2D");
   assert.ok(blogHtml.includes("#dg4-root"), "CSS must be scoped under #dg4-root");
   for (const id of ["dg4-power", "dg4-log-btn", "dg4-log-dl", "dg4-log-copy", "dg4-log-view"]) {

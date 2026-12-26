@@ -1,0 +1,80 @@
+{
+  "version": "0.1.0",
+  "date": "2026-12-23",
+  "tag": "v0.1.0",
+  "commitRange": "e996068..af351df",
+  "summary": "Zero-dep C++/OpenGL 4.3 BVH4 ray tracer, adaptive physics, logging, TDR fixes, hierarchical `AGENTS.md`",
+  "overview": "Initial foundation of **Digging Game 4**: a zero-external-dependency native C++/OpenGL 4.3 Core 2.5D ray-traced mining engine replacing GLFW, GLEW, GLM, and SOIL with clean internal static libraries (`dg4_core`, `dg4_render_cpu`, `dg4_sim`, `dg4_platform`, `dg4_render_gl`).",
+  "highlights": [
+    {
+      "title": "Core Engine & Ray Tracer",
+      "commits": [],
+      "points": [
+        "Compact 64-byte FP16 SoA BVH4 compute-shader ray tracer (`shaders/raytrace.comp`) with conservative FP16 bounds.",
+        "Double-precision 4-phase synchronized adaptive rigid-body physics preserving CSRT's substep loop.",
+        "Chunked terrain grid, articulated 3D Pod, and genuine 3D `Gravel` & translucent `Fume` particle meshes.",
+        "File/console diagnostic logger (`digging_game.log`), crash handlers, Win32 QuickEdit freeze guard, VSync default, TDR translucency fixes, and stall breakdown logging.",
+        "Hierarchical `AGENTS.md` docs for every directory level and workspace AI skills."
+      ]
+    }
+  ],
+  "changes": {
+    "added": [
+      {
+        "text": "Zero-external-dependency native C++/OpenGL 4.3 Core engine architecture split into `dg4_core`, `dg4_render_cpu`, `dg4_sim`, `dg4_platform`, and `dg4_render_gl` (`e996068`).",
+        "commits": [
+          "e996068"
+        ],
+        "tags": [
+          "engine"
+        ]
+      },
+      {
+        "text": "Precision double-precision 4-phase adaptive rigid-body physics (`ResetForces -> ComputeForces -> GetMaxSafeDt -> UpdateVelocity -> UpdatePosition`).",
+        "commits": [],
+        "tags": [
+          "physics"
+        ]
+      },
+      {
+        "text": "Instance-based SBVH/SAH to 64-byte FP16 BVH4 builder and compute-shader ray tracer.",
+        "commits": [],
+        "tags": [
+          "bvh",
+          "raytracer"
+        ]
+      },
+      {
+        "text": "Thread-safe file/console diagnostic logger (`digging_game.log`), crash flushers, and auto asset/shader root resolution (`6ef7292`).",
+        "commits": [
+          "6ef7292"
+        ],
+        "tags": [
+          "raytracer"
+        ]
+      },
+      {
+        "text": "Hierarchical `AGENTS.md` guides and `.agents/skills/` workflows (`af351df`).",
+        "commits": [
+          "af351df"
+        ],
+        "tags": [
+          "docs"
+        ]
+      }
+    ],
+    "fixed": [
+      {
+        "text": "GPU translucency/TDR freezes, Win32 QuickEdit console stall, default VSync enablement, and per-frame stall breakdown logging (`4bad42f`).",
+        "commits": [
+          "4bad42f"
+        ],
+        "tags": [
+          "raytracer"
+        ]
+      }
+    ]
+  },
+  "galleryNote": "pre-PNG-export",
+  "gallery": null
+}
