@@ -101,11 +101,27 @@ struct WorldPngOptions {
 	uint64_t seed_override = sky::kDefaultTerrainSeed;
 };
 
+struct VideoExportOptions {
+	std::string output_path;
+	std::string frames_dir;
+	int width = 640;
+	int height = 360;
+	int fps = 24;
+	double duration_sec = 4.0;
+	double orbit_deg = 360.0;
+	int crf = 20;
+	bool live_play = true;
+	std::string caption;
+	PngExportOptions base;
+};
+
 int RunHeadlessVerify(std::vector<AssetEntry>& entries, const std::vector<size_t>& targets,
 	const std::string& assets_dir, bool enable_sbvh);
 int RunRenderToPng(std::vector<AssetEntry>& entries, size_t target_idx,
 	const std::string& assets_dir, const PngExportOptions& opts);
 int RunWorldRenderToPng(const WorldPngOptions& opts);
+int RunRecordToMp4(std::vector<AssetEntry>& entries, size_t target_idx,
+	const std::string& assets_dir, const VideoExportOptions& opts);
 
 } // namespace viewer
 } // namespace dg4

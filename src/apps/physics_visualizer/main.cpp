@@ -21,12 +21,21 @@ int main(int argc, char** argv) {
 	std::string cli_category;
 	bool headless = false;
 	bool list_only = false;
+	bool record_mp4 = false;
+	bool has_size_override = false;
+	PhysicsVideoOptions vid_opts;
 	std::string cli_assets, cli_shaders, cli_log;
 
 	for (int i = 1; i < argc; ++i) {
 		const std::string arg = argv[i];
-		if (arg == "--width" && i + 1 < argc) cfg.width = std::atoi(argv[++i]);
-		else if (arg == "--height" && i + 1 < argc) cfg.height = std::atoi(argv[++i]);
+		if (arg == "--width" && i + 1 < argc) { cfg.width = std::atoi(argv[++i]); has_size_override = true; }
+		else if (arg == "--height" && i + 1 < argc) { cfg.height = std::atoi(argv[++i]); has_size_override = true; }
+		else if (arg == "--record-mp4" && i + 1 < argc) { record_mp4 = true; vid_opts.output_path = argv[++i]; }
+		else if (arg == "--frames-dir" && i + 1 < argc) { record_mp4 = true; vid_opts.frames_dir = argv[++i]; }
+		else if (arg == "--duration" && i + 1 < argc) vid_opts.duration_sec = std::atof(argv[++i]);
+		else if (arg == "--fps" && i + 1 < argc) vid_opts.fps = std::atoi(argv[++i]);
+		else if (arg == "--crf" && i + 1 < argc) vid_opts.crf = std::atoi(argv[++i]);
+		else if (arg == "--caption" && i + 1 < argc) vid_opts.caption = argv[++i];
 		else if (arg == "--scenario" && i + 1 < argc) cli_scenario = argv[++i];
 		else if (arg == "--category" && i + 1 < argc) cli_category = argv[++i];
 		else if (arg == "--list") list_only = true;
@@ -52,6 +61,9 @@ int main(int argc, char** argv) {
 			          << "  --scenario <id|slug>  Start at (or run headless) scenario by ID or slug\n"
 			          << "  --category <name>     Filter scenarios by category (e.g. Digging, Flight)\n"
 			          << "  --headless            Run matching scenarios headlessly without GUI and exit\n"
+			          << "  --record-mp4 <file>   Record active scenario to MP4 headlessly (ffmpeg)\n"
+			          << "  --frames-dir <dir>    Write PNG frame sequence instead of MP4\n"
+			          << "  --duration S --fps N --crf N --caption <text>\n"
 			          << "  --slow                Start at 0.25x slow motion\n"
 			          << "  --no-overlay          Start with 3D debug overlay hidden\n"
 			          << "  --width N --height N --no-vsync --no-sbvh\n";
@@ -92,6 +104,19 @@ int main(int argc, char** argv) {
 		argc > 0 ? argv[0] : "", cli_assets, cli_shaders,
 		cli_log.empty() ? std::string() : cli_log);
 
+	if (record_mp4) {
+		size_t target_idx = active_indices[cfg.start_pos];
+		if (!cli_scenario.empty()) {
+			const auto found = FindScenarioIndex(cli_scenario);
+			if (found.has_value()) target_idx = *found;
+		}
+		vid_opts.width = has_size_override ? cfg.width : 640;
+		vid_opts.height = has_size_override ? cfg.height : 360;
+		vid_opts.time_scale = cfg.init_time_scale;
+		vid_opts.debug_overlay = cfg.debug_overlay;
+		vid_opts.enable_sbvh = cfg.enable_sbvh;
+		return RunRecordScenarioToMp4(paths.assets_dir, target_idx, vid_opts);
+	}
 	if (headless) {
 		return RunHeadlessSuite(paths.assets_dir, active_indices);
 	}

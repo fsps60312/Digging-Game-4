@@ -47,3 +47,4 @@ dg4_core (core/, assets/)                   [zero OS/GL deps]
   - `create-asset-viewer`
   - `add-block-or-gameplay-feature`
   - `versioning-and-gallery`
+  - `record-demo-video`

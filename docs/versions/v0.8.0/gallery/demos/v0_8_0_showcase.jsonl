@@ -1,0 +1,35 @@
+# Digging Game 4 v0.8.0 Showcase Storyboard (4 acts, 640x360 @ 24 fps, ~10.0s / 240 frames)
+{"cmd":"init","mode":"game","width":640,"height":360,"fps":24,"time":15.0,"livery":0,"seed":"0x20261223CAFEBABE"}
+{"cmd":"record_start","output":"docs/versions/v0.8.0/gallery/demos/v0_8_0_showcase.mp4","width":640,"height":360,"fps":24,"crf":21,"preset":"veryfast"}
+
+# Act 1: Afternoon Surface Vista — driving right past stations + bilinear terrain & sub-pixel jitter (2.5s = 60f)
+{"cmd":"set_pod_pose","pos":[9.0,-22.0,0.0],"vel":[0,0,0],"snap_camera":true}
+{"cmd":"set_camera","mode":"follow"}
+{"cmd":"caption","text":"# Digging Game 4 v0.8.0 Showcase\n* Act 1: Drive & Dig + Bilinear Far Terrain"}
+{"cmd":"step","frames":30,"right":true,"record":true}
+{"cmd":"step","frames":30,"brake":true,"record":true}
+
+# Act 2: Arbitrary-X Far Terrain sweep at x = +120,000 m (2.5s = 60f)
+{"cmd":"caption","text":"# Arbitrary-X Non-Repeating Terrain\n* x = +120,000 m | 64-bit coordinate-safe"}
+{"cmd":"set_camera","mode":"fixed","pos":[119900,32,60],"look_at":[120180,-10,-650],"fov_deg":60}
+{"cmd":"set_camera","mode":"fixed","pos":[120260,36,60],"look_at":[120360,-10,-650],"fov_deg":60,"lerp_frames":60}
+{"cmd":"step","frames":60,"record":true}
+
+# Act 3: Cute Sun Virtual Look-At + Viewport-Anchored Fireworks (2.5s = 60f)
+{"cmd":"caption","text":"# Virtual Sun Tracking & Sky Spectacles\n* Viewport-anchored fireworks"}
+{"cmd":"set_time","hours":17.6,"paused":true}
+{"cmd":"set_sun_preset","preset":5,"react_to_pod":true}
+{"cmd":"set_camera","mode":"fixed","pos":[3,-10,55],"look_at":[3,10,-200],"fov_deg":60}
+{"cmd":"trigger_sky_event","kind":"fireworks","anchor_x":3}
+{"cmd":"step","frames":60,"record":true}
+
+# Act 4: Multi-App Agent Showcase — Physics Visualizer + Asset Viewer Pod Turntable (2.5s = 60f)
+{"cmd":"caption","text":"# Multi-App Demo: Physics Visualizer\n* high-speed-gap-jump + 3D debug overlay"}
+{"cmd":"load_scenario","slug":"high-speed-gap-jump","debug_overlay":true}
+{"cmd":"step","frames":30,"scripted":true,"record":true}
+{"cmd":"caption","text":"# Multi-App Demo: Asset Viewer\n* Articulated Pod turntable (Cobalt livery)"}
+{"cmd":"load_asset","slug":"pod","livery":1,"yaw_deg":20,"pitch_deg":18,"dist_scale":2.5}
+{"cmd":"step","frames":30,"orbit_deg_per_sec":120,"record":true}
+
+{"cmd":"record_stop"}
+{"cmd":"quit"}

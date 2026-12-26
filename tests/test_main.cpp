@@ -17,6 +17,7 @@ int main() {
 	TestPhysicsLandingFlightDiggingAnd3DParticles();
 	TestAllPhysicsScenarios();
 	TestPerformanceRegressionBudgets();
+	TestDemoRecorderAndAgent();
 
 	if (FailureCount() == 0) {
 		std::cout << "\nALL HEADLESS TESTS PASSED!\n";

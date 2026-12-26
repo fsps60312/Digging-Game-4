@@ -15,10 +15,12 @@ CORE_SRCS := \
 
 RENDER_CPU_SRCS := \
 	src/render/bvh_builder.cpp \
+	src/render/camera_controller.cpp \
 	src/render/cpu_raytracer.cpp \
 	src/render/hud_overlay.cpp \
 	src/render/render_scene.cpp \
-	src/render/sky_model.cpp
+	src/render/sky_model.cpp \
+	src/render/video_recorder.cpp
 
 SIM_SRCS := \
 	src/physics/collision2d.cpp \
@@ -60,10 +62,18 @@ PLATFORM_SRCS := \
 	src/platform/window_x11.cpp
 
 RENDER_GL_SRCS := \
-	src/render/camera_controller.cpp \
 	src/render/gl_loader.cpp \
 	src/render/shader.cpp \
 	src/render/raytracer_renderer.cpp
+
+VIEWER_CORE_SRCS := \
+	src/apps/asset_viewer/asset_catalog.cpp \
+	src/apps/asset_viewer/verification_scenarios.cpp \
+	src/apps/asset_viewer/studio_scene.cpp
+
+AGENT_SRCS := \
+	src/apps/demo_recorder/agent_session.cpp \
+	src/apps/demo_recorder/main.cpp
 
 GAME_SRCS := \
 	src/apps/digging_game/game_app.cpp \
@@ -75,9 +85,6 @@ VIS_SRCS := \
 	src/apps/physics_visualizer/main.cpp
 
 VIEWER_SRCS := \
-	src/apps/asset_viewer/asset_catalog.cpp \
-	src/apps/asset_viewer/verification_scenarios.cpp \
-	src/apps/asset_viewer/studio_scene.cpp \
 	src/apps/asset_viewer/viewer_app.cpp \
 	src/apps/asset_viewer/main.cpp
 
@@ -91,22 +98,25 @@ TEST_SRCS := \
 	tests/test_world_gen.cpp \
 	tests/test_scenarios.cpp \
 	tests/test_perf_budget.cpp \
+	tests/test_demo_recorder.cpp \
 	tests/test_main.cpp
 
 CORE_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(CORE_SRCS))
 RENDER_CPU_OBJS := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(RENDER_CPU_SRCS))
 SIM_OBJS        := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(SIM_SRCS))
 SCENARIO_OBJS   := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(SCENARIO_SRCS))
+VIEWER_CORE_OBJS:= $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(VIEWER_CORE_SRCS))
 PLATFORM_OBJS   := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(PLATFORM_SRCS))
 RENDER_GL_OBJS  := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(RENDER_GL_SRCS))
 GAME_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(GAME_SRCS))
 VIS_OBJS        := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(VIS_SRCS))
 VIEWER_OBJS     := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(VIEWER_SRCS))
+AGENT_OBJS      := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(AGENT_SRCS))
 TEST_OBJS       := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(TEST_SRCS))
 
 .PHONY: all test wasm changelog clean
 
-all: $(BUILD_DIR)/digging_game $(BUILD_DIR)/physics_visualizer $(BUILD_DIR)/asset_viewer $(BUILD_DIR)/dg4_tests
+all: $(BUILD_DIR)/digging_game $(BUILD_DIR)/physics_visualizer $(BUILD_DIR)/asset_viewer $(BUILD_DIR)/dg4_agent $(BUILD_DIR)/dg4_tests
 
 changelog:
 	python3 tools/generate_changelog.py --output $(BUILD_DIR)/CHANGELOG.md
@@ -125,6 +135,9 @@ $(BUILD_DIR)/libdg4_sim.a: $(SIM_OBJS)
 	ar rcs $@ $^
 
 $(BUILD_DIR)/libdg4_scenarios.a: $(SCENARIO_OBJS)
+	ar rcs $@ $^
+
+$(BUILD_DIR)/libdg4_viewer_core.a: $(VIEWER_CORE_OBJS)
 	ar rcs $@ $^
 
 $(BUILD_DIR)/libdg4_platform.a: $(PLATFORM_OBJS)
@@ -151,6 +164,7 @@ $(BUILD_DIR)/physics_visualizer: $(VIS_OBJS) \
 	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
 
 $(BUILD_DIR)/asset_viewer: $(VIEWER_OBJS) \
+	$(BUILD_DIR)/libdg4_viewer_core.a \
 	$(BUILD_DIR)/libdg4_sim.a \
 	$(BUILD_DIR)/libdg4_render_gl.a \
 	$(BUILD_DIR)/libdg4_platform.a \
@@ -158,7 +172,16 @@ $(BUILD_DIR)/asset_viewer: $(VIEWER_OBJS) \
 	$(BUILD_DIR)/libdg4_core.a
 	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
 
-$(BUILD_DIR)/dg4_tests: $(TEST_OBJS) \
+$(BUILD_DIR)/dg4_agent: $(AGENT_OBJS) \
+	$(BUILD_DIR)/libdg4_viewer_core.a \
+	$(BUILD_DIR)/libdg4_scenarios.a \
+	$(BUILD_DIR)/libdg4_sim.a \
+	$(BUILD_DIR)/libdg4_render_cpu.a \
+	$(BUILD_DIR)/libdg4_core.a
+	$(CXX) $(CXXFLAGS) -o $@ $^ -lpthread
+
+$(BUILD_DIR)/dg4_tests: $(TEST_OBJS) $(BUILD_DIR)/src/apps/demo_recorder/agent_session.o \
+	$(BUILD_DIR)/libdg4_viewer_core.a \
 	$(BUILD_DIR)/libdg4_scenarios.a \
 	$(BUILD_DIR)/libdg4_sim.a \
 	$(BUILD_DIR)/libdg4_render_cpu.a \
@@ -194,5 +217,5 @@ build/wasm/dg4_engine.wasm: $(WASM_SRCS)
 clean:
 	rm -rf $(BUILD_DIR)
 
-ALL_DEPS := $(patsubst %.o,%.d,$(CORE_OBJS) $(RENDER_CPU_OBJS) $(SIM_OBJS) $(SCENARIO_OBJS) $(PLATFORM_OBJS) $(RENDER_GL_OBJS) $(GAME_OBJS) $(VIS_OBJS) $(VIEWER_OBJS) $(TEST_OBJS))
+ALL_DEPS := $(patsubst %.o,%.d,$(CORE_OBJS) $(RENDER_CPU_OBJS) $(SIM_OBJS) $(SCENARIO_OBJS) $(VIEWER_CORE_OBJS) $(PLATFORM_OBJS) $(RENDER_GL_OBJS) $(GAME_OBJS) $(VIS_OBJS) $(VIEWER_OBJS) $(AGENT_OBJS) $(TEST_OBJS))
 -include $(ALL_DEPS)

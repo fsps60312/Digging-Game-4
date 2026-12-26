@@ -32,10 +32,12 @@ target_compile_definitions(dg4_core PUBLIC DG4_VERSION_STRING="${DG4_VERSION_STR
 # ---------------------------------------------------------------------------
 add_library(dg4_render_cpu STATIC
 	src/render/bvh_builder.cpp
+	src/render/camera_controller.cpp
 	src/render/cpu_raytracer.cpp
 	src/render/hud_overlay.cpp
 	src/render/render_scene.cpp
 	src/render/sky_model.cpp
+	src/render/video_recorder.cpp
 )
 target_link_libraries(dg4_render_cpu PUBLIC dg4_core)
 
@@ -73,7 +75,6 @@ endif()
 # 5. dg4_render_gl — OpenGL 4.3 Compute Shader Ray Tracer
 # ---------------------------------------------------------------------------
 add_library(dg4_render_gl STATIC
-	src/render/camera_controller.cpp
 	src/render/gl_loader.cpp
 	src/render/shader.cpp
 	src/render/raytracer_renderer.cpp
@@ -108,9 +109,19 @@ add_library(dg4_scenarios STATIC
 target_link_libraries(dg4_scenarios PUBLIC dg4_sim)
 
 # ---------------------------------------------------------------------------
+# 7. dg4_viewer_core — Headless 3D asset catalog, studio & verification scenarios
+# ---------------------------------------------------------------------------
+add_library(dg4_viewer_core STATIC
+	src/apps/asset_viewer/asset_catalog.cpp
+	src/apps/asset_viewer/verification_scenarios.cpp
+	src/apps/asset_viewer/studio_scene.cpp
+)
+target_link_libraries(dg4_viewer_core PUBLIC dg4_sim)
+
+# ---------------------------------------------------------------------------
 # Compiler warnings
 # ---------------------------------------------------------------------------
-foreach(tgt dg4_core dg4_render_cpu dg4_sim dg4_scenarios dg4_platform dg4_render_gl)
+foreach(tgt dg4_core dg4_render_cpu dg4_sim dg4_scenarios dg4_viewer_core dg4_platform dg4_render_gl)
 	if(MSVC)
 		target_compile_options(${tgt} PRIVATE /W4 /MP)
 	else()
@@ -154,13 +165,10 @@ endif()
 # Executable 3: asset_viewer (3D ray-traced asset viewer + --headless check)
 # ---------------------------------------------------------------------------
 add_executable(asset_viewer
-	src/apps/asset_viewer/asset_catalog.cpp
-	src/apps/asset_viewer/verification_scenarios.cpp
-	src/apps/asset_viewer/studio_scene.cpp
 	src/apps/asset_viewer/viewer_app.cpp
 	src/apps/asset_viewer/main.cpp
 )
-target_link_libraries(asset_viewer PRIVATE dg4_sim dg4_render_gl)
+target_link_libraries(asset_viewer PRIVATE dg4_viewer_core dg4_render_gl)
 if(MSVC)
 	target_compile_options(asset_viewer PRIVATE /W4 /MP)
 	set_target_properties(asset_viewer PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -169,9 +177,25 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
-# Executable 4: dg4_tests (headless — zero GL/window dependencies)
+# Executable 4: dg4_agent (headless NDJSON agent interface & MP4 storyboard recorder)
+# ---------------------------------------------------------------------------
+add_executable(dg4_agent
+	src/apps/demo_recorder/agent_session.cpp
+	src/apps/demo_recorder/main.cpp
+)
+target_link_libraries(dg4_agent PRIVATE dg4_viewer_core dg4_scenarios dg4_sim dg4_render_cpu dg4_core)
+if(MSVC)
+	target_compile_options(dg4_agent PRIVATE /W4 /MP)
+	set_target_properties(dg4_agent PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+else()
+	target_compile_options(dg4_agent PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+# ---------------------------------------------------------------------------
+# Executable 5: dg4_tests (headless — zero GL/window dependencies)
 # ---------------------------------------------------------------------------
 add_executable(dg4_tests
+	src/apps/demo_recorder/agent_session.cpp
 	tests/test_core_math.cpp
 	tests/test_version.cpp
 	tests/test_collision2d.cpp
@@ -181,9 +205,10 @@ add_executable(dg4_tests
 	tests/test_world_gen.cpp
 	tests/test_scenarios.cpp
 	tests/test_perf_budget.cpp
+	tests/test_demo_recorder.cpp
 	tests/test_main.cpp
 )
-target_link_libraries(dg4_tests PRIVATE dg4_scenarios dg4_sim dg4_render_cpu dg4_core)
+target_link_libraries(dg4_tests PRIVATE dg4_viewer_core dg4_scenarios dg4_sim dg4_render_cpu dg4_core)
 if(MSVC)
 	target_compile_options(dg4_tests PRIVATE /W4 /MP)
 else()

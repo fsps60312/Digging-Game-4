@@ -34,6 +34,7 @@ Whenever you render PNGs to verify visual changes during development, **save eve
 - `docs/versions/v<X.Y.Z>/gallery/failed/`: renders exposing bugs/artifacts (document root cause & fix).
 - `docs/versions/v<X.Y.Z>/gallery/iterations/`: non-buggy intermediate passes superseded by later tuning.
 - `docs/versions/v<X.Y.Z>/gallery/passed/`: verified final renders with exact CLI reproduction commands.
+- `docs/versions/v<X.Y.Z>/gallery/demos/`: recorded MP4 showcase videos and reproducible `.jsonl` storyboards generated via `dg4_agent`.
 
 Every `gallery/` folder must contain all three subfolders (`failed/`, `iterations/`, `passed/`), each with a `README.md` embedding previews and explaining every image. Losslessly zlib-compress (`level=9`) uncompressed PNGs from `png_encoder.cpp` before committing.
 

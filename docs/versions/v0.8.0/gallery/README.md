@@ -7,3 +7,4 @@ Verification renders captured for `v0.8.0` showcasing bilinear terrain/livery fi
 | Failed | 0 | [`failed/README.md`](failed/README.md) |
 | Iterations | 0 | [`iterations/README.md`](iterations/README.md) |
 | Passed (verified final `v0.8.0` renders) | 4 | [`passed/README.md`](passed/README.md) |
+| Demos (MP4 showcase videos & storyboards) | 1 | [`demos/README.md`](demos/README.md) |

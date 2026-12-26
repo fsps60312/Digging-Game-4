@@ -22,9 +22,14 @@ int main(int argc, char** argv) {
 	bool show_help_cli = false;
 	bool render_png = false;
 	bool render_world_png = false;
+	bool record_mp4 = false;
 	PngExportOptions png_opts;
 	WorldPngOptions world_opts;
+	VideoExportOptions vid_opts;
 	ViewerConfig cfg;
+	cfg.width = 800;
+	cfg.height = 500;
+	bool has_size_override = false;
 	std::string cli_assets;
 	std::string cli_shaders;
 	std::string cli_log;
@@ -48,8 +53,26 @@ int main(int argc, char** argv) {
 			cfg.vsync = false;
 		} else if (arg == "--width" && i + 1 < argc) {
 			cfg.width = std::atoi(argv[++i]);
+			has_size_override = true;
 		} else if (arg == "--height" && i + 1 < argc) {
 			cfg.height = std::atoi(argv[++i]);
+			has_size_override = true;
+		} else if (arg == "--record-mp4" && i + 1 < argc) {
+			record_mp4 = true;
+			vid_opts.output_path = argv[++i];
+		} else if (arg == "--frames-dir" && i + 1 < argc) {
+			record_mp4 = true;
+			vid_opts.frames_dir = argv[++i];
+		} else if (arg == "--duration" && i + 1 < argc) {
+			vid_opts.duration_sec = std::atof(argv[++i]);
+		} else if (arg == "--fps" && i + 1 < argc) {
+			vid_opts.fps = std::atoi(argv[++i]);
+		} else if (arg == "--orbit-deg" && i + 1 < argc) {
+			vid_opts.orbit_deg = std::atof(argv[++i]);
+		} else if (arg == "--crf" && i + 1 < argc) {
+			vid_opts.crf = std::atoi(argv[++i]);
+		} else if (arg == "--caption" && i + 1 < argc) {
+			vid_opts.caption = argv[++i];
 		} else if (arg == "--assets" && i + 1 < argc) {
 			cli_assets = argv[++i];
 		} else if (arg == "--shaders" && i + 1 < argc) {
@@ -155,6 +178,9 @@ int main(int argc, char** argv) {
 		          << "  --obj <path.obj>      Load an arbitrary Wavefront OBJ file directly\n"
 		          << "  --headless            Verify asset loading + BVH4 build without GUI\n"
 		          << "  --render-png <file>   Render ray-traced PNG headlessly (no GPU/X11 needed)\n"
+		          << "  --record-mp4 <file>   Record turntable / scenario MP4 headlessly (ffmpeg)\n"
+		          << "  --frames-dir <dir>    Write PNG frame sequence instead of MP4\n"
+		          << "  --duration S --fps N --orbit-deg D --crf N --caption <text>\n"
 		          << "  --world-png <file>    Render full World vista (sky, landscape, stations, caves)\n"
 		          << "  --tod-sheet           With --world-png: 2x2 Dawn/Noon/Sunset/Night sheet\n"
 		          << "  --sun-sheet           With --world-png: 2x2 Cute Sun expression close-ups\n"
@@ -190,6 +216,13 @@ int main(int argc, char** argv) {
 		world_opts.height = cfg.height;
 		world_opts.enable_sbvh = cfg.enable_sbvh;
 		return RunWorldRenderToPng(world_opts);
+	}
+	if (record_mp4) {
+		vid_opts.base = png_opts;
+		vid_opts.base.enable_sbvh = cfg.enable_sbvh;
+		vid_opts.width = has_size_override ? cfg.width : 640;
+		vid_opts.height = has_size_override ? cfg.height : 360;
+		return RunRecordToMp4(entries, cfg.start_pos, paths.assets_dir, vid_opts);
 	}
 	if (render_png) {
 		png_opts.width = cfg.width;

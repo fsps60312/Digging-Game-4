@@ -32,6 +32,7 @@ void TestDiggingGame2WorldGeneration();
 void TestPhysicsLandingFlightDiggingAnd3DParticles();
 void TestAllPhysicsScenarios();
 void TestPerformanceRegressionBudgets();
+void TestDemoRecorderAndAgent();
 
 } // namespace dg4_test
 

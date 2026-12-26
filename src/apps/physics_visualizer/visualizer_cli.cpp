@@ -1,11 +1,20 @@
 #include "apps/physics_visualizer/visualizer_cli.hpp"
 
 #include "core/version.hpp"
+#include "render/camera_controller.hpp"
+#include "render/cpu_raytracer.hpp"
+#include "render/hud_overlay.hpp"
 #include "render/render_scene.hpp"
+#include "render/video_recorder.hpp"
+#include "apps/physics_visualizer/scenarios/debug_overlay.hpp"
 #include "apps/physics_visualizer/scenarios/scenario.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <iomanip>
 #include <iostream>
+#include <sstream>
 
 namespace dg4 {
 namespace vis {
@@ -90,6 +99,92 @@ int RunHeadlessSuite(const std::string& asset_dir, const std::vector<size_t>& in
 	}
 	std::cerr << failures << " SCENARIO(S) FAILED!\n";
 	return 1;
+}
+
+int RunRecordScenarioToMp4(const std::string& asset_dir, size_t scenario_idx, const PhysicsVideoOptions& opts) {
+	const auto& all = GetAllPhysicsScenarios();
+	if (scenario_idx >= all.size()) {
+		std::cerr << "Invalid scenario index for MP4 recording.\n";
+		return 1;
+	}
+	const auto& sc = all[scenario_idx];
+	const int out_w = std::max(64, opts.width & ~1);
+	const int out_h = std::max(64, opts.height & ~1);
+	const int fps = std::max(1, opts.fps);
+	const double dur = opts.duration_sec > 0.0 ? opts.duration_sec : sc.default_duration;
+	const int total_frames = std::max(1, static_cast<int>(std::round(std::max(0.1, dur) * fps)));
+	const double dt = (1.0 / static_cast<double>(fps)) * std::max(0.05, opts.time_scale);
+
+	VideoRecorderOptions rec_opts;
+	rec_opts.output_path = opts.output_path;
+	rec_opts.frames_dir = opts.frames_dir;
+	rec_opts.width = out_w;
+	rec_opts.height = out_h;
+	rec_opts.fps = fps;
+	rec_opts.crf = opts.crf;
+	VideoRecorder recorder;
+	std::string err;
+	if (!recorder.Open(rec_opts, &err)) {
+		std::cerr << "Failed to open VideoRecorder: " << err << "\n";
+		return 1;
+	}
+
+	RenderScene scene;
+	World world;
+	world.InitRenderResources(scene, asset_dir);
+	PhysicsDebugOverlay dbg;
+	dbg.RegisterMaterials(scene);
+	ScenarioRunner runner;
+	runner.LoadScenario(scenario_idx, world);
+	CameraController cam;
+	cam.State().position = world.PlayerPod().Body().position + Vec3d(0.0, 2.0, 34.0);
+
+	CpuRaytracer raytracer;
+	CpuRenderOptions ropts;
+	ropts.width = out_w;
+	ropts.height = out_h;
+	ropts.enable_sbvh = opts.enable_sbvh;
+	std::vector<uint8_t> rgba;
+	HudOverlay hud;
+
+	for (int f = 0; f < total_frames; ++f) {
+		const XYBounds cull = WorldGrid::ComputeVisibleXYBounds(cam.State(), out_w, out_h);
+		if (f > 0) runner.Step(dt, world, cull);
+		cam.UpdateFollow(world.PlayerPod().Body().position, world.PlayerPod().Body().velocity, dt);
+		world.ExtractRenderScene(scene, cam.State(), out_w, out_h);
+		if (opts.debug_overlay) dbg.EmitTriangles(scene.Triangles(), world);
+		ropts.frame_seed = static_cast<uint32_t>(f);
+		raytracer.Render(scene, ropts, rgba);
+
+		std::ostringstream oss;
+		if (!opts.caption.empty()) {
+			oss << opts.caption << "\n";
+		} else {
+			oss << "# [" << sc.id << "] " << sc.name << " (" << sc.slug << ")\n";
+		}
+		const auto& m = runner.Metrics();
+		const double spd = Length(world.PlayerPod().Body().velocity);
+		oss << std::fixed << std::setprecision(2)
+		    << "* t=" << m.elapsed << "s  v=" << spd << " m/s  blocks=" << m.blocks_destroyed
+		    << "  impacts=" << m.pod_impacts;
+		hud.SetText(oss.str());
+		CompositeHudOverlay(rgba, out_w, out_h, hud, 12, 12);
+
+		if (!recorder.WriteFrame(rgba, &err)) {
+			std::cerr << "Failed writing frame " << f << ": " << err << "\n";
+			return 1;
+		}
+	}
+
+	if (!recorder.Close(&err)) {
+		std::cerr << "Failed finalizing video: " << err << "\n";
+		return 1;
+	}
+	std::cout << "Recorded scenario #" << sc.id << " [" << sc.slug << "] ("
+	          << recorder.FrameCount() << " frames, " << std::fixed << std::setprecision(2)
+	          << recorder.DurationSeconds() << "s, " << recorder.OutputBytes() << " B) -> "
+	          << recorder.OutputPath() << "\n";
+	return 0;
 }
 
 } // namespace vis

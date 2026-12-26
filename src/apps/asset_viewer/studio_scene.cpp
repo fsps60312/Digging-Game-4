@@ -4,6 +4,8 @@
 #include "assets/png_encoder.hpp"
 #include "render/bvh_builder.hpp"
 #include "render/cpu_raytracer.hpp"
+#include "render/hud_overlay.hpp"
+#include "render/video_recorder.hpp"
 #include "world/pod/pod_livery.hpp"
 #include "world/world.hpp"
 
@@ -702,6 +704,128 @@ int RunWorldRenderToPng(const WorldPngOptions& opts) {
 	}
 	std::cout << "Rendered 4-TOD World Vista sheet (Dawn/Noon/Sunset/Night, " << scene.Triangles().size()
 	          << " tris) -> " << opts.output_path << " (" << sheet_w << "x" << sheet_h << ")\n";
+	return 0;
+}
+
+int RunRecordToMp4(std::vector<AssetEntry>& entries, size_t target_idx,
+	const std::string& assets_dir, const VideoExportOptions& opts) {
+	if (target_idx >= entries.size()) {
+		std::cerr << "Invalid asset index for MP4 export.\n";
+		return 1;
+	}
+	const int out_w = std::max(64, opts.width & ~1);
+	const int out_h = std::max(64, opts.height & ~1);
+	const int fps = std::max(1, opts.fps);
+	const int total_frames = std::max(1, static_cast<int>(std::round(std::max(0.1, opts.duration_sec) * fps)));
+	const double dt = 1.0 / static_cast<double>(fps);
+
+	VideoRecorderOptions rec_opts;
+	rec_opts.output_path = opts.output_path;
+	rec_opts.frames_dir = opts.frames_dir;
+	rec_opts.width = out_w;
+	rec_opts.height = out_h;
+	rec_opts.fps = fps;
+	rec_opts.crf = opts.crf;
+
+	VideoRecorder recorder;
+	std::string err;
+	if (!recorder.Open(rec_opts, &err)) {
+		std::cerr << "Failed to open VideoRecorder: " << err << "\n";
+		return 1;
+	}
+
+	AssetEntry& active = entries[target_idx];
+	HudOverlay hud;
+	if (!opts.caption.empty()) {
+		hud.SetText(opts.caption);
+	} else {
+		hud.SetText("# " + active.name + "\n* asset_viewer | " + std::to_string(out_w) + "x" + std::to_string(out_h) + " @ " + std::to_string(fps) + " fps");
+	}
+
+	CpuRaytracer raytracer;
+	CpuRenderOptions ropts;
+	ropts.width = out_w;
+	ropts.height = out_h;
+	ropts.enable_sbvh = opts.base.enable_sbvh;
+	ropts.ssaa_2x = opts.base.ssaa_2x;
+	ropts.sky_gradient = opts.base.sky_gradient;
+	std::vector<uint8_t> rgba;
+
+	if (active.kind == AssetKind::WorldScenario) {
+		const auto& scenarios = GetVerificationScenarios();
+		if (active.scenario_index < 0 || static_cast<size_t>(active.scenario_index) >= scenarios.size()) {
+			std::cerr << "Invalid scenario index for MP4 export.\n";
+			return 1;
+		}
+		RenderScene scene;
+		WorldScenarioSession session;
+		if (opts.base.has_seed_override) session.SetWorldSeed(opts.base.seed_override);
+		session.SetPodLivery(scene, static_cast<PodLivery>(opts.base.livery_index % static_cast<int>(PodLivery::Count)));
+		WorldScenarioPreset preset = scenarios[static_cast<size_t>(active.scenario_index)];
+		if (opts.base.has_time_override) preset.time_of_day = opts.base.time_override;
+		if (opts.base.has_fov_override) preset.fov_deg = opts.base.fov_deg;
+
+		CameraState cam;
+		session.LoadPreset(preset, scene, assets_dir, cam);
+		session.SetLivePlay(opts.live_play);
+		for (int f = 0; f < total_frames; ++f) {
+			if (f > 0) session.Update(dt, cam);
+			session.ExtractFrame(scene, cam, out_w, out_h);
+			ropts.frame_seed = static_cast<uint32_t>(f);
+			raytracer.Render(scene, ropts, rgba);
+			CompositeHudOverlay(rgba, out_w, out_h, hud, 12, 12);
+			if (!recorder.WriteFrame(rgba, &err)) {
+				std::cerr << "Failed writing frame " << f << ": " << err << "\n";
+				return 1;
+			}
+		}
+	} else {
+		RenderScene scene;
+		StudioScene studio;
+		studio.Init(scene);
+		studio.SetPodLivery(scene, static_cast<PodLivery>(opts.base.livery_index % static_cast<int>(PodLivery::Count)));
+		if (active.kind == AssetKind::Particles3D) {
+			for (int p = 0; p < 30; ++p) studio.UpdateAnimations(1.0 / 60.0, AssetKind::Particles3D, opts.base.display);
+		}
+		const Bounds3d asset_bounds = studio.ComputeAssetBounds(active, entries, scene);
+		const Vec3d cam_target = asset_bounds.Center();
+		const double asset_radius = std::max(2.0, Length(asset_bounds.Extent()) * 0.5);
+		const double orbit_dist = std::max(5.0, asset_radius * opts.base.dist_scale);
+		const double fov_rad = Clamp(opts.base.fov_deg, 20.0, 105.0) * constants::kDegToRad;
+		const double pitch_rad = opts.base.pitch_deg * constants::kDegToRad;
+
+		for (int f = 0; f < total_frames; ++f) {
+			if (f > 0) studio.UpdateAnimations(dt, active.kind, opts.base.display);
+			const double t = static_cast<double>(f) / static_cast<double>(total_frames);
+			const double yaw_rad = (opts.base.yaw_deg + opts.orbit_deg * t) * constants::kDegToRad;
+			scene.BeginFrame();
+			const Vec3d offset(
+				orbit_dist * std::cos(pitch_rad) * std::sin(yaw_rad),
+				orbit_dist * std::sin(pitch_rad),
+				orbit_dist * std::cos(pitch_rad) * std::cos(yaw_rad));
+			scene.Camera().position = cam_target + offset;
+			scene.Camera().direction = SafeNormalize(cam_target - scene.Camera().position, Vec3d(0.0, 0.0, -1.0));
+			scene.Camera().up = Vec3d(0.0, 1.0, 0.0);
+			scene.Camera().fov = fov_rad;
+			studio.BuildFrame(scene, active, entries, asset_bounds, asset_radius, cam_target, opts.base.display);
+			ropts.frame_seed = static_cast<uint32_t>(f);
+			raytracer.Render(scene, ropts, rgba);
+			CompositeHudOverlay(rgba, out_w, out_h, hud, 12, 12);
+			if (!recorder.WriteFrame(rgba, &err)) {
+				std::cerr << "Failed writing frame " << f << ": " << err << "\n";
+				return 1;
+			}
+		}
+	}
+
+	if (!recorder.Close(&err)) {
+		std::cerr << "Failed finalizing video: " << err << "\n";
+		return 1;
+	}
+	std::cout << "Recorded #" << active.id << " " << active.name
+	          << " (" << recorder.FrameCount() << " frames, " << std::fixed << std::setprecision(2)
+	          << recorder.DurationSeconds() << "s, " << recorder.OutputBytes() << " B) -> "
+	          << recorder.OutputPath() << "\n";
 	return 0;
 }
 
