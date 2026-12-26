@@ -89,6 +89,10 @@ function checkWebSkyBudgets(label, srcText, startTok, endTok, oceanSig, noiseTok
   assert.ok(blogHtml.includes("https://raw.githubusercontent.com/fsps60312/Digging-Game-4/main/assets/"), "raw fallback host missing");
   assert.ok(blogHtml.includes("precision highp sampler2D;"), "WebGL2 must declare precision highp sampler2D");
   assert.ok(blogHtml.includes("#dg4-root"), "CSS must be scoped under #dg4-root");
+  for (const id of ["dg4-log-btn", "dg4-log-dl", "dg4-log-copy", "dg4-log-view"]) {
+    assert.ok(indexHtml.includes(`id="${id}"`), "web/index.html missing log UI #" + id);
+    assert.ok(blogHtml.includes(`id="${id}"`), "web/blogspot-post.html missing log UI #" + id);
+  }
   assert.ok(indexHtml.includes("cross(dx, u_view)") && !indexHtml.includes("cross(u_view, dx)"), "WebGL2 upright dy");
   assert.ok(indexHtml.includes("cross(dx, u.view)") && !indexHtml.includes("cross(u.view, dx)"), "WebGPU upright dy");
   assert.ok(blogHtml.includes("cross(dx, u_view)") && blogHtml.includes("cross(dx, u.view)"), "Blogspot upright dy");
@@ -125,7 +129,7 @@ function checkWebSkyBudgets(label, srcText, startTok, endTok, oceanSig, noiseTok
 
   // Load bundled modules directly
   const bundle = srcFiles.map(f => fs.readFileSync(path.join(srcDir, f), "utf8")).join("\n") +
-    "\nmodule.exports = { World, formatTimeOfDay, GL_FS_SRC, WGSL_RT_SRC, CPP_GLSL_ES3_SKY_SRC, CPP_WGSL_SKY_SRC };";
+    "\nmodule.exports = { World, dg4Log, Dg4Logger, formatTimeOfDay, GL_FS_SRC, WGSL_RT_SRC, CPP_GLSL_ES3_SKY_SRC, CPP_WGSL_SKY_SRC };";
   const mod = { exports: {} };
   new Function("module", "require", "console", "URLSearchParams", "setTimeout", bundle)(mod, require, console, URLSearchParams, setTimeout);
   const api = mod.exports;
@@ -141,6 +145,22 @@ function checkWebSkyBudgets(label, srcText, startTok, endTok, oceanSig, noiseTok
   }
   assert.strictEqual(world.stationsLoaded, 6, "All 5 stations + DangerSign must load into WASM");
   console.log("[PASS] WASM World initialized & loaded all 5 OBJ/MTL stations + DangerSign (init=" + initMs + " ms)");
+
+  // 5z. Verify Dg4Logger captures native C++ WASM logs & ring-buffer boot pinning
+  const wasmLogTxt = api.dg4Log.exportText({ backend: "headless-test", tris: 0 });
+  assert.ok(wasmLogTxt.includes("filesystem disabled on wasm"), "Dg4Logger must capture native C++ WASM logs");
+  assert.ok(wasmLogTxt.includes("[WASM]"), "WASM logs must carry [WASM] tag");
+  assert.ok(wasmLogTxt.includes("backend: headless-test"), "exportText must include snapshot metadata");
+  {
+    const lg = new api.Dg4Logger(10, 3);
+    lg.info("BOOT", "pinned-0"); lg.info("BOOT", "pinned-1"); lg.warn("BOOT", "pinned-2");
+    for (let i = 0; i < 12; i++) lg.error("TEST", "mid-" + i);
+    const txt = lg.exportText({});
+    assert.ok(txt.includes("pinned-0") && txt.includes("pinned-2"), "Boot entries must stay pinned");
+    assert.strictEqual(lg.droppedCount, 5, "Ring buffer must track dropped mid-session entries");
+    assert.ok(txt.includes("mid-11") && !txt.includes("mid-0\n"), "Ring buffer must retain newest entries");
+    console.log("[PASS] Dg4Logger WASM forwarding, snapshot formatting & ring-buffer boot pinning OK");
+  }
 
   // 5a. Procedural Pod liveries (0..2) from native C++
   const liverySamples = [];

@@ -426,6 +426,17 @@ class WebGPURenderer {
     this.computePipeline = computePipeline;
     this.blitPipeline = blitPipeline;
     this.destroyed = false;
+    this.gpuInfo = "WebGPU";
+    device.addEventListener?.("uncapturederror", (ev) => {
+      if (typeof dg4Log !== "undefined") {
+        dg4Log.error("WEBGPU", `uncapturederror: ${ev.error ? ev.error.message : String(ev)}`);
+      }
+    });
+    device.lost?.then((info) => {
+      if (!this.destroyed && typeof dg4Log !== "undefined") {
+        dg4Log.error("WEBGPU", `device lost (reason=${info.reason}): ${info.message}`);
+      }
+    });
 
     this.uniformRaw = new ArrayBuffer(464);
     this.uniformF32 = new Float32Array(this.uniformRaw);
@@ -460,19 +471,34 @@ class WebGPURenderer {
     if (!navigator.gpu) throw new Error("navigator.gpu unavailable.");
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
     if (!adapter) throw new Error("No WebGPU adapter.");
+    const ai = adapter.info || {};
+    const infoStr = [ai.vendor, ai.architecture, ai.device, ai.description].filter(Boolean).join(" / ") || "WebGPU";
+    const lim = adapter.limits || {};
+    if (typeof dg4Log !== "undefined") {
+      dg4Log.info("WEBGPU", `adapter=${infoStr}`);
+      dg4Log.info("WEBGPU", `limits: maxStorageBuf=${lim.maxStorageBufferBindingSize || "?"} maxBuf=${lim.maxBufferSize || "?"} wgSize=${lim.maxComputeWorkgroupSizeX || "?"}x${lim.maxComputeWorkgroupSizeY || "?"}`);
+    }
     const device = await adapter.requestDevice();
     const ctx = canvas.getContext("webgpu");
     if (!ctx) { device.destroy(); throw new Error("No webgpu context."); }
     const format = navigator.gpu.getPreferredCanvasFormat();
+    if (typeof dg4Log !== "undefined") dg4Log.info("WEBGPU", `format=${format}`);
     ctx.configure({ device, format, alphaMode: "opaque" });
 
     const rtMod = device.createShaderModule({ code: WGSL_RT_SRC });
     if (rtMod.getCompilationInfo) {
       const info = await rtMod.getCompilationInfo();
+      for (const m of info.messages) {
+        if (m.type !== "error" && typeof dg4Log !== "undefined") {
+          dg4Log.warn("SHADER", `WGSL ${m.type} L${m.lineNum}: ${m.message}`);
+        }
+      }
       const errs = info.messages.filter(m => m.type === "error");
       if (errs.length > 0) {
+        const msg = errs.map(e => `L${e.lineNum}: ${e.message}`).join("; ");
+        if (typeof dg4Log !== "undefined") dg4Log.error("SHADER", "WGSL compile error: " + msg);
         device.destroy();
-        throw new Error("WGSL compile error: " + errs.map(e => `L${e.lineNum}: ${e.message}`).join("; "));
+        throw new Error("WGSL compile error: " + msg);
       }
     }
     const blitMod = device.createShaderModule({ code: WGSL_BLIT_SRC });
@@ -485,7 +511,9 @@ class WebGPURenderer {
         primitive: { topology: "triangle-list" }
       })
     ]);
-    return new WebGPURenderer(canvas, device, ctx, format, cp, bp, world);
+    const r = new WebGPURenderer(canvas, device, ctx, format, cp, bp, world);
+    r.gpuInfo = infoStr;
+    return r;
   }
 
   makeTex(w, h) {

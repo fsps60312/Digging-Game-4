@@ -2,23 +2,42 @@
 
 #ifdef __wasm__
 
+#include <cstdio>
+
 namespace dg4 {
 namespace log {
 
 namespace {
 std::string g_wasm_log_path;
+LogLevel g_wasm_min_level = LogLevel::Info;
+
+const char* WasmLevelName(LogLevel level) {
+	switch (level) {
+	case LogLevel::Debug: return "DEBUG";
+	case LogLevel::Info:  return "INFO ";
+	case LogLevel::Warn:  return "WARN ";
+	case LogLevel::Error: return "ERROR";
+	case LogLevel::Fatal: return "FATAL";
+	}
+	return "INFO ";
+}
 } // namespace
 
-bool Init(const std::string& file_path, LogLevel /*min_level*/) {
+bool Init(const std::string& file_path, LogLevel min_level) {
 	g_wasm_log_path = file_path;
+	g_wasm_min_level = min_level;
 	return true;
 }
-void Shutdown() {}
-void Flush() {}
+void Shutdown() { std::fflush(stdout); }
+void Flush() { std::fflush(stdout); }
 void InstallCrashHandlers() {}
-void SetMinLevel(LogLevel /*level*/) {}
+void SetMinLevel(LogLevel level) { g_wasm_min_level = level; }
 const std::string& LogFilePath() { return g_wasm_log_path; }
-void Write(LogLevel /*level*/, const char* /*tag*/, const std::string& /*message*/) {}
+void Write(LogLevel level, const char* tag, const std::string& message) {
+	if (static_cast<int>(level) < static_cast<int>(g_wasm_min_level)) return;
+	std::fprintf(stdout, "[%s] [%s] %s\n", WasmLevelName(level), tag ? tag : "APP", message.c_str());
+	std::fflush(stdout);
+}
 
 } // namespace log
 } // namespace dg4

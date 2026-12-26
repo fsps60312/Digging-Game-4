@@ -73,6 +73,13 @@ const css = `
 #dg4-help{display:none;padding:10px 14px;background:#121722;border-top:1px solid #262e3d;font-size:12px;line-height:1.65;color:#cbd5e1}
 #dg4-help ul{margin:4px 0 0 18px;padding:0}
 #dg4-help a{color:#7dd3fc}
+#dg4-log-panel{display:none;padding:10px 12px;background:#0e121a;border-top:1px solid #262e3d;font-size:12px;color:#cbd5e1}
+#dg4-log-panel .dg4-log-hdr{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:6px}
+#dg4-log-panel .dg4-log-btns{display:flex;gap:6px;align-items:center}
+#dg4-log-panel button{background:#232b3b;color:#e6edf3;border:1px solid #39445c;border-radius:5px;padding:3px 8px;font-size:11px;cursor:pointer;font-family:inherit}
+#dg4-log-panel button:hover{background:#2e3950}
+#dg4-log-meta{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;color:#8b9bb4}
+#dg4-log-view{width:100%;height:190px;background:#070a0f;color:#c9d7e8;border:1px solid #2a3140;border-radius:5px;padding:6px 8px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;line-height:1.4;resize:vertical}
 #dg4-error{display:none;padding:14px;background:#3b151a;color:#ffd0d6;font-size:13px}
 `.trim();
 
@@ -128,6 +135,7 @@ const widgetHtml = `
       </select>
       <button id="dg4-touch-toggle" type="button">Touch</button>
       <button id="dg4-reset" type="button">Reset</button>
+      <button id="dg4-log-btn" type="button" title="View or export diagnostic log">Log</button>
       <button id="dg4-fs" type="button">Fullscreen</button>
       <button id="dg4-help-btn" type="button">?</button>
     </div>
@@ -137,10 +145,21 @@ const widgetHtml = `
     <ul>
       <li><kbd>W</kbd>/<kbd>&uarr;</kbd> Propeller thrust (fly) &middot; <kbd>S</kbd>/<kbd>&darr;</kbd> Brake / Dig down &middot; <kbd>A</kbd><kbd>D</kbd>/<kbd>&larr;</kbd><kbd>&rarr;</kbd> Drive, tilt &amp; dig left/right</li>
       <li><kbd>T</kbd><kbd>G</kbd><kbd>F</kbd><kbd>H</kbd><kbd>R</kbd><kbd>Y</kbd> Camera zoom &amp; pan &middot; <kbd>Z</kbd><kbd>X</kbd> FoV &middot; <kbd>F1</kbd> Reset camera</li>
-      <li><kbd>[</kbd>/<kbd>]</kbd> Rewind / fast-forward day-night cycle &middot; <kbd>P</kbd> Pause/resume sun &middot; <kbd>F8</kbd> Cycle Pod livery</li>
+      <li><kbd>[</kbd>/<kbd>]</kbd> Rewind / fast-forward day-night cycle &middot; <kbd>P</kbd> Pause/resume sun &middot; <kbd>F8</kbd> Cycle Pod livery &middot; <strong>Log</strong>: view/download diagnostic log</li>
       <li><strong>Surface Stations (park along the meadow):</strong> Gas Station (x=-177), Ore Processing Zone (x=-87), Maintenance Plant (x=+3), Upgrade Plant (x=+93), Grocery Store (x=+183).</li>
       <li><strong>Source:</strong> <a href="https://github.com/fsps60312/Digging-Game-4" target="_blank" rel="noopener">github.com/fsps60312/Digging-Game-4</a> (native C++23 / OpenGL 4.3 + WebGPU/WebGL2 port, zero external dependencies).</li>
     </ul>
+  </div>
+  <div id="dg4-log-panel">
+    <div class="dg4-log-hdr">
+      <div class="dg4-log-btns">
+        <button id="dg4-log-dl" type="button">Download .log</button>
+        <button id="dg4-log-copy" type="button">Copy</button>
+        <button id="dg4-log-clear" type="button">Clear</button>
+      </div>
+      <span id="dg4-log-meta">0 entries</span>
+    </div>
+    <textarea id="dg4-log-view" readonly rows="10" aria-label="Diagnostic log"></textarea>
   </div>
 </div>
 `.trim();

@@ -1,4 +1,75 @@
 // ============================================================================
+// Diagnostic Ring-Buffer Logger (captures JS + native WASM stdout/stderr logs)
+// ============================================================================
+class Dg4Logger {
+  constructor(maxEntries = 4000, pinnedBoot = 200) {
+    this.maxEntries = maxEntries;
+    this.pinnedBoot = pinnedBoot;
+    this.bootEntries = [];
+    this.ringEntries = [];
+    this.droppedCount = 0;
+    this.startMs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+  }
+  _stamp() {
+    const d = new Date();
+    const p2 = (v) => String(v).padStart(2, "0");
+    const p3 = (v) => String(v).padStart(3, "0");
+    const nowMs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+    const el = Math.max(0, (nowMs - this.startMs) / 1000).toFixed(3).padStart(7, " ");
+    return `[${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}.${p3(d.getMilliseconds())}] [+${el}s]`;
+  }
+  log(level, tag, message) {
+    const lv = String(level || "INFO").toUpperCase().padEnd(5, " ").slice(0, 5);
+    const tg = String(tag || "APP");
+    const line = `${this._stamp()} [${lv}] [${tg}] ${String(message ?? "")}`;
+    if (this.bootEntries.length < this.pinnedBoot) {
+      this.bootEntries.push(line);
+    } else {
+      const cap = Math.max(1, this.maxEntries - this.pinnedBoot);
+      if (this.ringEntries.length >= cap) {
+        this.ringEntries.shift();
+        this.droppedCount++;
+      }
+      this.ringEntries.push(line);
+    }
+    return line;
+  }
+  debug(tag, msg) { return this.log("DEBUG", tag, msg); }
+  info(tag, msg)  { return this.log("INFO",  tag, msg); }
+  warn(tag, msg)  { return this.log("WARN",  tag, msg); }
+  error(tag, msg) { return this.log("ERROR", tag, msg); }
+  fatal(tag, msg) { return this.log("FATAL", tag, msg); }
+  count() { return this.bootEntries.length + this.ringEntries.length; }
+  clear() {
+    this.bootEntries.length = 0;
+    this.ringEntries.length = 0;
+    this.droppedCount = 0;
+  }
+  exportText(snapshot) {
+    const ver = (typeof DG4_VERSION !== "undefined") ? DG4_VERSION : "dev";
+    const out = [
+      `=== Digging Game 4 Web Diagnostic Log (v${ver}) ===`,
+      `Exported: ${new Date().toISOString()}`,
+      `Entries: ${this.count()} (bootPinned=${this.bootEntries.length}, dropped=${this.droppedCount})`
+    ];
+    if (snapshot && typeof snapshot === "object") {
+      out.push("--- Snapshot ---");
+      for (const [k, v] of Object.entries(snapshot)) {
+        out.push(`${k}: ${v}`);
+      }
+    }
+    out.push("--- Log ---");
+    for (const ln of this.bootEntries) out.push(ln);
+    if (this.droppedCount > 0) {
+      out.push(`... (${this.droppedCount} older mid-session entries dropped) ...`);
+    }
+    for (const ln of this.ringEntries) out.push(ln);
+    return out.join("\n") + "\n";
+  }
+}
+const dg4Log = new Dg4Logger();
+
+// ============================================================================
 // WebAssembly Engine Host, Zero-Copy Frame Views & Streaming Asset Loader
 // Native C++23 engine runs inside build/wasm/dg4_engine.wasm (compiled by wasi-sdk clang++).
 // ============================================================================
@@ -38,18 +109,53 @@ async function inflateRawBytes(u8) {
 }
 
 async function instantiateDg4Wasm() {
-  const bytes = await inflateRawBytes(decodeBase64(DG4_WASM_DEFLATE_B64));
+  const t0 = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+  const compressed = decodeBase64(DG4_WASM_DEFLATE_B64);
+  const bytes = await inflateRawBytes(compressed);
+  const t1 = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+  const decoder = (typeof TextDecoder !== "undefined") ? new TextDecoder("utf-8") : null;
+  let lineBuf = "";
+  const emitWasmLine = (raw) => {
+    const line = raw.replace(/\r$/, "").trim();
+    if (!line) return;
+    let level = "INFO";
+    let body = line;
+    const m = line.match(/^\[(DEBUG|INFO |WARN |ERROR|FATAL)\]\s*(.*)$/);
+    if (m) { level = m[1].trim(); body = m[2]; }
+    dg4Log.log(level, "WASM", body);
+  };
   let inst = null;
   const wasi = {
     fd_write: (fd, iovs, n, nw) => {
       const dv = new DataView(inst.exports.memory.buffer);
       let tot = 0;
-      for (let i = 0; i < n; i++) tot += dv.getUint32(iovs + i * 8 + 4, true);
+      for (let i = 0; i < n; i++) {
+        const ptr = dv.getUint32(iovs + i * 8, true);
+        const len = dv.getUint32(iovs + i * 8 + 4, true);
+        tot += len;
+        if ((fd === 1 || fd === 2) && len > 0) {
+          const chunk = new Uint8Array(inst.exports.memory.buffer, ptr, len);
+          const txt = decoder ? decoder.decode(chunk, { stream: true }) : String.fromCharCode(...chunk);
+          lineBuf += txt;
+          let nl;
+          while ((nl = lineBuf.indexOf("\n")) >= 0) {
+            emitWasmLine(lineBuf.slice(0, nl));
+            lineBuf = lineBuf.slice(nl + 1);
+          }
+        }
+      }
       dv.setUint32(nw, tot, true);
       return 0;
     },
     fd_close: () => 0,
     fd_seek: () => 0,
+    fd_fdstat_get: (fd, statPtr) => {
+      if (fd !== 1 && fd !== 2) return 8;
+      const u8 = new Uint8Array(inst.exports.memory.buffer, statPtr, 24);
+      u8.fill(0);
+      u8[0] = 2; // __WASI_FILETYPE_CHARACTER_DEVICE
+      return 0;
+    },
     fd_prestat_get: () => 8,
     fd_prestat_dir_name: () => 8,
     environ_sizes_get: (c, s) => {
@@ -63,12 +169,19 @@ async function instantiateDg4Wasm() {
       else for (let i = 0; i < len; i++) u8[i] = (i * 131 + 17) & 255;
       return 0;
     },
-    proc_exit: (code) => { throw new Error("WASI exit(" + code + ")"); }
+    proc_exit: (code) => {
+      dg4Log.fatal("WASM", `proc_exit(${code})`);
+      throw new Error("WASI exit(" + code + ")");
+    }
   };
   const res = await WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: wasi });
   inst = res.instance;
   if (inst.exports._initialize) inst.exports._initialize();
-  return inst.exports;
+  if (lineBuf.trim()) { emitWasmLine(lineBuf); lineBuf = ""; }
+  const t2 = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+  const memMiB = (inst.exports.memory.buffer.byteLength / (1024 * 1024)).toFixed(2);
+  dg4Log.info("WASM", `Loaded dg4_engine.wasm (deflate=${(compressed.byteLength / 1024).toFixed(1)} KB, raw=${(bytes.byteLength / 1024).toFixed(1)} KB, mem=${memMiB} MiB, inflate=${(t1 - t0).toFixed(1)} ms, inst=${(t2 - t1).toFixed(1)} ms)`);
+  return { exports: inst.exports, wasmBytes: bytes.byteLength, compressedBytes: compressed.byteLength, inflateMs: t1 - t0, initMs: t2 - t1 };
 }
 
 class BlockAtlas {
@@ -115,33 +228,44 @@ class AssetLoader {
   _pump() {
     while (this.active < this.maxConcurrent && this.queue.length > 0) {
       const item = this.queue.shift(); this.active++;
-      Promise.resolve().then(item.fn).then(
-        res => { this.active--; this.doneJobs++; item.resolve(res); this._pump(); },
-        ()  => { this.active--; this.doneJobs++; this.failedJobs++; item.resolve(null); this._pump(); }
-      );
+      const done = (res, failed) => {
+        this.active--; this.doneJobs++;
+        if (failed) this.failedJobs++;
+        item.resolve(res);
+        if (this.doneJobs === this.totalJobs && this.active === 0) {
+          dg4Log.info("ASSET", `Streaming complete: ${this.doneJobs - this.failedJobs}/${this.totalJobs} OK, ${this.failedJobs} failed`);
+        }
+        this._pump();
+      };
+      Promise.resolve().then(item.fn).then(res => done(res, false), () => done(null, true));
     }
   }
-  _retry(fn) {
+  _retry(label, fn) {
     const delays = [300, 700, 1500, 3000];
     return this._enqueue(async () => {
       for (let i = 0; i <= delays.length; i++) {
-        try { return await fn(this.baseUrls[i % this.baseUrls.length]); }
+        const base = this.baseUrls[i % this.baseUrls.length];
+        try { return await fn(base); }
         catch (err) {
-          if (i === delays.length) throw err;
+          if (i === delays.length) {
+            dg4Log.warn("ASSET", `Failed permanently: ${label} (${err.message || err})`);
+            throw err;
+          }
+          dg4Log.warn("ASSET", `Retry ${i + 1}/${delays.length} for ${label} from ${base}: ${err.message || err}`);
           await new Promise(r => setTimeout(r, delays[i]));
         }
       }
     });
   }
   fetchText(relPath) {
-    return this._retry(async (base) => {
+    return this._retry(relPath, async (base) => {
       const r = await fetch(base + relPath, { mode: "cors" });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return await r.text();
     });
   }
   loadImage(relPath) {
-    return this._retry((base) => new Promise((resolve, reject) => {
+    return this._retry(relPath, (base) => new Promise((resolve, reject) => {
       const el = new Image(); el.crossOrigin = "anonymous";
       el.onload = () => resolve(el); el.onerror = () => reject(new Error("img error"));
       el.src = base + relPath;
@@ -168,15 +292,22 @@ class WasmWorld {
     this.dayCyclePaused = false;
     this.timeOfDay = 15.0;
     this.stationsLoaded = 0;
+    this.lastInitMs = 0;
+    this.wasmBytes = 0;
 
     const lo = Number(this.worldSeed & 0xFFFFFFFFn) >>> 0;
     const hi = Number((this.worldSeed >> 32n) & 0xFFFFFFFFn) >>> 0;
+    const tInit = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
     this.ex.dg4_init(lo, hi);
+    this.lastInitMs = ((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now()) - tInit;
+    dg4Log.info("WORLD", `Initialized WASM world (seed=0x${this.worldSeed.toString(16)}, init=${this.lastInitMs.toFixed(1)} ms)`);
     this.syncFromWasm(false);
   }
   static async create(seed = 0x20261223CAFEBABEn) {
-    const ex = await instantiateDg4Wasm();
-    return new WasmWorld(ex, seed);
+    const info = await instantiateDg4Wasm();
+    const w = new WasmWorld(info.exports, seed);
+    w.wasmBytes = info.wasmBytes;
+    return w;
   }
   reset() {
     const lo = Number(this.worldSeed & 0xFFFFFFFFn) >>> 0;
@@ -239,7 +370,14 @@ class WasmWorld {
     for (let i = 0; i < DG4_STATION_SPECS.length; i++) {
       const sp = DG4_STATION_SPECS[i];
       Promise.all([loader.fetchText(sp.obj), loader.fetchText(sp.mtl)]).then(([o, m]) => {
-        if (o && this.loadStationText(i, o, m) && onUpdate) onUpdate();
+        if (!o) {
+          dg4Log.warn("ASSET", `Station #${i} missing OBJ: ${sp.obj}`);
+        } else if (this.loadStationText(i, o, m)) {
+          dg4Log.info("ASSET", `Loaded station #${i}: ${sp.obj} (${o.length} B obj, ${(m || "").length} B mtl)`);
+          if (onUpdate) onUpdate();
+        } else {
+          dg4Log.warn("ASSET", `WASM rejected station #${i}: ${sp.obj}`);
+        }
       });
     }
   }

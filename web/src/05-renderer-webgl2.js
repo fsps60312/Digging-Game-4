@@ -380,7 +380,32 @@ class WebGL2Renderer {
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "high-performance" });
     if (!gl) throw new Error("WebGL 2 is not supported by this browser.");
     this.gl = gl;
+    this.canvas = canvas;
     this.TEX_W = 1024;
+    const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+    const vendor = gl.getParameter(gl.VENDOR);
+    const rendererStr = gl.getParameter(gl.RENDERER);
+    const glVer = gl.getParameter(gl.VERSION);
+    const glslVer = gl.getParameter(gl.SHADING_LANGUAGE_VERSION);
+    const unVendor = dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : "";
+    const unRenderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : "";
+    const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    const floatBufExt = !!gl.getExtension("EXT_color_buffer_float");
+    this.gpuInfo = unRenderer || rendererStr || "WebGL2";
+    if (typeof dg4Log !== "undefined") {
+      dg4Log.info("WEBGL2", `vendor=${vendor} | renderer=${rendererStr} | version=${glVer} | glsl=${glslVer}`);
+      if (dbg) dg4Log.info("WEBGL2", `unmaskedVendor=${unVendor} | unmaskedRenderer=${unRenderer}`);
+      dg4Log.info("WEBGL2", `MAX_TEXTURE_SIZE=${maxTex} | EXT_color_buffer_float=${floatBufExt}`);
+    }
+    this._onLost = (e) => {
+      e.preventDefault();
+      if (typeof dg4Log !== "undefined") dg4Log.error("WEBGL2", "webglcontextlost event fired");
+    };
+    this._onRestored = () => {
+      if (typeof dg4Log !== "undefined") dg4Log.info("WEBGL2", "webglcontextrestored event fired");
+    };
+    canvas.addEventListener("webglcontextlost", this._onLost);
+    canvas.addEventListener("webglcontextrestored", this._onRestored);
     this.program = this.createProgram(GL_VS_SRC, GL_FS_SRC);
     this.vao = gl.createVertexArray();
     this.texBVH = this.createDataTex();
@@ -420,9 +445,12 @@ class WebGL2Renderer {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
     gl.compileShader(s);
+    const log = gl.getShaderInfoLog(s) || "";
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-      throw new Error("GLSL compile error:\n" + gl.getShaderInfoLog(s));
+      if (typeof dg4Log !== "undefined") dg4Log.error("SHADER", "GLSL compile error: " + log);
+      throw new Error("GLSL compile error:\n" + log);
     }
+    if (log.trim() && typeof dg4Log !== "undefined") dg4Log.warn("SHADER", "GLSL info log: " + log.trim());
     return s;
   }
   createProgram(vs, fs) {
@@ -431,9 +459,12 @@ class WebGL2Renderer {
     gl.attachShader(p, this.compile(gl.VERTEX_SHADER, vs));
     gl.attachShader(p, this.compile(gl.FRAGMENT_SHADER, fs));
     gl.linkProgram(p);
+    const log = gl.getProgramInfoLog(p) || "";
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-      throw new Error("GLSL link error:\n" + gl.getProgramInfoLog(p));
+      if (typeof dg4Log !== "undefined") dg4Log.error("SHADER", "GLSL link error: " + log);
+      throw new Error("GLSL link error:\n" + log);
     }
+    if (log.trim() && typeof dg4Log !== "undefined") dg4Log.warn("SHADER", "GLSL link info log: " + log.trim());
     return p;
   }
   createDataTex() {
@@ -586,6 +617,10 @@ class WebGL2Renderer {
   }
   destroy() {
     try {
+      if (this.canvas) {
+        this.canvas.removeEventListener("webglcontextlost", this._onLost);
+        this.canvas.removeEventListener("webglcontextrestored", this._onRestored);
+      }
       const ext = this.gl.getExtension("WEBGL_lose_context");
       if (ext) ext.loseContext();
     } catch (_) {}
