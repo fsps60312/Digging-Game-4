@@ -112,7 +112,7 @@ const widgetHtml = `
       <label for="dg4-time">Time:</label>
       <input id="dg4-time" type="range" min="0" max="24" step="0.05" value="15" />
       <span id="dg4-time-lbl">15:00</span>
-      <button id="dg4-pause" type="button">Pause (P)</button>
+      <button id="dg4-pause" type="button">Sun (P)</button>
     </div>
     <div class="dg4-actions">
       <label for="dg4-livery">Livery:</label>
@@ -134,6 +134,7 @@ const widgetHtml = `
         <option value="1.0" selected>100%</option>
       </select>
       <button id="dg4-touch-toggle" type="button">Touch</button>
+      <button id="dg4-power" type="button" title="Pause or resume rendering &amp; simulation to save battery">Pause</button>
       <button id="dg4-reset" type="button">Reset</button>
       <button id="dg4-log-btn" type="button" title="View or export diagnostic log">Log</button>
       <button id="dg4-fs" type="button">Fullscreen</button>
@@ -145,7 +146,7 @@ const widgetHtml = `
     <ul>
       <li><kbd>W</kbd>/<kbd>&uarr;</kbd> Propeller thrust (fly) &middot; <kbd>S</kbd>/<kbd>&darr;</kbd> Brake / Dig down &middot; <kbd>A</kbd><kbd>D</kbd>/<kbd>&larr;</kbd><kbd>&rarr;</kbd> Drive, tilt &amp; dig left/right</li>
       <li><kbd>T</kbd><kbd>G</kbd><kbd>F</kbd><kbd>H</kbd><kbd>R</kbd><kbd>Y</kbd> Camera zoom &amp; pan &middot; <kbd>Z</kbd><kbd>X</kbd> FoV &middot; <kbd>F1</kbd> Reset camera</li>
-      <li><kbd>[</kbd>/<kbd>]</kbd> Rewind / fast-forward day-night cycle &middot; <kbd>P</kbd> Pause/resume sun &middot; <kbd>F8</kbd> Cycle Pod livery &middot; <strong>Log</strong>: view/download diagnostic log</li>
+      <li><kbd>[</kbd>/<kbd>]</kbd> Rewind / fast-forward day-night cycle &middot; <kbd>P</kbd> Hold sun &middot; <kbd>F8</kbd> Livery &middot; <strong>Pause</strong>: stop loop (battery saver) &middot; <strong>Log</strong>: view/download diagnostic log</li>
       <li><strong>Surface Stations (park along the meadow):</strong> Gas Station (x=-177), Ore Processing Zone (x=-87), Maintenance Plant (x=+3), Upgrade Plant (x=+93), Grocery Store (x=+183).</li>
       <li><strong>Source:</strong> <a href="https://github.com/fsps60312/Digging-Game-4" target="_blank" rel="noopener">github.com/fsps60312/Digging-Game-4</a> (native C++23 / OpenGL 4.3 + WebGPU/WebGL2 port, zero external dependencies).</li>
     </ul>

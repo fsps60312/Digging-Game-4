@@ -89,9 +89,13 @@ function checkWebSkyBudgets(label, srcText, startTok, endTok, oceanSig, noiseTok
   assert.ok(blogHtml.includes("https://raw.githubusercontent.com/fsps60312/Digging-Game-4/main/assets/"), "raw fallback host missing");
   assert.ok(blogHtml.includes("precision highp sampler2D;"), "WebGL2 must declare precision highp sampler2D");
   assert.ok(blogHtml.includes("#dg4-root"), "CSS must be scoped under #dg4-root");
-  for (const id of ["dg4-log-btn", "dg4-log-dl", "dg4-log-copy", "dg4-log-view"]) {
-    assert.ok(indexHtml.includes(`id="${id}"`), "web/index.html missing log UI #" + id);
-    assert.ok(blogHtml.includes(`id="${id}"`), "web/blogspot-post.html missing log UI #" + id);
+  for (const id of ["dg4-power", "dg4-log-btn", "dg4-log-dl", "dg4-log-copy", "dg4-log-view"]) {
+    assert.ok(indexHtml.includes(`id="${id}"`), "web/index.html missing UI #" + id);
+    assert.ok(blogHtml.includes(`id="${id}"`), "web/blogspot-post.html missing UI #" + id);
+  }
+  const appSrc = fs.readFileSync(path.join(srcDir, "07-app.js"), "utf8");
+  for (const tok of ["cancelAnimationFrame", "visibilitychange", "document.activeElement === stage"]) {
+    assert.ok(appSrc.includes(tok), "web/src/07-app.js missing required token: " + tok);
   }
   assert.ok(indexHtml.includes("cross(dx, u_view)") && !indexHtml.includes("cross(u_view, dx)"), "WebGL2 upright dy");
   assert.ok(indexHtml.includes("cross(dx, u.view)") && !indexHtml.includes("cross(u.view, dx)"), "WebGPU upright dy");

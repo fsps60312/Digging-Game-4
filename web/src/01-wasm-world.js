@@ -1,78 +1,44 @@
-// ============================================================================
-// Diagnostic Ring-Buffer Logger (captures JS + native WASM stdout/stderr logs)
-// ============================================================================
+// Diagnostic ring-buffer logger (JS + WASM stdout/stderr)
 class Dg4Logger {
   constructor(maxEntries = 4000, pinnedBoot = 200) {
-    this.maxEntries = maxEntries;
-    this.pinnedBoot = pinnedBoot;
-    this.bootEntries = [];
-    this.ringEntries = [];
-    this.droppedCount = 0;
+    this.maxEntries = maxEntries; this.pinnedBoot = pinnedBoot;
+    this.bootEntries = []; this.ringEntries = []; this.droppedCount = 0;
     this.startMs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
   }
   _stamp() {
-    const d = new Date();
-    const p2 = (v) => String(v).padStart(2, "0");
-    const p3 = (v) => String(v).padStart(3, "0");
-    const nowMs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
-    const el = Math.max(0, (nowMs - this.startMs) / 1000).toFixed(3).padStart(7, " ");
-    return `[${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}.${p3(d.getMilliseconds())}] [+${el}s]`;
+    const d = new Date(), p2 = (v) => String(v).padStart(2, "0"), p3 = (v) => String(v).padStart(3, "0");
+    const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+    return `[${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}.${p3(d.getMilliseconds())}] [+${Math.max(0, (now - this.startMs) / 1000).toFixed(3).padStart(7, " ")}s]`;
   }
   log(level, tag, message) {
-    const lv = String(level || "INFO").toUpperCase().padEnd(5, " ").slice(0, 5);
-    const tg = String(tag || "APP");
-    const line = `${this._stamp()} [${lv}] [${tg}] ${String(message ?? "")}`;
-    if (this.bootEntries.length < this.pinnedBoot) {
-      this.bootEntries.push(line);
-    } else {
-      const cap = Math.max(1, this.maxEntries - this.pinnedBoot);
-      if (this.ringEntries.length >= cap) {
-        this.ringEntries.shift();
-        this.droppedCount++;
-      }
+    const line = `${this._stamp()} [${String(level || "INFO").toUpperCase().padEnd(5, " ").slice(0, 5)}] [${tag || "APP"}] ${message ?? ""}`;
+    if (this.bootEntries.length < this.pinnedBoot) this.bootEntries.push(line);
+    else {
+      if (this.ringEntries.length >= Math.max(1, this.maxEntries - this.pinnedBoot)) { this.ringEntries.shift(); this.droppedCount++; }
       this.ringEntries.push(line);
     }
     return line;
   }
-  debug(tag, msg) { return this.log("DEBUG", tag, msg); }
-  info(tag, msg)  { return this.log("INFO",  tag, msg); }
-  warn(tag, msg)  { return this.log("WARN",  tag, msg); }
-  error(tag, msg) { return this.log("ERROR", tag, msg); }
-  fatal(tag, msg) { return this.log("FATAL", tag, msg); }
+  debug(t, m) { return this.log("DEBUG", t, m); }
+  info(t, m)  { return this.log("INFO",  t, m); }
+  warn(t, m)  { return this.log("WARN",  t, m); }
+  error(t, m) { return this.log("ERROR", t, m); }
+  fatal(t, m) { return this.log("FATAL", t, m); }
   count() { return this.bootEntries.length + this.ringEntries.length; }
-  clear() {
-    this.bootEntries.length = 0;
-    this.ringEntries.length = 0;
-    this.droppedCount = 0;
-  }
-  exportText(snapshot) {
-    const ver = (typeof DG4_VERSION !== "undefined") ? DG4_VERSION : "dev";
-    const out = [
-      `=== Digging Game 4 Web Diagnostic Log (v${ver}) ===`,
-      `Exported: ${new Date().toISOString()}`,
-      `Entries: ${this.count()} (bootPinned=${this.bootEntries.length}, dropped=${this.droppedCount})`
-    ];
-    if (snapshot && typeof snapshot === "object") {
-      out.push("--- Snapshot ---");
-      for (const [k, v] of Object.entries(snapshot)) {
-        out.push(`${k}: ${v}`);
-      }
-    }
-    out.push("--- Log ---");
-    for (const ln of this.bootEntries) out.push(ln);
-    if (this.droppedCount > 0) {
-      out.push(`... (${this.droppedCount} older mid-session entries dropped) ...`);
-    }
-    for (const ln of this.ringEntries) out.push(ln);
+  clear() { this.bootEntries.length = 0; this.ringEntries.length = 0; this.droppedCount = 0; }
+  exportText(snap) {
+    const out = [`=== Digging Game 4 Web Log (v${typeof DG4_VERSION !== "undefined" ? DG4_VERSION : "dev"}) ===`,
+      `Exported: ${new Date().toISOString()}`, `Entries: ${this.count()} (bootPinned=${this.bootEntries.length}, dropped=${this.droppedCount})`];
+    if (snap && typeof snap === "object") { out.push("--- Snapshot ---"); for (const [k, v] of Object.entries(snap)) out.push(`${k}: ${v}`); }
+    out.push("--- Log ---", ...this.bootEntries);
+    if (this.droppedCount > 0) out.push(`... (${this.droppedCount} dropped) ...`);
+    out.push(...this.ringEntries);
     return out.join("\n") + "\n";
   }
 }
 const dg4Log = new Dg4Logger();
 
-// ============================================================================
 // WebAssembly Engine Host, Zero-Copy Frame Views & Streaming Asset Loader
-// Native C++23 engine runs inside build/wasm/dg4_engine.wasm (compiled by wasi-sdk clang++).
-// ============================================================================
 const DG4_LIVERY_COUNT = 3;
 const DG4_BLOCK_FILES = [
   "Soil.png","Coal.png","Sulfur.png","Copper.png","Iron.png","Crystal.png","Jadeite.png","Silver.png",
