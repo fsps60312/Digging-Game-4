@@ -1,0 +1,20 @@
+# Digging Game 4 v0.9.0 Showcase Storyboard (2 acts, 640x360 @ 24 fps, 7.5s / 180 frames)
+{"cmd":"init","mode":"game","width":640,"height":360,"fps":24,"time":15.0,"livery":0,"seed":"0x20261223CAFEBABE"}
+{"cmd":"record_start","output":"docs/versions/v0.9.0/gallery/demos/v0_9_0_showcase.mp4","width":640,"height":360,"fps":24,"crf":21,"preset":"veryfast"}
+
+# Act 1: Drive past Danger Sign, bowl all 5 3D traffic cones into L-shaped guardrail, get blocked (2.5s = 60f)
+{"cmd":"set_pod_pose","pos":[298.0,-22.0,0.0],"vel":[18.0,0.0,0.0],"snap_camera":true}
+{"cmd":"set_camera","mode":"fixed","pos":[320.0,-10.0,46.0],"look_at":[320.0,-20.0,0.0],"fov_deg":58}
+{"cmd":"caption","text":"# Digging Game 4 v0.9.0 Showcase\n* Act 1: Danger Sign, 6-DOF Cones & Guard Rail"}
+{"cmd":"step","frames":52,"right":true,"record":true}
+{"cmd":"step","frames":8,"brake":true,"record":true}
+
+# Act 2: Low-altitude arc RIGHT OVER Leg 2 and land cleanly inside the frame (5.0s = 120f)
+{"cmd":"caption","text":"# Fly Over Guard Rail to Pass\n* Thrust arcs cleanly over Leg 2 (h = 3.70)"}
+{"cmd":"set_pod_pose","pos":[315.0,-22.0,0.0],"vel":[0.0,0.0,0.0],"snap_camera":false}
+{"cmd":"step","frames":20,"thrust":true,"record":true}
+{"cmd":"step","frames":28,"thrust":true,"right":true,"record":true}
+{"cmd":"step","frames":72,"record":true}
+
+{"cmd":"record_stop"}
+{"cmd":"quit"}
