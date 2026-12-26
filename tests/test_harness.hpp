@@ -33,6 +33,7 @@ void TestPhysicsLandingFlightDiggingAnd3DParticles();
 void TestAllPhysicsScenarios();
 void TestPerformanceRegressionBudgets();
 void TestDemoRecorderAndAgent();
+void TestTrafficCones3DPhysics();
 
 } // namespace dg4_test
 

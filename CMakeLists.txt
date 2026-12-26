@@ -47,10 +47,12 @@ target_link_libraries(dg4_render_cpu PUBLIC dg4_core)
 add_library(dg4_sim STATIC
 	src/physics/collision2d.cpp
 	src/physics/rigid_body.cpp
+	src/physics/rigid_body_3d.cpp
 	src/world/terrain/world_generator.cpp
 	src/world/terrain/world_grid.cpp
 	src/world/terrain/far_landscape_mesh.cpp
 	src/world/particles/particle_systems.cpp
+	src/world/props/traffic_cone_system.cpp
 	src/world/pod/pod_propeller.cpp
 	src/world/pod/pod_drill.cpp
 	src/world/pod/pod_tracks.cpp
@@ -206,6 +208,7 @@ add_executable(dg4_tests
 	tests/test_scenarios.cpp
 	tests/test_perf_budget.cpp
 	tests/test_demo_recorder.cpp
+	tests/test_traffic_cones.cpp
 	tests/test_main.cpp
 )
 target_link_libraries(dg4_tests PRIVATE dg4_viewer_core dg4_scenarios dg4_sim dg4_render_cpu dg4_core)

@@ -49,6 +49,8 @@ public:
 	// Inspection & telemetry (used by CameraController, HUD, and unit tests)
 	const RigidBody& Body() const { return body_rb_; }
 	RigidBody& Body() { return body_rb_; }
+	double FacingYaw() const { return rotation_y_; }
+	Mat4d WorldTransform() const { return MatrixT() * MatrixZ() * MatrixY(); }
 	const PodStats& Stats() const { return stats_; }
 	PodStats& Stats() { return stats_; }
 	bool IsOnGround() const;

@@ -9,6 +9,7 @@ Part of `dg4_sim` (zero OpenGL, zero OS input, zero rendering dependencies).
 ## Components
 
 - `rigid_body.{hpp,cpp}`: Double-precision 2.5D `RigidBody` (`position`, `velocity`, `force`, `theta`, `omega`, `alpha`, `mass`, `moment_of_inertia`) with previous-step snapshot (`prev_*`) for trapezoidal integration and collision rollback.
+- `rigid_body_3d.{hpp,cpp}`: Double-precision 6-DOF `Quatd` + `RigidBody3D` (`position`, `velocity`, unit-quaternion `orientation`, `angular_velocity`, principal-axis `inertia_local`, Euler gyroscopic coupling, and sleeping hysteresis) used by smashable 3D world props.
 - `collision2d.{hpp,cpp}`: Exact analytical full-perimeter 2D intersection solvers:
   - `IntersectCircleAabb()`: Closest-point-on-AABB test across the full 360° circle perimeter (faces and diagonal corners).
   - `IntersectObbAabb()`: 4-axis SAT + incident edge clipping across the full oriented-rectangle perimeter (vertex-vs-face, edge-vs-edge, and block-corner-vs-OBB-edge-interior), with `blocked_face_mask` internal-edge suppression.

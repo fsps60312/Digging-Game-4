@@ -35,6 +35,7 @@ World::World(uint64_t rng_seed)
 	  landscape_seed_(sky::CloudSeedFromWorldSeed(rng_seed)),
 	  rng_(rng_seed) {
 	terrain_.SetDefaultDiggingGame2Generator(rng_seed);
+	traffic_cones_.SpawnDefaultBoundaryCones(-4.0 * constants::kBlockHeight);
 }
 
 void World::SetTimeOfDay(double hours) {
@@ -56,6 +57,7 @@ void World::InitRenderResources(RenderScene& scene, const std::string& asset_dir
 	pod_.RegisterMaterials(scene);
 	gravels_.RegisterMaterials(scene);
 	fumes_.RegisterMaterials(scene);
+	traffic_cones_.RegisterMaterials(scene);
 
 	// Load all 5 Digging Game 2 surface stations onto their exact Ground foundations:
 	//   gx=-30: GasStation, gx=-15: OreProcessingZone, gx=0: MaintenancePlant,
@@ -185,6 +187,7 @@ void World::ResetSimulation(uint64_t rng_seed) {
 	far_landscape_.SetSeed(rng_seed);
 	gravels_.Clear();
 	fumes_.Clear();
+	traffic_cones_.SpawnDefaultBoundaryCones(-4.0 * constants::kBlockHeight);
 	chimney_fume_accum_ = 0.0;
 	has_camera_pos_ = false;
 	step_events_.Clear();
@@ -219,7 +222,7 @@ StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, 
 		gravels_.ComputeForces();
 
 		// Phase 3: Compute synchronized adaptive dt across all dynamic bodies
-		const double safe_dt = pod_.GetMaxSafeDt(remaining);
+		const double safe_dt = std::min(pod_.GetMaxSafeDt(remaining), traffic_cones_.GetMaxSafeDt(remaining));
 		const double dt = std::min(remaining, std::max(safe_dt, 1e-6));
 
 		// Phase 4: Integrate velocity -> integrate position & resolve contacts
@@ -230,6 +233,7 @@ StepStats World::Advance(double frame_dt_seconds, const PodControlInput& input, 
 		pod_.UpdatePosition(dt, input, terrain_, step_events_, rng_);
 		gravels_.UpdatePosition(dt, cull_bounds);
 		fumes_.UpdatePosition(dt);
+		traffic_cones_.Step(dt, pod_, terrain_);
 
 		// Consume emitted events to spawn genuine 3D particles & forward events to callers
 		for (const auto& ev : step_events_.gravel_spawns) {
@@ -355,6 +359,7 @@ void World::ExtractRenderScene(RenderScene& scene, const CameraState& camera, in
 		}
 	}
 	pod_.EmitTriangles(tris);
+	traffic_cones_.EmitTriangles(tris, visible);
 	gravels_.EmitTriangles(tris);
 	fumes_.EmitTriangles(tris);
 
