@@ -13,6 +13,7 @@ description: Use this skill when recording headless MP4 showcase videos or runni
 - **`build/make/asset_viewer --record-mp4 <out.mp4>`**: Turntable or scenario video (`--asset`, `--duration`, `--fps`, `--orbit-deg`, `--caption`, `--frames-dir`).
 - **`build/make/physics_visualizer --record-mp4 <out.mp4>`**: Physics scenario video with 3D debug overlay and live HUD telemetry (`--scenario`, `--duration`, `--fps`, `--caption`, `--frames-dir`).
 - **`tools/record_demo.py`**: Zero-dep Python client (`Dg4Agent` class + CLI shortcuts).
+- **`tools/produce_video.py`**: Resolution/FPS-independent social & delta video producer (`draft` / `hd` / `full` / `ultra`, optional `--ssaa`, per-clip hash cache, scaled `ffmpeg` vector typography, crossfades, blurred outro, silent AAC track). Manifests & template live under `docs/videos/` (`intro_v0_9_1.json`, `delta_template.json`).
 
 ## 2. Archiving Convention
 

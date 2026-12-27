@@ -1,0 +1,68 @@
+{
+  "title": "Digging Game 4 — Feature Delta Showcase",
+  "version": "auto",
+  "watermark": "DIGGING GAME 4  ·  v{version} DELTA",
+  "transition_sec": 0.35,
+  "default_output": "out/videos/digging_game_4_v{version}_delta_{quality}.mp4",
+  "clips": [
+    {
+      "id": "delta_feature_1",
+      "init": {
+        "mode": "game",
+        "time": 15.0,
+        "livery": 0,
+        "seed": "0x20261223CAFEBABE"
+      },
+      "setup": [
+        { "cmd": "set_pod_pose", "pos": [0.0, -22.0, 0.0], "vel": [0.0, 0.0, 0.0], "snap_camera": true },
+        { "cmd": "set_camera", "mode": "follow" },
+        { "cmd": "step", "duration": 0.5, "record": false }
+      ],
+      "actions": [
+        { "cmd": "step", "duration": 5.0, "right": true }
+      ],
+      "hero_title": {
+        "title": "WHAT'S NEW IN v{version}",
+        "subtitle": "Short one-line summary of the delta",
+        "badges": "Feature Area  ·  C++23  ·  WebGPU / WASM",
+        "start_sec": 0.15,
+        "end_sec": 2.2
+      },
+      "lower_third": {
+        "kicker": "NEW FEATURE",
+        "title": "Replace With Delta Feature Title",
+        "subtitle": "Describe what viewers are seeing in one crisp line",
+        "accent": "0x58a6ff",
+        "start_sec": 2.4,
+        "end_sec": 4.8
+      }
+    },
+    {
+      "id": "delta_feature_2",
+      "init": {
+        "mode": "physics"
+      },
+      "setup": [
+        { "cmd": "load_scenario", "slug": "high-speed-gap-jump", "debug_overlay": true }
+      ],
+      "actions": [
+        { "cmd": "step", "duration": 4.0, "scripted": true }
+      ],
+      "lower_third": {
+        "kicker": "VERIFICATION",
+        "title": "Automated Headless Proof",
+        "subtitle": "Optional second clip showing physics/asset verification or before/after",
+        "accent": "0x3fb950",
+        "start_sec": 0.3,
+        "end_sec": 3.8
+      }
+    }
+  ],
+  "outro": {
+    "duration": 2.8,
+    "title": "DIGGING GAME 4",
+    "subtitle": "v{version}  ·  Delta Showcase",
+    "url": "github.com/fsps60312/Digging-Game-4",
+    "footer": "Zero External Dependencies  ·  Real-Time BVH4 Ray Tracing"
+  }
+}

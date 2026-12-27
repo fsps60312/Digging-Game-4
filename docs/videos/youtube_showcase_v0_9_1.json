@@ -1,0 +1,363 @@
+{
+  "title": "Digging Game 4 — Full YouTube Showcase",
+  "youtube_title": "Digging Game 4 (v{version}) — Zero-Dependency C++23 Real-Time Ray-Traced Mining Engine",
+  "youtube_summary": "A complete tour of Digging Game 4 v{version}: a zero-external-dependency C++23 / OpenGL 4.3 Core 2.5D ray-traced mining engine with a native WebAssembly + WebGPU/WebGL2 browser port, BVH4 acceleration, 3D particles & shadows, 6,371 km curved ocean, arbitrary-X terrain, reactive Cute 3D Sun, 6-DOF smashable traffic cones, and an adaptive double-precision physics visualizer.",
+  "version": "auto",
+  "watermark": "DIGGING GAME 4  ·  v{version}",
+  "transition_sec": 0.40,
+  "write_youtube_meta": true,
+  "default_output": "out/videos/digging_game_4_v{version}_{quality}.mp4",
+  "thumbnail": {
+    "clip_id": "yt_01_intro_surface",
+    "at_sec": 3.6,
+    "badge": "ZERO-DEPENDENCY C++23",
+    "title": "REAL-TIME\nRAY-TRACED\nMINING",
+    "subtitle": "OpenGL 4.3 · WebGPU\nWebAssembly · BVH4",
+    "footer": "Digging Game 4  v{version}  ·  Open Source"
+  },
+  "clips": [
+    {
+      "id": "yt_01_intro_surface",
+      "chapter": "Intro & All 5 Surface Stations (BVH4 Ray Tracing)",
+      "init": {
+        "mode": "game",
+        "time": 15.0,
+        "livery": 0,
+        "seed": "0x20261223CAFEBABE"
+      },
+      "setup": [
+        { "cmd": "set_pod_pose", "pos": [-14.0, -22.0, 0.0], "vel": [4.0, 0.0, 0.0], "snap_camera": true },
+        { "cmd": "set_camera", "mode": "fixed", "pos": [-16.0, -14.0, 48.0], "look_at": [-4.0, -16.0, 0.0], "fov_deg": 56 },
+        { "cmd": "set_camera", "mode": "fixed", "pos": [22.0, -13.0, 46.0], "look_at": [18.0, -16.0, 0.0], "fov_deg": 56, "lerp_sec": 8.0 }
+      ],
+      "actions": [
+        { "cmd": "step", "duration": 3.0, "right": true },
+        { "cmd": "step", "duration": 2.8 },
+        { "cmd": "step", "duration": 2.2, "left": true }
+      ],
+      "hero_title": {
+        "title": "DIGGING GAME 4",
+        "subtitle": "Zero-Dependency C++23 Real-Time Ray-Traced Mining Engine",
+        "badges": "OpenGL 4.3  ·  WebGPU / WebGL2  ·  WebAssembly  ·  64B BVH4",
+        "start_sec": 0.20,
+        "end_sec": 3.10
+      },
+      "lower_third": {
+        "kicker": "01 / REAL-TIME BVH4 RAY TRACING",
+        "title": "Native C++23 & Browser WebGPU Engine",
+        "subtitle": "Compact 64-byte FP16 BVH4, adaptive shadows & zero external libraries",
+        "accent": "#58a6ff",
+        "start_sec": 3.35,
+        "end_sec": 7.75
+      }
+    },
+    {
+      "id": "yt_02_all_stations",
+      "chapter": null,
+      "init": {
+        "mode": "game",
+        "time": 14.6,
+        "livery": 0,
+        "seed": "0x20261223CAFEBABE"
+      },
+      "setup": [
+        { "cmd": "set_pod_pose", "pos": [-170.0, -22.0, 0.0], "vel": [0.0, 0.0, 0.0], "snap_camera": true },
+        { "cmd": "set_camera", "mode": "fixed", "pos": [-87.0, -10.0, 56.0], "look_at": [-87.0, -14.0, 0.0], "fov_deg": 60 },
+        { "cmd": "step", "duration": 2.5, "record": false },
+        { "cmd": "set_camera", "mode": "fixed", "pos": [-184.0, -10.0, 54.0], "look_at": [-176.0, -16.0, 0.0], "fov_deg": 60 },
+        { "cmd": "set_camera", "mode": "fixed", "pos": [190.0, -10.0, 54.0], "look_at": [182.0, -16.0, 0.0], "fov_deg": 60, "lerp_sec": 11.0 }
+      ],
+      "actions": [
+        { "cmd": "step", "duration": 11.0 }
+      ],
+      "lower_third": {
+        "kicker": "02 / 5 MULTI-MATERIAL 3D STATIONS",
+        "title": "Gas · Ore Processing · Maintenance · Upgrade · Grocery",
+        "subtitle": "Wavefront OBJ/MTL geometry, XY culling & rising 3D chimney smoke",
+        "accent": "#38bdf8",
+        "start_sec": 0.40,
+        "end_sec": 10.65
+      }
+    },
+    {
+      "id": "yt_03_pod_liveries",
+      "chapter": "Articulated 3D Pod, 16 Blocks & Genuine 3D Particles",
+      "init": {
+        "mode": "asset"
+      },
+      "setup": [
+        { "cmd": "load_asset", "slug": "pod", "livery": 0, "yaw_deg": -40, "pitch_deg": 16, "dist_scale": 2.35, "fov_deg": 50 }
+      ],
+      "actions": [
+        { "cmd": "step", "duration": 3.0, "orbit_deg_per_sec": 40 },
+        { "cmd": "set_livery", "index": 1 },
+        { "cmd": "step", "duration": 3.0, "orbit_deg_per_sec": 40 },
+        { "cmd": "set_livery", "index": 2 },
+        { "cmd": "step", "duration": 3.0, "orbit_deg_per_sec": 40 }
+      ],
+      "lower_third": {
+        "kicker": "03 / ARTICULATED 3D MINING POD",
+        "title": "Full 360° Turntable & 3 Liveries",
+        "subtitle": "Deep-Earth Rig · Cobalt Vanguard · Crimson Rescue (50-blade drill)",
+        "accent": "#f0a830",
+        "start_sec": 0.35,
+        "end_sec": 8.65
+      }
+    },
+    {
+      "id": "yt_04a_blocks",
+      "chapter": null,
+      "init": {
+        "mode": "asset"
+      },
+      "setup": [
+        { "cmd": "load_asset", "slug": "block-gallery", "yaw_deg": 28, "pitch_deg": 24, "dist_scale": 2.25, "fov_deg": 50 }
+      ],
+      "actions": [
+        { "cmd": "step", "duration": 4.0, "orbit_deg_per_sec": 35 }
+      ],
+      "lower_third": {
+        "kicker": "04 / WORLD GENERATION ASSETS",
+        "title": "16 Textured 3D Terrain & Ore Blocks",
+        "subtitle": "Soil, Coal, Copper, Iron, Gold, Ruby, Sapphire, Diamond, Lava & more",
+        "accent": "#eab308",
+        "start_sec": 0.30,
+        "end_sec": 3.80
+      }
+    },
+    {
+      "id": "yt_04b_particles",
+      "chapter": null,
+      "init": {
+        "mode": "asset"
+      },
+      "setup": [
+        { "cmd": "load_asset", "slug": "particles-3d", "yaw_deg": -35, "pitch_deg": 18, "dist_scale": 2.4, "fov_deg": 50 }
+      ],
+      "actions": [
+        { "cmd": "step", "duration": 3.5, "orbit_deg_per_sec": 55 }
+      ],
+      "lower_third": {
+        "kicker": "04 / NO 2D BILLBOARD HACKS",
+        "title": "Genuine 3D Ray-Traced Particles",
+        "subtitle": "Solid 3D Gravel chunks & depth-composited translucent Fume tetrahedra",
+        "accent": "#94a3b8",
+        "start_sec": 0.25,
+        "end_sec": 3.30
+      }
+    },
+    {
+      "id": "yt_05_digging_caves",
+      "chapter": "Subterranean 3D Digging, Cave Wall & Headlights",
+      "init": {
+        "mode": "game",
+        "time": 15.5,
+        "livery": 0,
+        "seed": "0x20261223CAFEBABE"
+      },
+      "setup": [
+        { "cmd": "set_pod_pose", "pos": [9.0, -22.0, 0.0], "vel": [0.0, 0.0, 0.0], "snap_camera": true },
+        { "cmd": "set_camera", "mode": "follow" },
+        { "cmd": "step", "duration": 0.6, "record": false }
+      ],
+      "actions": [
+        { "cmd": "step", "duration": 6.5, "brake": true },
+        { "cmd": "step", "duration": 5.5, "right": true }
+      ],
+      "lower_third": {
+        "kicker": "05 / SUBTERRANEAN EXCAVATION",
+        "title": "Vertical & Horizontal 3D Digging",
+        "subtitle": "Peeling UV block cuts, recessed soil cave wall & cheek headlight shadows",
+        "accent": "#3fb950",
+        "start_sec": 0.40,
+        "end_sec": 11.65
+      }
+    },
+    {
+      "id": "yt_06_day_night_ocean",
+      "chapter": "24-Hour Day/Night Cycle, Curved Ocean & Far Terrain",
+      "init": {
+        "mode": "game",
+        "time": 6.1,
+        "livery": 0,
+        "seed": "0x20261223CAFEBABE"
+      },
+      "setup": [
+        { "cmd": "set_pod_pose", "pos": [14.0, -22.0, 0.0], "vel": [0.0, 0.0, 0.0], "snap_camera": false },
+        { "cmd": "set_time", "hours": 6.1, "speed": 1.50, "paused": false },
+        { "cmd": "set_camera", "mode": "fixed", "pos": [0.0, 26.0, 28.0], "look_at": [0.0, 8.0, -300.0], "fov_deg": 60 }
+      ],
+      "actions": [
+        { "cmd": "step", "duration": 11.5 }
+      ],
+      "lower_third": {
+        "kicker": "06 / 24-HOUR DAY/NIGHT CYCLE",
+        "title": "Planetary 6,371 km Curved Ocean",
+        "subtitle": "Sunrise, noon, golden sunset & moonlit starry night over coastal bays",
+        "accent": "#818cf8",
+        "start_sec": 0.40,
+        "end_sec": 11.15
+      }
+    },
+    {
+      "id": "yt_07_far_terrain",
+      "chapter": null,
+      "init": {
+        "mode": "game",
+        "time": 17.15,
+        "livery": 0,
+        "seed": "0x20261223CAFEBABE"
+      },
+      "setup": [
+        { "cmd": "set_time", "hours": 17.15, "speed": 0.06, "paused": false },
+        { "cmd": "set_camera", "mode": "fixed", "pos": [119850.0, 44.0, 62.0], "look_at": [120160.0, -8.0, -650.0], "fov_deg": 60 },
+        { "cmd": "set_camera", "mode": "fixed", "pos": [120360.0, 50.0, 62.0], "look_at": [120460.0, -8.0, -650.0], "fov_deg": 60, "lerp_sec": 8.5 }
+      ],
+      "actions": [
+        { "cmd": "step", "duration": 8.5 }
+      ],
+      "lower_third": {
+        "kicker": "07 / SEED-DRIVEN LRU CHUNKS",
+        "title": "Non-Repeating Far Terrain (x = +120,000 m)",
+        "subtitle": "64-bit coordinate-safe noise, 6 landforms & bilinear biome textures",
+        "accent": "#0ea5e9",
+        "start_sec": 0.35,
+        "end_sec": 8.15
+      }
+    },
+    {
+      "id": "yt_08_cute_sun_events",
+      "chapter": "Cute 3D Sun & Sky Spectacles (Rocket, Fireworks, Meteor)",
+      "init": {
+        "mode": "game",
+        "time": 17.2,
+        "livery": 0,
+        "seed": "0x20261223CAFEBABE"
+      },
+      "setup": [
+        { "cmd": "set_pod_pose", "pos": [14.0, -22.0, 0.0], "vel": [0.0, 0.0, 0.0], "snap_camera": false },
+        { "cmd": "step", "duration": 0.3, "record": false },
+        { "cmd": "set_time", "hours": 17.2, "speed": 0.06, "paused": false },
+        { "cmd": "set_sun_preset", "preset": 5, "react_to_pod": true },
+        { "cmd": "set_camera", "mode": "fixed", "pos": [3.0, -10.0, 56.0], "look_at": [3.0, 10.0, -200.0], "fov_deg": 60 },
+        { "cmd": "trigger_sky_event", "kind": "rocket", "anchor_x": 3.0 }
+      ],
+      "actions": [
+        { "cmd": "step", "duration": 3.6 },
+        { "cmd": "trigger_sky_event", "kind": "fireworks", "anchor_x": 3.0 },
+        { "cmd": "step", "duration": 3.6 },
+        { "cmd": "trigger_sky_event", "kind": "meteor", "anchor_x": 3.0 },
+        { "cmd": "step", "duration": 3.6 }
+      ],
+      "lower_third": {
+        "kicker": "08 / CUTE 3D SUN & SKY EVENTS",
+        "title": "Rocket Launch · Fireworks · Meteor",
+        "subtitle": "8 expressive moods with delayed head tracking over sunset peaks",
+        "accent": "#f97316",
+        "start_sec": 0.35,
+        "end_sec": 10.45
+      }
+    },
+    {
+      "id": "yt_09_boundary_gauntlet",
+      "chapter": "Danger Sign, 6-DOF Traffic Cones & L-Shaped Guardrail",
+      "init": {
+        "mode": "game",
+        "time": 15.0,
+        "livery": 0,
+        "seed": "0x20261223CAFEBABE"
+      },
+      "setup": [
+        { "cmd": "set_pod_pose", "pos": [298.0, -22.0, 0.0], "vel": [18.0, 0.0, 0.0], "snap_camera": true },
+        { "cmd": "set_camera", "mode": "fixed", "pos": [320.0, -7.0, 52.0], "look_at": [321.0, -18.0, 0.0], "fov_deg": 58 }
+      ],
+      "actions": [
+        { "cmd": "step", "duration": 2.15, "right": true },
+        { "cmd": "step", "duration": 0.35, "brake": true },
+        { "cmd": "set_pod_pose", "pos": [315.0, -22.0, 0.0], "vel": [0.0, 0.0, 0.0], "snap_camera": false },
+        { "cmd": "step", "duration": 0.85, "thrust": true },
+        { "cmd": "step", "duration": 1.15, "thrust": true, "right": true },
+        { "cmd": "step", "duration": 3.5 },
+        { "cmd": "step", "duration": 2.6, "right": true }
+      ],
+      "lower_third": {
+        "kicker": "09 / BOUNDARY GAUNTLET (v0.9.0)",
+        "title": "6-DOF Smashable Cones & Guardrail",
+        "subtitle": "Sequential-impulse PGS physics — smash the cones & fly over Leg 2",
+        "accent": "#ef4444",
+        "start_sec": 0.35,
+        "end_sec": 10.25
+      }
+    },
+    {
+      "id": "yt_10a_phys_gap",
+      "chapter": "Double-Precision Physics Visualizer (3 Stress Scenarios)",
+      "init": {
+        "mode": "physics"
+      },
+      "setup": [
+        { "cmd": "load_scenario", "slug": "high-speed-gap-jump", "debug_overlay": true }
+      ],
+      "actions": [
+        { "cmd": "step", "duration": 4.2, "scripted": true }
+      ],
+      "lower_third": {
+        "kicker": "10 / PHYSICS VISUALIZER (1/3)",
+        "title": "High-Speed 1-Block Gap Jump",
+        "subtitle": "4-phase synchronized substeps with live 3D force & spring vectors",
+        "accent": "#a855f7",
+        "start_sec": 0.25,
+        "end_sec": 4.0
+      }
+    },
+    {
+      "id": "yt_10b_phys_hyper",
+      "chapter": null,
+      "init": {
+        "mode": "physics"
+      },
+      "setup": [
+        { "cmd": "load_scenario", "slug": "hypersonic-impact", "debug_overlay": true }
+      ],
+      "actions": [
+        { "cmd": "step", "duration": 3.8, "scripted": true }
+      ],
+      "lower_third": {
+        "kicker": "10 / PHYSICS VISUALIZER (2/3)",
+        "title": "Hypersonic Impact Stress Test",
+        "subtitle": "Adaptive dt clamps down to sub-microsecond steps — zero tunneling",
+        "accent": "#a855f7",
+        "start_sec": 0.25,
+        "end_sec": 3.6
+      }
+    },
+    {
+      "id": "yt_10c_phys_ceil",
+      "chapter": null,
+      "init": {
+        "mode": "physics"
+      },
+      "setup": [
+        { "cmd": "load_scenario", "slug": "ceiling-slide-steer", "debug_overlay": true }
+      ],
+      "actions": [
+        { "cmd": "step", "duration": 4.2, "scripted": true }
+      ],
+      "lower_third": {
+        "kicker": "10 / PHYSICS VISUALIZER (3/3)",
+        "title": "Rounded-Roof Ceiling Slide & Steer",
+        "subtitle": "18 automated headless scenarios verify every contact edge case",
+        "accent": "#a855f7",
+        "start_sec": 0.25,
+        "end_sec": 4.0
+      }
+    }
+  ],
+  "outro": {
+    "duration": 5.0,
+    "title": "DIGGING GAME 4",
+    "subtitle": "v{version}  ·  Native C++23 OpenGL 4.3  ·  Browser WebGPU / WASM",
+    "url": "github.com/fsps60312/Digging-Game-4",
+    "footer": "Zero External Dependencies  ·  Real-Time BVH4 Ray Tracing  ·  Open Source"
+  }
+}
